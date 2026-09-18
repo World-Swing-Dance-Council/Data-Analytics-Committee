@@ -1,0 +1,2128 @@
+# Decisions
+
+Append-only log of choices made in this repo and why. Entries are never
+renumbered or deleted; superseding an old decision means writing a new
+entry that names the one it replaces.
+
+---
+
+**[1]** 2026-09-13 — **Scraped data destination is configurable, not hardcoded.**
+`config.json`'s `data_root` (currently `~/Desktop/Data`) is the one place
+that changes where every scraper writes output; each script asks
+`config.dest_dir(*parts)` for its own subfolder rather than hardcoding a
+path. Why: keeps repo code separate from the (large, personal-machine-only)
+data it produces, and lets the destination move without touching scripts.
+
+**[2]** 2026-09-13 — **danceconvention.net judge/marks scores are NOT scraped
+(scope decision, source repo wcs_elo carries the full version if this is
+ever revisited).** `dc_clean.py` ships every row with `judge_marks` empty,
+even though eepro's equivalent field is populated. Why: unlike eepro,
+danceconvention.net's results page never contains judge marks at all —
+only round-by-round rankings. The marks exist solely as a separate
+per-round PDF scoresheet (`/eventdirector/en/roundscores/<id>.pdf`, linked
+from each round), which is a materially different and heavier extraction
+problem than anything else in this repo so far:
+  - it needs a new dependency (`pdfplumber`) not otherwise used here;
+  - the PDFs have no structured text layer — columns have to be
+    reconstructed by binning words to the nearest x-coordinate of the
+    header row, because a couple's data is split across 3 physical text
+    lines (leader name / bib+marks / follower name) and stray tokens
+    routinely land on the wrong line;
+  - two different table layouts (couples in finals vs. individuals in
+    prelims/semis) have to be told apart structurally, never by trusting
+    the round's title text, because that title is localized
+    (English/Italian/French/Russian all appear in the source project's
+    cache);
+  - a meaningful minority of PDFs (~1.7% in the source project, all
+    pre-2015) are permanently unreachable (403), which is a normal outcome
+    to expect, not a bug to chase;
+  - the HTML rankings and the PDF marks can genuinely disagree (a redacted
+    name in the HTML is sometimes a real name in the PDF).
+
+  wcs_elo (`tools/dc_scores_scrape.py` + `tools/dc_scores_parse.py`, ~1,200
+  lines combined) already solved this and treats the result as a
+  **research-only sidecar** — explicitly not consumed by its own main
+  pipeline. Given this repo's goal is a simplified scrape/clean/model
+  pipeline (ELO-adjacent complexity intentionally excluded), porting an
+  828-line positional PDF parser for a side dataset wasn't worth it up
+  front. **How to apply:** if a future task genuinely needs per-judge marks
+  for danceconvention.net events, port `dc_scores_scrape.py` +
+  `dc_scores_parse.py` from wcs_elo rather than re-deriving the PDF layout
+  rules from scratch — they were hard-won (see wcs_elo's own `DECISIONS.md`
+  entries [37] and [43]).
+
+**[3]** 2026-09-14 — **`sd_clean.py` parses every `<table>` block on a
+scoring.dance contest page, not just the first — a real correctness fix
+over the source project, not a simplification.** Before writing the
+scraper, a live prelim page (event 102, contest 1242) was fetched to check
+a claim buried in wcs_elo's own `tools/sd_scores_extract.py` docstring: a
+Jack & Jill prelim round can render as **two separate `<table>` blocks on
+one page**, one per role, with the second `<table>` starting immediately
+where the first ends and no heading or label between them anywhere in the
+markup. Confirmed live: 2 `<thead>`/`<tbody>` pairs on a prelim page vs. 1
+on a finals page. wcs_elo's own shipped normalizer, `tools/sd_normalize.py`,
+finds its table with `re.search(r"<thead.*?</thead>")` / `re.search(r"<tbody.*?</tbody>")`
+— both return only the **first** match in the document — so the version
+that actually feeds their pipeline silently drops the second table's rows
+(half the field) on every scoring.dance J&J prelim. This is not documented
+as a known issue in wcs_elo's `DECISIONS.md`. `sd_clean.py` here walks every
+`<table>` block via `re.findall` and tags rows with `table_index` (0, 1, ...)
+rather than fabricating a "leaders"/"followers" label the HTML doesn't
+actually provide — DECISIONS [42]'s key-first principle: don't invent an
+identity the source data never asserted. **How to apply:** if wcs_elo's own
+`raw_scoringdance.csv` is ever pulled in for comparison, expect it to be
+missing roughly half of every prelim round's rows; that is a known gap in
+the source, not a discrepancy in this repo's version.
+
+**[4]** 2026-09-14 — **worlddanceregistry.com discovery is 3 automated
+channels (Wayback CDX + Common Crawl + local-cache grep) unioned with a
+manual escape hatch, not wcs_elo's hand-curated candidate files.** The site
+has no sitemap, directory listing or search — the bucket root and /events
+both 403 — so wcs_elo's own discovery (`tools/wdr_discover.py`) reads
+`data/wdr/_candidates/<channel>.txt` files that earlier missions populated
+by hand (search engines, promoter-site link-grepping); nothing in that repo
+actually generates those files programmatically. Before committing to a
+channel list, each candidate was tested live rather than assumed:
+  - **Wayback Machine CDX API** — public, free, one query covers all
+    archived time. Confirmed live: it already holds real event UUIDs for
+    this domain (verified against the site's own v1-UUID signature).
+  - **Common Crawl index API** — same idea in principle, but MEASURED to
+    add ~nothing here: queried across 6 snapshots spanning 2022–2026, it
+    found this domain's `robots.txt` and never a single event UUID.
+    Diagnosis: Common Crawl discovers pages by following links between
+    crawled sites, and nothing public links to these UUID-addressed S3
+    pages, so a link-following crawler has no path in. Kept in
+    `wdr_discover.py` anyway (cheap, harmless, and finding 0 costs nothing)
+    but do not expect it to move coverage.
+  - **Local-cache grep** — zero network cost: greps the HTML this repo has
+    already harvested from eepro/danceconvention/scoringdance for stray
+    `scores.worlddanceregistry.com` links, since organizers sometimes
+    cross-post results across platforms.
+  - **`known_uuids.txt`** (in the worlddanceregistry folder) — a plain
+    manual paste-in file, functionally equivalent to wcs_elo's
+    hand-curated channels but as one file instead of several, since this
+    repo has no standing "research mission" process to name them by.
+
+  **How to apply:** discovery here will find *some* but not *all* WDR
+  events — completeness depends on what each channel happens to know
+  about. This is a measured limitation of the platform, not a bug to chase;
+  if broader coverage is ever needed, wcs_elo's own measured ceiling
+  (`reports/wdr_coverage.md`, DECISIONS [19]/[54] in that repo) is 65–95%
+  against the WSDC registry's known-events list depending on iteration, so
+  full coverage was never achieved there either.
+
+**[5]** 2026-09-14 — **`wdr_clean.py` keeps a `callback` column that
+wcs_elo's own `wdr_normalize.py` deliberately drops.** WDR's payload
+carries an explicit Callback (Y/N) cell per prelim row — direct advancement
+signal, not inferred from rank — at zero extra parsing cost, since it's
+already sitting in the same JSON this repo fetches for placements and
+marks. wcs_elo's own docstring records leaving it out only because wiring a
+15th column into *its* specific downstream schema was out of scope for
+that mission ("the cache is immutable and local, so the column can be
+recovered at any time"), not because the data isn't useful. Since this
+repo's stated goal includes basic modeling, and advancement prediction is
+an obvious candidate use, there's no reason to reproduce that omission.
+
+**[6]** 2026-09-14 — **WSDC registry (points.worldsdc.com) is the fifth
+source, scraped by brute-force WSCID sweep rather than wcs_elo's
+name-seeded lookup.** wcs_elo's own `tools/wsdc_scraper.py` only ever
+found a name-search / id-lookup endpoint (`points.worldsdc.com/lookup/find`)
+with no bulk listing, so it has to be seeded by competitor names already
+scraped from other sources. A separate local project,
+`~/Documents/GitHub/WSDC Modelling`, already solved this better: it hits a
+different, newer endpoint (`points.worldsdc.com/lookup2020/find`, needs a
+CSRF token pulled from the lookup page's HTML first) and simply iterates
+WSCID 1 upward, POSTing each id directly — true bulk discovery, no seed
+names required, no dependency on the other four scrapers. Verified live
+before building on it (tested against wscid 8870, got a real record back).
+That project already had **27,088 records cached (ids 1–28,828)**, but
+~3 months stale — Wingo's call was a **fresh sweep from scratch** through
+this repo's own scraper rather than seeding from or refreshing that cache,
+so `wsdc_scrape.py`/`wsdc_clean.py` here are a clean-room port of the
+proven method, not a copy of that project's data or code.
+
+**How to apply / known deviations from this repo's other four scrapers:**
+(a) **New dependency**: `requests` (for session + CSRF handling) — every
+other scraper here is stdlib-only (`urllib`). (b) **Caching is per-wscid**
+files under `raw/`, not the single 139MB combined JSON the WSDC Modelling
+project uses — consistent with how this repo caches the other four
+sources, and safer against a corrupted write on an interrupted run.
+(c) The sweep's stop condition (50 consecutive empty responses) is
+inherited, unverified independently, but it's exactly what the
+already-completed 27k-record run used successfully, so it's trusted rather
+than re-derived. (d) `wsdc_clean.py` outputs two tables, not one —
+`wsdc_dancers.csv` (profile) and `wsdc_placements.csv` (one row per
+result) — because a dancer record bundles a profile summary with a
+variable-length placement history, and collapsing them into one table
+would mean repeating the profile columns on every placement row for no
+reason.
+
+**[7]** 2026-09-14 — **[6]c's inherited 50-consecutive-miss stop condition
+was wrong, caught on the very first run (corrects [6]c).** The first fresh
+sweep stopped at wscid 5,939 with only 5,602 records cached — a fifth of
+the ~27k the reference project found. Checked against that reference data
+directly: ids 5,880–5,889 are present, then a genuine gap of **at least 100
+consecutive unassigned ids** before 5,990 resumes — so a threshold of 50
+was guaranteed to misfire the moment the sweep reached the first real gap
+wider than it, regardless of any bug. [6]c trusted the inherited threshold
+because "the already-completed 27k run used it successfully" — but the
+existence of that 27k dataset only proves someone eventually got past this
+point, not that the unattended stop-after-50 logic did; it's equally
+consistent with a manual restart past the gap. Separately, and independent
+of the threshold question: the scraper was also logging every expected
+404 ("no such dancer" — the registry's own normal answer, confirmed live
+against ids 11/23/44) as a `WARNING`, which is misleading noise, not a
+defect, but worth fixing alongside since it made a real gap
+indistinguishable from real errors in the log. Fixed:
+`NULL_STREAK` 50 → 500 (well above the observed 100-gap) plus a hard
+`MAX_WSCID` ceiling as a backstop; a 404 is now handled as the expected
+miss it is; and genuine request failures (timeout, 5xx, connection error)
+are now a distinct `TransientError` that retries with backoff and **halts
+the run loudly** rather than ever being counted toward the miss streak —
+conflating "no such dancer" with "the request itself failed" was the
+latent risk in the original design, this run just happened to surface it
+via the threshold being too low first. **How to apply:** if a future sweep
+ever stops earlier than expected again, verify against the site directly
+before trusting the stop point or nudging the threshold — don't assume
+either "it must be a real ceiling" or "just raise the number" without
+checking.
+
+**[8]** 2026-09-14 — **Event crosswalk exists (`Crosswalks/event_crosswalk.py`),
+matching scraped event instances to WSDC editions by roster recall (wcs_elo's
+method); a real early bug in the WSDC-id shortcut was caught before this was
+called done.** Design: each of the four platforms' `_clean.py` scripts now
+also emits `<source>_event_editions.csv` (same idea as `wsdc_event_editions.csv`,
+one level up — one row per distinct event instance, native-id-keyed, carrying
+a deduped `competitor_names` list), so the crosswalk script itself is a pure
+matching step over five already-built editions tables, never re-parsing raw
+results. Candidates are narrowed to the same franchise (year-stripped,
+punctuation-stripped event name) within the scraped instance's year ±1, then
+scored by roster recall against `wsdc_placements.csv` + `wsdc_dancers.csv`;
+scoring.dance rows that already carry a WSDC id (`data-wsdc`, captured back
+in [entry 3]) get an id-overlap score instead of name comparison. **The bug:**
+the first version RETURNED on the first candidate with any id overlap at all,
+rather than comparing every candidate — caught because "Augsburg Westie
+Station 2023" matched WSDC's "October 2024" edition, a year off. Root cause:
+a franchise's regular competitors keep the same wscid year over year, so a
+real id can overlap with *several* nearby editions of a recurring event, not
+just the true one — "any overlap" was never a sufficient signal, only the
+*strongest* overlap is. Fixed by scoring every candidate (id-overlap fraction
+where available, else name recall) and keeping the single best; re-run after
+the fix correctly left "Augsburg Westie Station 2023" **unmatched** (no 2023
+WSDC edition actually exists — only 2024 and 2025 do), rather than forcing a
+wrong match. **Result on the full scraped dataset**: 417/664 event instances
+matched (62.8%) — eepro 59%, danceconvention 61%, scoring.dance 66%, WDR 86%;
+174 at "id" confidence, 174 at "high" (recall ≥ 0.8), 69 at "medium". The
+~37% unmatched rate is expected, not a defect to chase: many scraped events
+are genuinely non-WSDC-sanctioned or outside the registry's franchise-year
+window, and `event_crosswalk_unmatched.csv` lists every one with a reason
+rather than silently dropping it. **Known limitation, not yet handled:** a
+franchise running two editions in one calendar year (wcs_elo found this
+happens for New Year events) could still be ambiguous, since candidates are
+narrowed by year only, never by month.
+
+**[9]** 2026-09-14 — **`franchise_key` silently dropped every event whose
+WSDC name carries a parenthetical alias, and the fix recovered real
+matches, not coverage-gap noise (found from Todd's own counter-example,
+not a guess).** After [8], the ~37% unmatched rate was provisionally
+accepted as the honest ceiling (measured: 454 of 455 unmatched instances
+with any nearby-year candidate had no SAME-YEAR candidate at all — a real
+WSDC coverage gap, not a bug). Todd pushed back with a concrete case:
+MADjam should match, since eepro has 2019–2026 results AND WSDC has "MADjam
+(Mid Atlantic Dance Jam)" — checked, and he was right. `franchise_key`
+concatenates a parenthetical's contents straight into the key, so
+"MADjam - 2019" -> `"madjam"` while "MADjam (Mid Atlantic Dance Jam)" ->
+`"madjammidatlanticdancejam"` — never equal, so the two were never even
+compared, regardless of how good the roster recall would have been. 21 of
+542 distinct WSDC event names (measured) carry this pattern
+("By-Town Open (BTO)", "Canadian Swing Championships (CSC)", ...). Fixed
+by `franchise_keys()` (plural): a WSDC edition is now indexed under EVERY
+key it could be found by -- the name with the parenthetical stripped, the
+parenthetical's own contents, and the single concatenated key as a
+fallback -- and a scraped instance is looked up the same way, union of
+candidates across all of its own keys. Verified against the occasioning
+case: MADjam 2019/2020/2023/2024/2026 now match at 0.86-0.93 recall
+("high"); 2022 alone stays unmatched, and checking it directly confirms
+WSDC has no 2022 MADjam edition at all -- an honest gap, not a miss.
+**Result: 417 -> 432 matched (62.8% -> 65.1%)**, eepro's own rate alone
+59% -> 65%. **How to apply:** [8]'s "measure before assuming a miss is
+just a coverage gap" lesson survives, refined -- the measurement in [8]
+was real and correctly ruled out dilution as the cause of the *year*
+mismatches, but it didn't rule out every other cause, and a single
+concrete counter-example from a domain expert found a second, real,
+separately-fixable bug undetected by that measurement. Don't treat one
+measurement clearing one hypothesis as clearing the field.
+
+**[10]** 2026-09-14 — **A systematic sweep for [9]-class misses found three
+more real fixes and two confirmed-FALSE fuzzy matches that were correctly
+rejected rather than added (matched dataset: 432 -> 470, 65.1% -> 70.8%).**
+Method: fuzzy-matched every scraped event name with zero franchise-key
+candidates against the 481 WSDC franchise keys (difflib, cutoff 0.75), then
+verified each plausible hit against real roster recall before trusting it
+-- a close string match is a hypothesis, not evidence (established by [9]).
+Landed:
+  (a) **HTML entities were never unescaped.** `dc_clean.py` reads event
+      names straight from the JSON API's `name` field, which is itself
+      HTML-entity-escaped even though it isn't markup ("Swing &amp; Snow");
+      `eepro_clean.py`'s and `sd_clean.py`'s `strip_tags`/cell-text helpers
+      stripped tags but never called `html.unescape`, so apostrophe'd
+      competitor names read as literal `Gerald Broussard&#39;`. Fixed at
+      the source in all three cleaners (`html.unescape` after tag-stripping
+      for the HTML sources, applied directly to the JSON field for dc) --
+      this is a real data-quality fix independent of the crosswalk, it
+      just happened to surface here. 7,721 `&amp;`/`&#` occurrences in
+      `dc_results.csv` alone, now 0.
+  (b) **"and" vs "&" as the J&J-style connector.** Added "and" to the
+      franchise-key STOP set (alongside "the"/"a") so "Jack and Jill
+      O'Rama" and "Jack & Jill O'Rama" key identically -- "&" already
+      stripped to nothing as punctuation, "and" didn't, so the two
+      spellings of the same connector disagreed.
+  (c) **Roman-numeral edition suffixes** ("Swingvasion II/III/IV") are now
+      stripped from franchise keys via a bounded whitelist (ii..xv), NOT a
+      general roman-numeral regex, which would also eat real short words
+      that happen to parse as valid numerals. Verified against Swingvasion
+      first (recall 0.83-0.95 across all three editions) before trusting
+      it as a general rule. **Known accepted risk, not silently ignored**:
+      "Asia WCS Open XI" has only ONE WSDC edition ever recorded (April
+      2024) rather than one per year, so this same mechanism would also
+      match a wrong adjacent year (2025) at recall 0.55 -- "medium"
+      confidence, which is exactly what that tier is for; not blocked,
+      because the general fix's benefit (Swingvasion) outweighs one
+      correctly-lower-confidence borderline case, but worth remembering
+      before trusting a "medium" match on a roman-numeral-named franchise
+      at face value.
+  (d) **`FRANCHISE_ALIASES`** (10 entries, e.g. `capitalswing` ->
+      `capitalswingconvention`, `theopenswingdancechampionships` ->
+      `usopenswingdancechampionships`), each checked against real recall
+      (0.43-0.99 across every verified instance) before being added --
+      same discipline wcs_elo used for its own alias table.
+  **Correctly REJECTED, not added, despite a plausible-looking fuzzy
+  match**: "Westie Fest" -> "Jax Westie Fest" (recall ~0.0-0.12 for every
+  regional variant checked -- Midwest/Montreal/Paris/Norway/Moscow/Lisbon
+  Westie Fest are genuinely different, unrelated franchises that happen to
+  share two words) and "NZ Open" -> "US Open Swing Dance Championships"
+  (recall ~0.01 everywhere -- a different event on a different continent).
+  Verified post-fix: every "Westie Fest" instance in `event_crosswalk.csv`
+  now matches its OWN correctly-named WSDC franchise (Midwest matches
+  Midwest, Moscow matches Moscow, ...), never "Jax Westie Fest". **How to
+  apply**: the sweep-then-verify method here is reusable for any future
+  unmatched-rate investigation -- fuzzy-match to generate candidates,
+  roster recall to decide, never the reverse.
+
+**[11]** 2026-09-14 — **"Arizona Dance Classic - 2026" (eepro) correctly
+stays unmatched against WSDC's same-name, same-month edition — the low
+recall (0.24) is real, not a bug, because eepro's page for this event
+publishes a different DIVISION than WSDC's roster covers.** Every division
+eepro scraped for this event is Country Swing / 2-Step / "Strictly AZ
+2Step" — there is no West Coast Swing / plain Jack & Jill division on the
+page at all. WSDC's 54-person roster is the WCS division's point-earners
+for the same physical weekend; the 13-person overlap found is just
+dancers who compete in both styles, not two views of the same contest.
+This is a known, pre-existing gap: wcs_elo's own `tools/ee_scrape.py`
+carries a comment on this exact event ("adc2026 publishes only two-step /
+country-swing / strictly pages -- no J&J... it is NOT proof that Arizona
+Dance Classic's J&J results are on eepro") that this repo's own
+`eepro_scrape.py` never carried forward, since this repo dropped wcs_elo's
+hardcoded SLUGS floor entirely in favor of pure index-driven discovery
+(`/results/<year>/`) -- adc2026 still gets discovered and scraped that way,
+just without the accompanying warning living anywhere. Recorded here
+instead, since a future investigation of this same "miss" would otherwise
+have to re-derive it from scratch. **How to apply:** if actual WCS results
+for this event exist online anywhere, they aren't on eepro -- check
+danceconvention.net / scoring.dance before assuming they're unrecoverable;
+not yet checked as of this entry.
+
+**[12]** 2026-09-14 — **Three more Todd-spotted misses landed (471 -> 473
+matched), and one of them changed `FRANCHISE_ALIASES`'s shape from
+one-to-one to one-to-many.** All found by Todd inspecting
+`event_crosswalk_unmatched.csv`/the editions tables directly, not by a
+sweep — the [10] fuzzy-match method only surfaces candidates that are
+textually CLOSE; these were textually distant enough to score below its
+0.75 cutoff and were invisible to it.
+  - **`asc2019`** ("Altanta Swing Classic" -- eepro's own typo, every other
+    year spells it correctly): recall 0.93 against Atlanta Swing Classic.
+  - **`btp2019`** ("BTP - 2019" -- eepro's bare abbreviation, no expansion
+    at all on either side for `franchise_keys()`'s parenthetical logic to
+    find; 2024-2026 spell it out fully on eepro and already matched):
+    recall 0.90 against The Boston Tea Party.
+  - **`capitalswing2019`**: LOOKED like it should already be covered by
+    [10]'s `capitalswing` -> `capitalswingconvention` alias, but recall
+    against that WSDC name was 0 candidates in range -- WSDC itself
+    renamed the franchise over time, "Capital Swing **Dance** Convention"
+    in 2019 vs "Capital Swing Convention" from 2024 on, and the [10] alias
+    only pointed at the newer name. `FRANCHISE_ALIASES` values are now
+    tuples (`"capitalswing": ("capitalswingconvention",
+    "capitalswingdanceconvention")`) so one scraped-side key can legally
+    expand to several WSDC keys -- every existing entry converted to a
+    1-tuple for consistency, `franchise_keys()` updated to union across
+    all targets. Verified: 2019 recall 0.81 against the Dance-Convention
+    name, 2024/2025/2026 unchanged at 0.58-0.95 against the shorter one.
+  **How to apply:** [10]'s fuzzy-sweep method finds textually-close misses;
+  it does NOT find every miss, particularly abbreviations with no
+  expansion anywhere (`btp`) or a WSDC rename mid-franchise-history
+  (`capitalswing`). A domain expert scanning `event_crosswalk_unmatched.csv`
+  by eye remains a live, complementary channel for exactly the cases the
+  automated sweep structurally cannot see -- worth revisiting periodically,
+  not a one-time pass.
+
+**[13]** 2026-09-14 — **9 of [10]'s 11 hand-curated aliases turned out to be
+ONE general, reusable pattern, not nine separate facts to memorize — found
+by asking "what do these fixes have in common" instead of continuing to
+hand-add them one at a time (Todd's prompt: "are there general updates ...
+to reduce the miss rate?"). Generalizing it moved the match rate far more
+than any single alias had (549 -> 570 after a false start at 554; overall
+417 -> 570, 62.8% -> 85.8% since [8]).** The pattern: a scraped name and its
+WSDC counterpart very often relate as SUBSTRING/PREFIX CONTAINMENT --
+"frenchopen" is a prefix of "frenchopenwcs", "capitalswing" a prefix of
+"capitalswingconvention" -- one side just omits a qualifier word the other
+carries. `substring_candidates()` checks every WSDC franchise key for this
+relationship against a scraped key (either direction, min length 8 to
+avoid short-key noise) and adds those as EXTRA candidates alongside the
+existing exact-key lookup -- gated by the same recall floor as everything
+else, so a coincidental short shared fragment between two unrelated events
+still can't win without real roster overlap. First pass (containment only)
+went 473 -> 554 instantly. Pruning [10]'s now-redundant aliases dropped 5
+matches back to 549 -- diffed exactly rather than shrugged off, which
+surfaced a SECOND pattern the first one couldn't reach: "Philly Swing
+Classic" (scraped) vs WSDC's "Philly Swing **Dance** Classic" -- neither
+contains the other, because the extra word sits in the MIDDLE, not at
+either end. Their shared PREFIX ("phillyswing") is what actually proves
+the connection. Added as a second check in the same function (shared
+prefix >= 8 chars); recovered all 5 losses plus more (549 -> 570). Also
+self-corrected [10]'s own claim in passing: "Asia WCS Open" was recorded
+there as having only ONE WSDC edition ever (a real, accepted risk for the
+roman-numeral fix); the broader candidate net proved that wrong -- WSDC
+actually has "10th Anniversary" (2023), "XI" (2024) and "XIII" (2026) as
+genuinely separate per-edition entries, just under names too different for
+the earlier, narrower manual check to have found. Verified no new false
+positives: every "Westie Fest" instance still resolves to its OWN regional
+franchise (one, Moscow, even gained a legitimate new catch --
+"Moscow Westie **Dance** Fest" -- via the same prefix mechanism), "NZ Open"
+stays correctly unmatched, and the 15 lowest-recall matches in the full
+570-instance output are all semantically obvious correct pairs, not
+coincidental fragment collisions. `FRANCHISE_ALIASES` shrank from 11
+entries to 4 -- only relationships genuinely NOT reachable by containment
+or shared-prefix survive as hand-curated: a true abbreviation (`btp`, no
+letters in common with "bostonteaparty" beyond initials), a typo
+(`altantaswingclassic`), a plural mismatch (`phillyswings` vs
+"phillyswingclassic" -- the trailing "s" breaks containment), and one case
+of genuinely divergent wording after a shared prefix shorter than the
+8-char threshold (`globalgrandprixswingdancechampionships`). **How to
+apply, the durable lesson**: when a growing hand-curated list keeps needing
+new entries, stop and ask what they have in common before adding the next
+one -- the general mechanism it often reduces to will keep paying off on
+every future new event, where a list only ever covers what's already been
+found.
+
+**[14]** 2026-09-14 — **`madjam2022` closes the last MADjam gap, and is a
+second, genuine `FRANCHISE_ALIASES` entry (5th) [13]'s general mechanism
+still can't reach.** WSDC's 2022 record is bare "Mid-Atlantic Dance Jam" --
+no "MADjam" parenthetical at all, unlike most other years -- and
+"madjam" (6 characters) is both below `MIN_SUBSTRING_KEY_LEN` (8) and not
+literally a substring of "midatlanticdancejam" in the first place (it's an
+initialism, not a textual fragment), so neither the parenthetical logic nor
+[13]'s containment/prefix check could reach it. Added
+`"madjam": ("midatlanticdancejam",)`. Verified: recall 0.89 against WSDC's
+March 2022 edition. All six MADjam years (2019/2020/2022/2023/2024/2026)
+now match at 0.87-0.93 recall. 570 -> 571 matched (86.0%).
+
+**[15]** 2026-09-14 — **`phoenix2019` (eepro "Phoenix" -> WSDC "Phoenix 4th
+of July"): a genuine [13]-class substring relationship, just one character
+too short for the threshold.** "phoenix" (7 chars) really IS a prefix of
+"phoenixthofjuly" -- confirmed by direct string check before doing
+anything else, unlike [13] and [14]'s cases -- but `MIN_SUBSTRING_KEY_LEN`
+is 8, so it fell through the general mechanism by one character. Added as
+a targeted alias rather than lowering the global threshold, which would
+risk matching unrelated short keys elsewhere in the dataset on a
+coincidental fragment. Verified: recall 0.86 against WSDC's July 2019
+edition. 571 -> 572 matched (86.1%). **Recorded because it's a genuinely
+different class from [14] and worth keeping distinct**: [14]'s "madjam" is
+not a substring of its target under ANY threshold (it's an initialism);
+this one is a real substring that a slightly wider net would have caught
+on its own. If more single-character-short misses like this turn up,
+that's a signal `MIN_SUBSTRING_KEY_LEN=8` itself may be one notch too
+conservative and worth reconsidering as a general change rather than
+continuing to patch them individually.
+
+**[16]** 2026-09-14 — **`sass2025`: two differences compounding at once
+(eepro's own typo "Spectactular" + WSDC's "SASS" acronym prefix), so
+neither containment nor prefix matching from either end could reach it.**
+Distinct from [15]: not a boundary case of the length threshold, a genuine
+double-difference no general mechanism here is designed to bridge. Added
+`"spookyalbanyswingspectactular": ("sassspookyalbanyswingspectacular",)`.
+Verified: recall 0.97 against WSDC's October 2025 edition (the only one on
+record for this franchise). 572 -> 573 matched (86.3%).
+
+**[17]** 2026-09-14 — **`theopen2019`/`theopen2022` ("The Open" -> US Open
+Swing Dance Championships): a deliberately risky-looking alias, checked for
+collision safety before being added, not just for recall.** "The Open"
+strips (via the "the" stop-word) to bare `"open"` -- 4 characters, and a
+common enough word that trusting it as a substring/prefix fragment
+generally would be reckless (nearly every "X Open" event on either side
+contains it). Made safe here specifically because `FRANCHISE_ALIASES`
+lookups are EXACT-key, not fuzzy: checked first that no OTHER scraped
+event in the full dataset reduces to the bare key `"open"` (only these two
+eepro instances do), so the alias cannot silently redirect anything else.
+eepro's own "theopen" slug being the US Open was already independently
+known (wcs_elo's own DECISIONS log records the same finding). Verified:
+recall 0.81 (2019) / 0.80 (2022) against WSDC's US Open Swing Dance
+Championships. 573 -> 575 matched (86.6%). **How to apply**: a short,
+generic-looking key is safe to alias only after confirming it's not also
+someone else's key in the current dataset -- that check, not the key's
+length alone, is what makes an alias like this defensible.
+
+**[18]** 2026-09-14 — **The US Open franchise has THREE different WSDC
+names across its own history, not two: "US Open Swing Dance
+Championships" and, starting with the 2024 edition, "The Open WORLD Swing
+Dance Championships."** [17] connected eepro's bare "The Open" (2019/2022)
+via the "US Open..." name; [13]'s containment check already independently
+connected "The Open Swing Dance Championships" (2023/2024/2025 on eepro)
+to the SAME "US Open..." name, since "openswingdancechampionships" is a
+genuine substring of "usopenswingdancechampionships." What neither caught:
+2024 and 2025 also have a SECOND WSDC name, "The Open World Swing Dance
+Championships" -- "World" inserted between "open" and
+"swingdancechampionships" breaks both containment (word in the middle) and
+prefix matching (shared prefix is only "open," 4 chars). Added
+`"openswingdancechampionships": ("openworldswingdancechampionships",)` --
+purely additive, since match_instance() already picks the single best
+candidate across everything in the pool, so this could only improve an
+existing match, never break one. Verified, and it did: `theopen2025`
+newly matched (recall 0.91), and `theopen2024` UPGRADED from medium
+(0.605, matched against the wrong-fitting "US Open..." name) to high
+(0.914, now correctly finding its true "World"-named WSDC record). 575 ->
+576 matched (86.7%). **How to apply**: a franchise renaming once is
+already established as normal here ([12]'s Capital Swing); this is the
+first confirmed case of a franchise carrying TWO simultaneous names in
+overlapping years (2024 has both an "US Open..." record AND a "World..."
+record) rather than a clean before/after split -- don't assume a
+franchise's WSDC naming converges to just one alternate name once one
+rename has been found.
+
+**[19]** 2026-09-14 — **`westieweekend2025`: a genuinely new geometry, not
+generalized (one example isn't a pattern yet).** eepro wraps the real
+franchise name in extra branding text -- "Westie Weekend 2025 - **Dance
+Jam Productions** - 2025" -- against WSDC's "**Dance Jam** Jack & Jill
+Weekend." "Dance Jam" sits in the MIDDLE of the scraped key, not as a
+prefix or as a full containment match either direction against WSDC's key
+-- every alias added so far ([13]-[18]) was a prefix/suffix relationship;
+this is the first confirmed middle-fragment case. Added
+`"westieweekenddancejamproductions": ("dancejamjackjillweekend",)` as a
+targeted alias rather than attempting a general "shared substring anywhere,
+not just at the ends" mechanism off a single example -- that would be a
+materially riskier check (far more coincidental collisions possible when
+the match position is unconstrained) and isn't justified yet on one data
+point. Verified: recall 0.96 against WSDC's May 2025 edition (the only one
+on record for this franchise). 576 -> 577 matched (86.9%). **How to
+apply**: if more middle-fragment cases turn up, that's when a general
+"any shared substring >= N chars" mechanism becomes worth the added
+false-positive risk -- not before.
+
+**[20]** 2026-09-14 — **`ucwdcworlds` -> `ucwdccountrydanceworldchampionship`
+(same divergent-wording class as `globalgrandprix...`), and it composed
+with [13]'s containment check for a match beyond what was manually
+verified.** "UCWDC Worlds" (eepro shorthand) vs WSDC's official "UCWDC
+Country Dance World Championship" share only the "ucwdc" prefix (5 chars,
+below threshold) before diverging. Verified by hand: `worlds2024` ("UCWDC
+Worlds - 2025") recall 0.84 against the one WSDC record checked (January
+2025, singular "Championship"). Added the alias expecting `worlds2025`
+("UCWDC Worlds 2025 - 2026") to stay honestly unmatched (recall 0.16
+against that same singular record -- looked like a future edition with no
+WSDC data yet). It did NOT stay unmatched: WSDC turns out to ALSO have a
+January 2026 edition, recorded as "...Championship**s**" (plural) -- a
+name this entry's manual check never looked for. [13]'s containment
+mechanism found it anyway, automatically, because the alias's singular
+target is itself a substring of the plural WSDC name. Recorded because
+it's a genuine instance of the general and manual mechanisms compounding
+usefully, not because of a mistake -- the alias only needs to be
+"a string that leads somewhere in the right neighborhood," not the exact
+final answer, and the general check does the rest. 577 -> 579 matched
+(87.2%, two instances from one alias).
+
+**[21]** 2026-09-14 — **"NZ Open" IS a real WSDC franchise after all --
+just a different one than [10] checked ("New Zealand Open," not "US
+Open"), and the biggest single alias-driven win yet: 8 instances from 3
+alias entries (579 -> 587, 87.2% -> 88.4%).** [10] correctly rejected "NZ
+Open" as an alias of "US Open Swing Dance Championships" (recall ~0.01 --
+genuinely a different event) but never checked whether "NZ" expands to
+something real on its own, which it does: "New Zealand Open." Added three
+variant keys danceconvention actually produces across years --
+`"nzopen"`, `"nzwcsopen"`, `"nzopenswingdancechampionships"` -- all
+pointed at `"newzealandopen"`. Manual verification before adding covered 6
+of the 8 instances (recall 0.5-0.95); the other 2 (2016, 2018) came free
+from [13]'s containment mechanism finding a WSDC name manual-checking
+missed ("New Zealand Open Swing Dance Championships," which contains
+"newzealandopen" as a prefix), and a THIRD previously-unseen WSDC name
+surfaced the same way for 2025 ("The New Zealand West Coast Swing Open").
+Every one of the 8 landed at "high" confidence (0.83-0.98) -- this is the
+same alias-plus-general-mechanism compounding [20] first showed, at
+meaningfully larger scale. **How to apply**: rejecting a fuzzy candidate
+as a false alias (per [10]'s method) answers "is X an alias of the
+specific Y I checked?" -- it does NOT answer "does X have a real WSDC
+counterpart at all?", and those are different questions. A rejected fuzzy
+match is worth a second look under a DIFFERENT candidate name before being
+written off as a genuine coverage gap.
+
+**[22]** 2026-09-14 — **Same [21] pattern again: "Asia WCS Open" also has a
+SECOND WSDC name, "Asia West Coast Swing Open," covering years the
+roman-numeral-named entries ([10]) don't.** [10] connected the 2023-2026
+"Asia WCS Open XI"/"XIII"/"10th Anniversary" WSDC records via roman-numeral
+stripping; the 2016-2019 danceconvention instances stayed unmatched because
+no WSDC entry under THAT name existed for those years. It turns out WSDC
+separately carries "Asia West Coast Swing Open" (fully spelled out) for
+2014-2019 and 2025. Added `"asiawcsopen": ("asiawestcoastswingopen",)`.
+Verified: recall 0.85 (2016) / 0.83 (2017) / 0.90 (2018) / 0.90 (2019) /
+0.82 (2025) -- and confirmed it does NOT falsely pull in "Australasian WCS
+& Zouk Champs" (recall ~0.14-0.15 against this same WSDC name, correctly
+below floor; that event turned out to have its OWN correct WSDC match
+separately). 587 -> 591 matched (88.4% -> 89.0%). Two franchises in a row
+now ([21], [22]) turned out to have two independent WSDC names covering
+different year ranges rather than one name with gaps -- worth checking for
+a second name by default whenever a franchise's WSDC coverage looks
+partial, not just when a rejected fuzzy match prompts it.
+
+**[23]** 2026-09-14 — **`event_crosswalk.py` REWRITTEN: name-based
+candidate generation (franchise_key/franchise_keys/FRANCHISE_ALIASES/
+substring_candidates, all of [8]-[22]) is GONE, replaced by comparing
+every scraped instance against every WSDC edition within year +/-1 and
+letting roster recall alone decide (Todd's proposal: "match based on
+competitors... there should be no collisions and we would avoid all the
+messy name matching logic").** Todd's diagnosis of the previous ~15
+entries' pattern was correct: the event NAME was never the thing actually
+being verified in any of them -- roster recall was, every single time; the
+name-matching layer was only ever a performance optimization to avoid
+scoring 2,666 WSDC editions per scraped instance, and it was silently
+rejecting correct matches whenever a naming quirk broke the "similar names
+-> same event" assumption it depended on, which turned out to be most of
+the ~90 instances still unmatched by [22]. Rewrite result, in one pass,
+with zero hand-curated aliases: **591 -> 601 matched (89.0% -> 90.5%)**,
+recovering the ENTIRE remaining backlog of naming-only misses at once, in
+2.7 seconds of wall clock (2,666 WSDC editions x ~220 year-windowed
+candidates per scraped instance x 664 instances -- cheap enough that the
+"more compute" tradeoff Todd flagged up front was never actually a
+concern).
+
+**One real defect found and fixed before trusting the rewrite, not
+assumed safe:** dropping name-based narrowing has a genuine cost --
+"Shakedown Swing" (Christchurch, NZ) scored 0.675 roster recall against
+the completely unrelated "New Zealand Open Swing Dance Championships,"
+OUTSCORING its own true WSDC match ("Shakedown Swing" itself, one year
+off, recall 0.562) -- because small, geographically concentrated dance
+scenes share almost their entire competitor base across DIFFERENT local
+events, not because of any coincidence involving traveling elites. Todd
+separately proposed restricting comparison to the Newcomer/Novice division
+specifically, reasoning that WSDC's mandatory promotion rule (win Newcomer,
+must compete Novice next time) makes lower divisions mostly non-repeating,
+local one-timers -- tested directly against this exact case BEFORE
+adopting it, and it made the problem WORSE: NZ's whole scene is small
+enough that even Novice dancers repeat across different local events
+within a year (15/20 = 0.75 novice-only recall for the FALSE match, 10/22
+= 0.455 for the true one). A sound mechanism in principle that a real
+counter-example disproved for small markets -- recorded rather than
+quietly dropped, since it may still be worth a SECOND, independent signal
+in a future pass even though it didn't decide this one.
+
+**Fix actually adopted**: `HIGH_CONFIDENCE_RECALL` (0.75) -- above it,
+recall is trusted alone, no naming check, since the overlap is strong
+enough that coincidence is implausible regardless. Below it (but still
+>= RECALL_FLOOR), a candidate must also share at least one real,
+non-generic word with the scraped event name (`significant_words()`,
+gated by a `GENERIC_WORDS` list bigger than the old STOP set -- "swing",
+"open", "wcs", "championship(s)", "west", "coast", etc. all excluded,
+because nearly every WCS event name contains at least one of them, which
+would make the check meaningless). "shakedown" is shared with "Shakedown
+Swing"; nothing meaningful is shared with "New Zealand Open..." -- this is
+a PLAUSIBILITY check on an already-recall-scored match, never a candidate
+filter, which matters structurally: eligibility is applied to EVERY
+candidate before picking the best one, not only to the winner after the
+fact -- rejecting just the top pick post-hoc would have discarded the
+whole match instead of correctly falling through to the true, lower-recall,
+word-sharing candidate sitting right below it in the same list. Any
+`wsdc_id`-based match bypasses the word check too (real wscid overlap is
+strong evidence on its own). Net effect of the guard: 601 -> 600 matched
+(90.5% -> 90.4%, one instance lost) for one instance corrected from wrong
+to honest.
+
+**Verified, not assumed, that nothing regressed**: every match the old
+alias table found is still found; the two standing false-positive guards
+still hold (every "Westie Fest" instance still resolves to its own
+regional franchise, never "Jax Westie Fest"; "NZ Open" still never matches
+"US Open"); the 15 lowest-recall matches in the full 600-instance output
+are all semantically obvious correct pairs. **How to apply**: when a
+growing pile of individually-verified special cases turns out to share one
+mechanism, the fix is not always "generalize the mechanism" (as [13] did)
+-- sometimes the mechanism itself was solving the wrong layer of the
+problem, and the real fix is removing it in favor of the signal it was
+only ever a proxy for. Recognizing which situation you're in is the
+actual skill; Todd's read that recall was "the real check all along" was
+the correct one here.
+
+**[24]** 2026-09-14 — **Dancer identity resolution exists
+(`Crosswalks/dancer_identity.py`): 16,024 scraped competitor names resolved
+to a WSDC wscid, three methods in precedence order, built on top of
+`event_crosswalk.csv`.** Method 1 (7,987 names): scoring.dance's own
+already-published `wsdc_ids` per row -- ground truth, no comparison.
+Method 2 (3,664 names): PLACEMENT TRIANGULATION, name-blind, wcs_elo's own
+key technique -- for every event instance already matched to a WSDC
+edition, build two independent (division-level, role, place) -> occupant
+maps (scraped rows vs WSDC's own placement records) and bind whenever
+EXACTLY ONE name and EXACTLY ONE wscid occupy the identical slot; restricted
+to FINALS rows, since WSDC's placement records are points-earning results,
+not prelim rankings, so prelims have nothing on the WSDC side to
+triangulate against. Method 3 (4,373 names, last resort): plain normalized
+name match against WSDC's dancer list for whatever's left. Division strings
+normalize to WSDC's own controlled vocabulary (NEW/NOV/INT/ADV/ALS/CHMP/
+MSTR/SPH) by keyword search -- unlike event names, these are NOT free-form
+branding, every platform draws from the same small fixed set of level
+words somewhere in the string, so this needed no per-event verification
+loop the way the crosswalk did.
+
+**Real bug found and fixed before trusting the output, not assumed
+clean:** danceconvention's privacy-redaction placeholder
+(`"******* *******"`, kept in `dc_results.csv` on purpose -- it still
+carries a real placement, per that source's own docstring) is the SAME
+literal string at every redacted slot across every event. Triangulating it
+directly accumulated **hundreds of spurious wscid votes for one fake
+"name"** before this was caught (the first run's conflicts file showed a
+single entry with 300+ distinct wscid votes). This is the exact class of
+defect wcs_elo's own DECISIONS [28] documents for the same placeholder in
+a different pipeline stage -- the mechanism differs, the root cause
+(redaction placeholders aren't a name and must never be compared as one)
+is identical. Fixed with a single `is_redacted()` check at the one choke
+point (`record()`) every one of the three methods routes through, so one
+fix covers all three rather than three separate patches. Conflicts dropped
+452 -> 451 (the placeholder was one enormous entry, not several).
+
+Conflicts (451 names) are never silently resolved by majority vote, even
+when the imbalance is extreme (e.g. one name with 331 votes for one wscid
+against 1 vote each for two others) -- same never-guess discipline as
+every other step in this repo; a future pass could add a supermajority
+tier, deliberately not done here. **How to apply**: `dancer_aliases.csv`'s
+`method`/`n_votes`/`evidence` columns are there so any consumer can decide
+its own trust bar per row (e.g. treat single-vote `name_match` rows more
+skeptically than multi-vote `placement_triangulation` ones) rather than
+this script imposing one uniform confidence tier the way the event
+crosswalk's did.
+
+**[25]** 2026-09-14 — **A supermajority tier was added to `dancer_identity.py`
+after Todd's analysis request found 346 of 451 conflicts were a dominant
+majority plus 1-2 noise votes, not genuine ambiguity -- then immediately
+narrowed after Todd asked directly whether two real people sharing a
+common name (e.g. two different "John Smith"s) could get silently merged
+by it.** Checked rather than assumed safe: of the first 346 supermajority
+resolutions, **15 had a minority-vote wscid whose OWN WSDC-registered name
+was an exact match to the scraped name too** -- not noise, a second real
+person (e.g. "John Santos" wscid 7448 with 11 votes vs. a completely
+different wscid 20531 with 1 vote, both genuinely named "John Santos" in
+WSDC's own registry). Collapsing those to one identity would have
+misattributed one real person's results to the other -- worse than leaving
+them as a conflict, since a conflict at least asserts nothing false. Fixed:
+a candidate is excluded from supermajority resolution entirely (regardless
+of how lopsided the vote count is) whenever ANY minority wscid's own
+registered name equals the scraped name. Result: 346 -> 331 supermajority
+resolutions, conflicts 105 -> 120 (the 15 correctly returned to the
+conflicts file). Final counts: **16,355 names resolved** (7,987 scraped_id
++ 4,373 name_match + 3,664 placement_triangulation + 331 supermajority),
+**120 left as genuine conflicts**. **How to apply**: a "the numbers look
+lopsided, must be noise" heuristic needs an independent check for the
+specific failure mode it could paper over, not just a vote-count threshold
+-- here, checking whether the minority candidate ALSO carries the same
+real name was the one line of code standing between "resolved" and
+"silently wrong."
+
+**[26]** 2026-09-14 — **`Modelling/merge_sources.py` exists: every source's
+results attached to a stable `internal_event_id` + resolved identity,
+cross-source finals disagreements settled by WSDC when possible, per
+Todd's explicit rule ("the only source of truth is wsdc... otherwise let
+me look at the conflicts").** `internal_event_id` is the matched WSDC
+`(event_id, event_date)` where `event_crosswalk.py` found one (so two
+platforms' separate scrapes of the same real event collapse onto one id),
+else a per-source id -- unmatched events are kept, never dropped. Identity
+per row comes from `dancer_aliases.csv`, falling back to a provisional
+`n:<slug>` for anyone unresolved (an unresolved dancer still counts as a
+real opponent, same convention as wcs_elo). Finals slots ((event, division
+level, role, place)) are compared across sources; where WSDC has an
+unambiguous placement record for that exact slot, its wscid wins outright,
+no vote; where sources disagree and WSDC has nothing, the slot is written
+to `merge_conflicts.csv` and excluded from the merged table.
+
+**A real bug caught before trusting the output**: the first version
+grouped by slot WITHOUT separating by source first, so a genuine TIE
+within a single source's own field (two different real couples both
+placed e.g. 6th in a large division) looked identical to a cross-source
+disagreement -- 8,571 "conflicts," and dropping every one of them from the
+merge. Checked before trusting the count: **8,516 of 8,571 (99.4%) were
+single-source**, real ties being wrongly discarded, not actual
+cross-source disagreement. Fixed by grouping per-source first and only
+comparing IDENTITY UNIONS ACROSS sources -- a slot with multiple people
+from one source is just a tie, kept as-is, never a conflict. Corrected
+result: **55 genuine conflicts**, 181 rows dropped (was 28,650),
+**410,657 merged rows**.
+
+**All 55 remaining conflicts trace to ONE event** ("MY Swing," WSDC
+id 362, July 2025) and are not a bug either -- checked directly rather
+than assumed: danceconvention and scoring.dance's "Newcomer Jack&Jill
+final" rows for this event list TWO COMPLETELY DISJOINT sets of
+competitors (zero name overlap across 12-person fields on each side).
+Same class of defect wcs_elo's own DECISIONS [25] documents for "Capital
+Swing" -- an event running two parallel contests under one generic
+division label (most likely a WSDC-pointed international division
+alongside a separate domestic one), with each platform capturing a
+different one of the two. WSDC has no placement record for this specific
+slot to adjudicate either way, so per Todd's rule this is correctly left
+unresolved rather than guessed -- the conflict list working exactly as
+intended, not a defect to chase. **How to apply**: if "MY Swing" (or any
+event later found to run parallel same-named divisions) needs resolving,
+it needs a human decision about which contest is the WSDC-pointed one, the
+same way Capital Swing's CSDC/WSDC split needed one in wcs_elo -- not a
+mechanical fix.
+
+**[27]** 2026-09-14 — **[26]'s "MY Swing" conclusion was WRONG -- it wasn't
+two parallel divisions at one event, it was a real event_crosswalk.py bug
+misdating scoring.dance's 2026 edition to WSDC's 2025 one -- found because
+Todd checked the scraped page's own date instead of accepting my read of
+the evidence.** [26] compared danceconvention's "MY Swing 2025" against
+scoring.dance's "My Swing 2026" and, seeing zero name overlap between their
+"Newcomer" fields, concluded they must be two genuinely different
+same-named contests -- plausible, and wrong. Todd pointed out scoring.dance's
+own row carries the literal date `2026-07-09` -- this is unambiguously the
+2026 edition, not 2025. Checked why the crosswalk still matched it to July
+2025: id-overlap between the two ADJACENT years was a near-tie (0.733 vs
+0.713 -- a recurring event's regular competitors keep the same wscid year
+over year, exactly [8]'s known risk), while NAME overlap was decisive
+(0.689 vs 0.860) -- but `match_instance()` used id_recall UNCONDITIONALLY
+whenever nonzero, never comparing it against name_recall for the same
+candidate, so the weaker, near-tied id signal silently overrode the far
+clearer name signal. **Fixed in `event_crosswalk.py`**: a candidate's
+score is now `max(id_recall, name_recall)`, method tagged to whichever
+signal actually won, not "id whenever present." Full pipeline re-run
+(event_crosswalk -> dancer_identity -> merge_sources): overall match rate
+unchanged (600/664) but the "id" confidence tier dropped sharply (236 -> 13
+instances) -- most of what carried that label had name_recall that was
+ACTUALLY higher and is now correctly tagged `roster_recall`/"high" instead,
+a more honest label, not a worse match (Augsburg Westie Station, the
+original [8] regression case, improved further: 0.964/1.0 recall).
+**Merge conflicts dropped from 55 to ZERO** -- every one of them traced
+back to this single mismatched event, not genuine cross-source ambiguity.
+**How to apply**: [26]'s own "checked directly rather than assumed" claim
+was itself insufficiently checked -- it verified the roster disagreement
+was real (it was) but never verified the DATE the disagreement implied
+was real. Two sources showing zero overlap is consistent with EITHER
+"two different divisions" OR "two different events" -- ruling out the
+second explanation needs checking each source's own stated date, not just
+inspecting the competitor lists.
+
+**[28]** 2026-09-14 — **WSDC's own placements (wsdc_placements.csv) are
+merged into merged_results.csv as a genuine fifth source, not just a
+tiebreaker -- both flagging overlap with the four scraped sources and
+adding brand-new rows (140,062 of them) for placements no scraper ever
+captured.** `merge_sources.py` gained `merge_wsdc_source()`, run after the
+existing finals slot-conflict resolution. Joined on identity, not place --
+`(wsdc_event_id, wsdc_event_date, division_abbr, role, wscid)` -- because
+WSDC records a plain "finalist, no numeric rank" result as `F` while a
+scraped source for the very same final often has an actual number;
+joining on WHO (not what place) recognizes those as the same result
+rather than a mismatch. New columns: `points` (WSDC only, no scraped
+equivalent), `result_from_wsdc` / `result_from_other_source` (booleans),
+`other_source` / `other_source_url` (renamed from `source`/`source_url`,
+blank when WSDC is the only source, per Todd's explicit rule). Only
+final-round, WSDC-pointed-division rows with a resolved REAL wscid (not a
+provisional `n:<slug>` or the `redacted` placeholder) on an already
+WSDC-crosswalked event are eligible to join -- an unresolved identity or
+an uncrosswalked event has no WSDC anchor to join against.
+wsdc_placements.csv's 1,551 Lindy rows (of 198,939) are filtered out
+before the join; no scraped source in this pipeline could ever reach
+them. 373 WSDC keys had more than one placement row (an apparent
+double-entry in the registry itself, same result recorded twice,
+sometimes 0 points vs the real value) -- resolved by keeping the row with
+the higher points value.
+
+**Place-specificity rule, and the edge case it didn't cover.** Todd's
+explicit rule ("if wsdc has f and the other source has 11, keep 11") was
+implemented directly: a scraped row's own numeric place is never
+overwritten, WSDC's value only fills in when the scraped side has none.
+Checked against live data before assuming that covered every case: of
+60,441 rows where a scraped final matched a WSDC placement by identity,
+27,065 were exactly the "WSDC says F, scraped has a number" case (handled
+correctly) -- but 3,265 had BOTH sources give a *different* specific
+number for the same person/event/division/role (e.g. eepro's Arizona
+Dance Classic 2024 NOV leader "cade solberg": eepro says 9th, WSDC says
+2nd -- not an off-by-one, a real disagreement, most likely eepro's raw
+per-role place field not always matching the actual judged/pointed
+result). This wasn't the case Todd's rule addressed, so it wasn't
+guessed: asked, and Todd chose to divert these to merge_conflicts.csv
+(same treatment as an identity conflict) rather than let either source
+silently win -- these rows are dropped from merged_results.csv entirely.
+merge_conflicts.csv now carries a `conflict_type` column ("identity" vs
+"place") so both conflict shapes share one file without forcing one
+schema onto both. **Final live stats**: 410,838 scraped rows -> 550,900
+merged rows (140,062 WSDC-only additions), 57,176 true overlap rows,
+3,265 place conflicts, 0 identity conflicts (unchanged from [27]).
+**How to apply**: "the rule covers the case I described" and "the rule
+covers every case" are different claims -- checking the live distribution
+of an edge case before shipping surfaced 3,265 rows (5.7% of all overlap)
+the stated rule was silent on, which would otherwise have been guessed
+one way or the other inside the merge logic instead of surfaced to Todd.
+
+**[29]** 2026-09-14 — **`extract_level()` conflated Jack & Jill with
+Strictly/Routine/Battle/Pro-Am/non-WCS-style divisions wherever the text
+contained a level keyword -- fixed by porting wcs_elo's own JNJ_MARKERS /
+EXCLUSION_TERMS (wcs/config.py) into dancer_identity.py, adapted for this
+project's own scope. Found because Todd spotted a single [28] place
+conflict (WSDC=1, scoring.dance=10, "Chris On", event 244 "ALS") and
+correctly diagnosed it: scoring.dance's "All-Stars/Champions Strictly
+final" and "All-Stars Jack&Jill final" are two DIFFERENT competitions at
+Rose City Swing that both normalized to division="ALS", so the merge join
+(keyed on event+division+role+identity, not place) was matching a real
+Jack&Jill result against an unrelated Strictly result for the same
+person.** `extract_level` (shared by dancer_identity.py's placement
+triangulation AND merge_sources.py's division field / finals-conflict
+logic / WSDC-join eligibility) previously returned a WSDC level for ANY
+division text containing a level substring, with no check on competition
+FORMAT or dance STYLE. Checked the live blast radius before fixing:
+25,964 of 303,772 rows then flagged `wsdc_pointed_division=True` (8.5%)
+were actually non-Jack&Jill format (23,737 -- Strictly/Routine/Battle/
+Switch/Spotlight/Pro-Am) or a non-WCS dance style (2,227 -- Hustle/Salsa/
+Bachata/Zouk/etc., scraped from the same eepro/danceconvention event
+pages).
+
+**The fix, and why it isn't a blind copy of wcs_elo's lists.** Added
+`JNJ_MARKERS` (wcs_elo's exact spelling list, already vetted against real
+data there -- that repo's own DECISIONS [37] caught a hyphen/apostrophe
+gap that had silently dropped 26K rows) plus one addition verified here:
+`"mix & match west coast swing"` -- worlddanceregistry uses this as its
+own name for the identical random-partner format at some events (171
+rows, structurally identical "- Level - Prelim Round N - Leaders/
+Followers" / "- Level - Final" pattern to its "Jack & Jill" rows, checked
+before adding). Added `EXCLUSION_TERMS`, adapted from wcs_elo's list with
+two DELIBERATE removals -- "sophisticated" and "master" stay OUT of the
+exclusion set, because unlike wcs_elo (whose ELO model scopes to the main
+skill ladder only), this project's own `LEVEL_KEYWORDS` already treats
+Masters/Sophisticated as legitimate WSDC-pointed divisions ([existing
+decision], not revisited here) -- and additions found in this project's
+own live data: "zouk"/"salsa"/"bachata"/"cha cha" (e.g. "bzdc novice zouk
+jack-n-jill", 130 rows -- carries a J&J marker but is the wrong dance)
+and "non_wsdc"/"non-wsdc" (danceconvention's own explicit marker that a
+division, while genuinely J&J format, isn't WSDC-point-eligible). A
+division must now clear BOTH an exclusion-term check (Pro-Am included,
+via `PRO_AM_RE` -- see below) AND (for eepro/scoringdance/worlddance
+registry) an explicit JNJ_MARKERS match; danceconvention is EXEMPT from
+the marker requirement because its own `dc_clean.py` already filters to
+`divisionType == RANDOM_PARTNER` (Jack & Jill) upstream, before any row
+reaches this file -- verified its 802 marker-less rows are all bare level
+words or `wsdc <level>`/`non_wsdc <level>` prefixes, never a competing
+format. Also ported wcs_elo's combo-ambiguity rule: a division matching
+more than one level keyword (e.g. "Advanced/All-Star") returns None
+(unratable mixture) unless it's specifically the All-Star/Champion
+equivalence. Also filtered `wsdc_placements.csv` to `dance_style ==
+"West Coast Swing"` in both `dancer_identity.py`'s
+`build_wsdc_slot_index()` (triangulation) and `merge_sources.py`'s
+`load_wsdc_finals_index()` (tiebreak) -- neither had been, so a Lindy
+WSDC placement sharing a (division_abbr, role, place) slot with a WCS
+scraped final was eligible to contaminate either one.
+
+**Pro-Am regex gap, found the same way -- checking a case, not assuming
+the rule was complete.** The obvious `pro[\s-]*am` pattern missed 2,028
+rows: eepro phrases some divisions as `"Pro Lead/Am Follow J&J Novice"` /
+`"Pro Follow/Am Lead J&J Advanced Finals"`, where "Pro" and "Am" aren't
+adjacent. Added `\bpro\b.*\bam\b` alongside it -- checked against every
+row it would newly exclude (16 distinct division strings, all confirmed
+genuine Pro-Am, no false positives) before shipping.
+
+**Re-ran the full downstream pipeline and verified live**: dancer_identity.py
+(16,358 -> 16,512 resolved names, conflicts held flat at 120 -- more
+correct matches, not fewer) then merge_sources.py. [28]'s place conflicts
+(the metric this whole investigation started from) dropped **3,265 -> 190
+(94% reduction)** across the two fixes (3,265 -> 214 from the JNJ_MARKERS/
+EXCLUSION_TERMS fix, 214 -> 190 from the Pro-Am regex fix). The [28]
+example itself confirmed fixed: "Chris On"'s Strictly final now correctly
+shows `division="All-Stars/Champions Strictly final"`,
+`wsdc_pointed_division=False`, `result_from_wsdc=False`, while the real
+ALS Jack&Jill final matches WSDC exactly (place 1, `result_from_wsdc=True`).
+**The residual 190 are a different, genuine phenomenon, not a defect**:
+spot-checked several (106 danceconvention, 43 scoring.dance, 38 eepro, 3
+worlddanceregistry) and found the SAME identity listed twice on one
+platform's own "final" page with two different partners and two different
+places (e.g. "Coleen Man," Italian Open 2015 All-Star final, danceconvention:
+listed at both 4th with Stanley Seguy and 8th with Nicolas Bourgeais, WSDC
+records her true placement as 4th) -- these platforms sometimes publish
+Jack & Jill finals at partner-rotation/heat granularity rather than one
+aggregate placement per person, so the scraped "place" genuinely isn't
+unambiguous for these rows. Correctly diverted to merge_conflicts.csv
+rather than guessed, same as [28]'s own design intent.
+**How to apply**: a user pointing at ONE flagged row with a specific,
+checkable diagnosis ("this is due to mismatching ALS with a Strictly
+final") is worth tracing all the way to its shared root cause before
+patching just that row -- the same `extract_level()` bug was silently
+shaping dancer_identity.py's triangulation and multiple parts of
+merge_sources.py, not just the one merge_conflicts.csv line it happened
+to surface in. When reusing a proven list from a sibling project (wcs_elo's
+JNJ_MARKERS/EXCLUSION_TERMS), check EVERY entry against this project's own
+already-established decisions before copying it verbatim -- "sophisticated"
+and "master" are exclusion terms THERE because of a scope decision that
+does not hold HERE.
+
+**[30]** 2026-09-15 — **`Dumps and Scrapes/` split into two folders,
+`Scrapes/` (scraper+cleaner code, and each platform's cleaned output --
+`*_results.csv`/`*_event_editions.csv`/etc.) and `Dumps/` (each platform's
+raw cached scrape pages, previously nested as `Dumps and Scrapes/<platform>/
+raw/`).** Applied identically on both sides of `config.dest_dir()`: the repo
+folder (code) and the configured data root (`~/Desktop/Data`, code and data
+were already structured as mirrors of each other via the same path
+segments). The `raw/` nesting was dropped rather than carried over
+(`Dumps/<platform>/*` directly, not `Dumps/<platform>/raw/*`) since the
+parent folder name now already says what it is. Updated every
+`config.dest_dir("Dumps and Scrapes", ...)` call across all four scrapers'
+`*_scrape.py` (CACHE, now `dest_dir("Dumps", platform)`) and `*_clean.py`
+(DEST, now `dest_dir("Scrapes", platform)`), plus `worlddanceregistry/
+wdr_discover.py`'s `local_cache_candidates()`, and renamed the `DUMPS`
+variable to `SCRAPES` in `merge_sources.py`/`dancer_identity.py`/
+`event_crosswalk.py` (all three only ever read cleaned output through it,
+so `DUMPS` was already a misleading name for that variable even before this
+move). Verified live: re-ran `merge_sources.py` end to end post-move,
+identical output to the pre-move run (553,803 merged rows, 190 conflicts --
+no path silently fell through to a missing/empty directory).
+
+**[31]** 2026-09-15 — **[30] was wrong, corrected same-day: `Scrapes/` and
+`Dumps/` (data-root side only) are merged back into one folder,
+`raw/scrapes/<platform>`, holding BOTH the raw cache and the cleaned
+output together again; `raw/dumps/` is a new, currently-empty sibling
+reserved for future use.** Todd's explicit correction ("Let's try that
+again") after seeing [30]'s split -- confirmed via `AskUserQuestion` that
+this lives directly under the existing data root (`~/Desktop/Data/raw/
+scrapes/`, `~/Desktop/Data/raw/dumps/`), not inside a literal new nested
+`data/` folder, and that `Crosswalks/`/`Modelling/` stay where they are as
+siblings of `raw/`. **This move applies ONLY to the data root -- the
+repo's own `Scrapes/` code folder (the scraper/cleaner .py scripts) is
+untouched**, since [30]'s folder-name choice for the code side was never
+in question, only the data-side split it produced. Every platform's
+`CACHE` and `DEST` now resolve to the SAME directory
+(`config.dest_dir("raw", "scrapes", platform)`) -- moved `Dumps/<platform>`
+onto `raw/scrapes/<platform>` first (as one directory rename, since
+`wsdc`'s 27,821 files would blow an `mv glob/*` argument list), then
+merged each platform's handful of `Scrapes/<platform>` cleaned-CSV files
+into it. `SCRAPES` (the variable name in `merge_sources.py`/
+`dancer_identity.py`/`event_crosswalk.py`, kept from [30] since it still
+accurately names what the folder holds) now points at
+`os.path.join(DATA_ROOT, "raw", "scrapes")`. Verified live: per-platform
+file counts after the merge matched raw-count + cleaned-count exactly
+(e.g. wsdc 27,821 + 4 = 27,825) with zero loss, and `merge_sources.py`
+re-run end to end produced byte-identical stats to both [30]'s run and the
+original pre-[30] run (553,803 merged rows, 190 conflicts).
+**How to apply**: when a reorg request names a path with ambiguous
+anchoring (here, whether "data/raw/scrapes/" meant a literal new "data"
+folder or just prose describing "inside the data folder"), asking ONE
+concrete question with both full resulting path trees shown is cheaper
+than guessing and redoing a multi-thousand-file move a third time.
+
+**[32]** 2026-09-15 — **`eepro_clean.py` silently dropped 1,043 division
+tables (151 cached pages, mostly 2019-2023 prelims/semis) because eepro
+renders a second, undocumented page template whose division headers don't
+match the parser's regex -- found by Todd feeding in a third-party eepro
+CSV export and asking for a comprehensiveness check, then asking "is this
+a pattern we missed, or are you just going to use the dump's URLs?"
+before agreeing to a fix.** Traced rather than patched blind: every one of
+the pages the external dump had that we didn't was ALREADY in our own raw
+HTML cache (0 missing fetches) -- the gap was 100% in cleaning, not
+scraping. Root cause: `parse_tables()`'s division-header regex expects
+`"<division> - N competed"` (or `"Division: <division>"`); pages titled
+"Event Express Pro Print Prelims Interface" / "Event Express Pro Floor
+Interface" instead render `"<division> Prelims<br>When marks are tied,
+lowest sum used as tiebreaker..."` -- no count, no colon -- so neither
+pattern matched and the chunk hit `else: continue`, which (unlike the
+`rej` Counter paths a few lines later) logs NOTHING to
+eepro_rejections.csv, making the loss invisible to normal monitoring.
+Fixed with one additional `elif` matching any header ending in Prelims/
+Finals/Semis/Quarters, verified safe against the ENTIRE cache first (not
+just the pages the dump happened to flag): 1,043 currently-dropped chunks
+end in one of those four words, only 10 didn't ("... Quarters" -- already
+covered by the same fix), and zero already-working standard-template
+pages have a colspan chunk that would newly, wrongly match this pattern.
+Re-ran the full downstream pipeline: eepro_results.csv 106,540 -> 137,056
+rows (162 event editions, was 164 raw `event` field values pre-fix --
+comparable), event_crosswalk.py unchanged at 600/664 (no new events, just
+previously-missing rounds of already-matched ones), dancer_identity.py
+16,512 -> 16,808 resolved names (conflicts flat at 120), merge_sources.py
+553,803 -> 589,199 merged rows (conflicts flat at 190 -- the new rows are
+almost all prelims, which never join against WSDC's finals-only
+placements anyway). Comprehensiveness check against the donated dump
+after the fix: 0 pages remaining only-in-dump (was 144), 72 pages only
+we have (recency + a few 2018 finals the dump lacks) -- full closure, and
+the dump was never actually ingested into the pipeline at all, only used
+as a diagnostic to find the real bug.
+
+**Also found and fixed while re-running clean.py post-[31]: every
+`*_clean.py`'s `CACHE = os.path.join(DEST, "raw")` was still pointing at
+a nested `raw/` subfolder that [31] flattened away, and eepro_clean.py's
+own file-listing filter (`not f.endswith("_index.html")`, a negative-only
+filter) would have started trying to parse its own output CSVs and
+`.DS_Store` as scrape pages now that CACHE and DEST are the same
+directory.** Neither bug had been exercised yet -- [31] never re-ran any
+`*_clean.py` after the move, so this sat latent. Fixed all five
+`*_clean.py` files' CACHE to just `= DEST`, and eepro_clean.py's filter to
+a positive `f.endswith(".html")` check (danceconvention/scoringdance/
+worlddanceregistry/wsdc's filters were already strict positive patterns --
+`^\d+\.json$` / `^\d+_\d+\.html$` -- so only eepro's needed it). Verified
+all five CACHE paths resolve and list the expected file counts.
+**How to apply**: after a path/folder restructure, a script that runs
+clean without error is not evidence the restructure was safe for it --
+only actually re-running it is. Verify by execution, not by grep.
+
+**[33]** 2026-09-15 — **Built `Analysis/coverage_audit.py`, the
+generalized/reusable version of the check that found [32]'s eepro gap:
+for every cached raw page/event across all four scraped platforms,
+compare a platform-specific "real content" signal against how many rows
+it actually produced in that platform's cleaned CSV, and flag substantial
+content with zero output.** Deliberately built each platform's content
+signal from that platform's own documented payload shape (division-header
+chunks for eepro, RANDOM_PARTNER ranking entries for danceconvention,
+`<tr>` count for scoring.dance, named data rows for worlddanceregistry)
+rather than a generic size/byte heuristic -- the point is to catch a
+parser failing to recognize something it should, not just measure file
+size. **Result: all four platforms are clean.** eepro: zero unrecognized
+division-header patterns anywhere in the cache (confirms [32]'s fix was
+complete, not just enough to close the specific pages a third-party dump
+happened to reveal). danceconvention: zero. worlddanceregistry: zero (its
+133 "row with no usable placement" rejections, spot-checked, are
+legitimate -- novelty/off-format prelim rounds like "Krazy Canuck
+Challenge" and "NON WSDC ... Lumbar Jack/Jill" that genuinely publish no
+numeric placement, correctly excluded rather than guessed). scoring.dance
+initially showed 257 zero-output pages with real content -- but ALL 257
+belong to events with zero output ANYWHERE (Bachata, Zouk, Ceroc, SILC
+festivals: "Ceroc Champs 2025," "Bachata Sensual Congress Germany," etc.)
+-- exactly `sd_clean.py`'s deliberate non-WCS filter (WSDC-link density
+< 10%) working as designed, not a parsing gap. Folded that
+event-has-output-elsewhere check into the audit itself so future runs
+don't re-surface this same false-positive class.
+**How to apply**: keep `coverage_audit.py` in the loop after any
+`*_clean.py` change -- it is the direct, no-external-dump-needed
+generalization of the diagnostic that found [32], and re-running it costs
+seconds against the full cache.
+
+**[34]** 2026-09-15 — **Masters and Sophisticated are NOT WSDC-pointed
+divisions -- corrected directly by Todd, overriding an earlier wrong
+assumption baked into this pipeline since its first division-parsing
+code.** WSDC's own point ladder has exactly six divisions: Newcomer,
+Novice, Intermediate, Advanced, All-Star, Champion. Masters and
+Sophisticated are real, WSDC-tracked divisions -- they carry their own
+`division_abbr` (MSTR/SPH) in wsdc_placements.csv with real nonzero
+`points` values, similar in magnitude to the six pointed divisions (avg
+~3.3-3.6, same as ADV/ALS/CHMP) -- but per Todd, that recorded number does
+not count toward the point ladder. This surfaced while investigating [33]
+follow-on work: `dancer_identity.py`'s `LEVEL_KEYWORDS` had included
+`("sophisticated", "SPH")` and `("master", "MSTR")` since [before this
+log started], and [29]'s EXCLUSION_TERMS writeup explicitly reasoned
+"this project's own LEVEL_KEYWORDS... already treats Masters (MSTR) and
+Sophisticated (SPH) as legitimate WSDC-pointed divisions... excluding
+them here would silently contradict that existing decision" -- an
+assumption that was simply never confirmed with Todd and turned out
+wrong. wcs_elo's own EXCLUSION_TERMS (the list [29] adapted) had "master"/
+"sophisticated" in it from the start; [29] diverged from the source list
+on a guess instead of asking.
+
+**Fixed**: removed `master`/`sophisticated` from `LEVEL_KEYWORDS`, added
+them to `EXCLUSION_TERMS` instead -- they're now treated exactly like
+Strictly/Routine/Pro-Am: real divisions, kept as scraped-only rows with
+raw division text, `wsdc_pointed_division=False`, never WSDC-joined. Also
+fixed `merge_sources.py`'s `merge_wsdc_source()`, which had hardcoded
+`wsdc_pointed_division: True` for every brand-new WSDC-only row regardless
+of division -- added `WSDC_POINTED_DIVISIONS = {NEW, NOV, INT, ADV, ALS,
+CHMP}` and made new-row construction pointed-aware: pointed divisions keep
+the WSDC abbreviation in `division` (matching scraped-side convention),
+non-pointed ones (MSTR/SPH, and also INV/JRS/PRO/TCH -- Invitational/
+Juniors/Professional/Teacher, the same `division_abbr` family, also
+present in wsdc_placements.csv and never previously accounted for) now
+show the descriptive `division_name` ("Masters," "Sophisticated," ...)
+instead of a bare code, same convention as every other non-pointed
+division elsewhere in the schema. A structural side effect, not a bug:
+Masters/Sophisticated results can no longer cross-source-join against
+WSDC at all (the join key now compares raw scraped text against WSDC's
+short code, which will never match) -- same behavior every other
+non-pointed division already has, not a new gap.
+
+**Re-ran the full pipeline and verified live**: `dancer_identity.py`
+16,808 -> 16,758 resolved names, conflicts DROPPED 120 -> 107 (Masters/
+Sophisticated no longer share triangulation slot space with genuinely
+pointed divisions, removing a contamination source analogous to [28]'s
+Strictly/J&J conflation). `merge_sources.py` 589,199 -> 597,030 merged
+rows (150,796 WSDC-only additions, up from 142,965 -- Masters/
+Sophisticated WSDC placements that used to get wrongly "consumed" by a
+join now correctly surface as their own rows), overlap rows 53,926 ->
+46,117 (Masters/Sophisticated no longer counted as false overlaps), place
+conflicts 190 -> 168 (same effect on the [28] mechanism). Spot-checked
+both a scraped Masters row and a brand-new WSDC-only Masters row: both
+show `wsdc_pointed_division=False` with the expected division text
+("Jack & Jill CTST Masters Finals" scraped-side, "Masters" WSDC-only-side).
+**How to apply**: a domain-specific classification decision (which WSDC
+divisions are pointed) is not something to infer from a sibling project's
+code and then reason backward to "must have been an intentional scope
+choice" -- when [29] noticed wcs_elo's list disagreed with this project's
+own LEVEL_KEYWORDS, that disagreement itself was the signal to ask, not
+to pick a side and document a justification for it.
+
+**[35]** 2026-09-15 — **Page-template census, applied deliberately to
+danceconvention/scoring.dance/worlddanceregistry (the third audit
+approach discussed with Todd, after [32]/[33]): found and fixed one real
+bug in scoring.dance, confirmed worlddanceregistry's undocumented payload
+fields are redundant/out-of-scope rather than lost data, and confirmed
+danceconvention's non-RANDOM_PARTNER divisionType handling (already
+investigated during [33]'s roster-recall work) needs no further action.**
+
+**scoring.dance: real bug, fixed.** `sd_clean.py`'s title regex
+`<title>([^<]*?) results - ([^<]+)</title>` requires no literal "<"
+between the tags -- but "Junior Jack&Jill (<18y)" (and similar Junior
+division names) contain an unescaped "<" in the raw HTML, so the pattern
+never matched. 14 pages, 8 real events, were rejected ("no parseable
+title") and contributed ZERO rows -- not because Junior divisions are out
+of scope (they correctly are, via `EXCLUSION_TERMS`'s "junior"), but
+because the title-parsing stage rejected them before division-level
+scoping ever ran, discarding real competitor names and judge marks along
+with the (correctly-excludable) division label. Fixed by switching to
+`.*?` (which still stops at the first `</title>`, just doesn't refuse to
+cross a literal "<"). Rows kept: 167,329 -> 167,478; the "no parseable
+title" rejection reason is now empty.
+
+**worlddanceregistry: no bug, documentation gap only.** Census of every
+cell `t` (type) code across the full cache turned up four undocumented
+codes beyond the six `wdr_clean.py`'s docstring listed (2/3/4/5/6/9): 7
+"Scores Sum" and 8 "Average" (pure rollups of the type-9 judge marks
+already captured -- redundant), 11 "Medal" (Gold/Silver/Bronze, only on
+already-out-of-scope Pro-Am Strictly rounds), and 12 (11,354 occurrences
+-- a per-opponent pairwise comparison grid, header like "1--1"/"1--2",
+appearing even on WSDC-pointed finals rounds). Checked whether any of
+these carry information NOT already captured via type 5 (name)/6 (place)/
+9 (judge marks)/2 (callback)/3 (rank) -- none do; type 12's pairwise grid
+is genuinely finer-grained scoring detail than any of the four sources'
+schemas capture, not a gap specific to this source. Also re-verified,
+directly against the full WDR division census, that every division
+currently classified `wsdc_pointed_division=True` is genuinely WCS Jack &
+Jill (no Balboa/Blues/Lindy Hop/Boogie Woogie/Rockabilly Jive/Solo Jazz/
+Country 2-Step contamination slipping through the JNJ_MARKERS/
+EXCLUSION_TERMS combo) -- confirms [32]'s marker-requirement design
+generalizes correctly to a fourth source's own "Mix & Match <style>"
+naming convention without needing a style-specific filter the way
+scoring.dance needed its own WSDC-link-density check. Docstring updated
+to record the four extra codes and why they're deliberately unextracted,
+so a future reader doesn't have to re-derive this.
+
+**danceconvention: already settled during [33]'s investigation** (its own
+divisionType census -- RANDOM_PARTNER handled, RANDOM_COUPLE/OPEN_COUPLE/
+PROAM_*/SWITCH_JNJ/TEAM/PERM_COUPLE out of scope by design, tiny
+rejection counts) -- no new findings, not repeated here.
+
+Re-ran the full downstream pipeline after the scoring.dance fix: dancer_
+identity.py unchanged (16,758 resolved, 107 conflicts -- the 149 new rows
+are all Junior, correctly out of scope), merge_sources.py 597,030 ->
+597,226 merged rows.
+**How to apply**: a page-template census is worth running per-source even
+after [32]/[33] came back clean elsewhere -- each source's own payload
+shape (HTML title regex, JSON cell type codes, divisionType enum) hides a
+different class of edge case, and "the pipeline currently produces
+plausible output" was already true for scoring.dance's 14 silently-empty
+pages before this census ran.
+
+**[36]** 2026-09-15 — **Silent-drop audit (the fourth approach discussed
+with Todd): read every `continue`/`return` in all five `*_clean.py` files
+and checked whether it logs to that source's own `rej` Counter. Found and
+fixed seven blind spots across four files -- all pure visibility
+additions (none changed a single accepted output row), because the goal
+is catching the NEXT [32]-style gap early, not re-litigating this one.**
+
+- **eepro_clean.py**: `parse_tables()`'s residual `else: continue` (any
+  division header matching none of the three known patterns) had zero
+  trace even after [32]'s fix -- the exact blind spot that let 1,043
+  tables hide for as long as they did was still structurally invisible
+  for any FUTURE unrecognized template. Threaded `event`/`rej` into the
+  generator so it logs `"unrecognized division header"` now. Also found
+  two silent row-level drops in `main()`'s inner loop (`len(cells) <
+  name_idx + 2` and a blank/stray name cell) that were bundled into one
+  unlogged `continue` -- split and logged separately.
+- **dc_clean.py**: the `divisionType != RANDOM_PARTNER` scope exclusion
+  (confirmed correct in [33]/[35]) still logged nothing -- fine while
+  every divisionType value in the cache is already vetted, but a brand
+  new value from a future scrape would have been invisible. Now logged
+  as `"out of scope: divisionType=<value>"` per type.
+- **sd_clean.py**: `parse_table()`'s `if not names: continue` (a row
+  with no usable competitor-name cell) and `main()`'s `if not tbody_m:
+  continue` (a table block with a `<thead>` but no `<tbody>`) were both
+  silent. Threaded `event`/`division`/`rej` into `parse_table()` (same
+  pattern `wdr_clean.py`'s `normalize_round()` already used). Found 2
+  real occurrences once visible (Global Grand Prix 2022 and Warsaw
+  Halloween Swing 2023, both "Jack&Jill Novice prelim") -- negligible
+  scale, not chased further, but no longer invisible either.
+- **wsdc_clean.py**: had NO rejection-tracking infrastructure at all --
+  the only cleaner without one, despite WSDC being this pipeline's
+  source of truth. Its one `continue` (a dancer's `placements[style]`
+  value not being a dict) has fired 0 times across all 27,820 cached
+  records, so this was pure insurance, not a live bug -- but added a full
+  `wsdc_rejections.csv` (Counter, write, docstring, final print) matching
+  every other source's pattern, so it's no longer the one exception.
+- **worlddanceregistry**: re-confirmed clean (every `continue` in
+  `normalize_round()` already logs; the one silent `continue` found,
+  inside the type-9 judge-mark cell loop, is normal per-cell control
+  flow -- a blank mark for one judge, not a dropped row -- correctly left
+  unlogged).
+
+Re-ran all four changed cleaners: eepro 137,056, danceconvention 63,789,
+scoring.dance 167,478, and wsdc_placements.csv 198,939 rows -- all
+byte-identical to their pre-audit counts, confirming these were pure
+visibility additions. Downstream pipeline not re-run since no cleaner's
+input to it changed.
+**How to apply**: "the rejections file has entries" is not the same
+claim as "every drop reaches the rejections file" -- [32] happened
+specifically because a `continue` with no counter is invisible to even a
+careful read of the rejections output, so the only way to find the next
+one is to read the SOURCE for uncounted `continue`/`return` statements
+directly, the way this entry did, not to trust that a clean-looking
+rejections.csv means nothing is missing.
+
+**[37]** 2026-09-15 — **`wsdc_pointed_division` renamed to
+`wsdc_pointed_competition` and redefined: no longer decided by scraped
+division TEXT matching, but by CONFIRMED WSDC placement evidence at the
+competition level, group-inherited to every record in that competition.**
+
+Prompted by Todd's "big picture" framing of where event/competition
+splitting should happen (the crosswalk, not per-source heuristics) and a
+direct follow-up question that surfaced a real gap: scoring.dance hosts
+Bachata/Zouk events with their own "Novice Jack&Jill" divisions using the
+exact same level-naming convention as WCS, with ZERO WSDC linkage --
+verified directly against the raw cache (15 such divisions inside
+currently-excluded events, 0/116, 0/64, 0/58, ... WSDC-linked rows across
+every one of them). Text matching (JNJ_MARKERS + LEVEL_KEYWORDS) cannot
+tell these apart from genuine WCS division text alone -- scoring.dance's
+own event-level WSDC-link-density filter was the only thing preventing
+this from reaching `wsdc_pointed_division=True`, meaning removing that
+filter (as briefly considered for the "capture everything, filter
+downstream" proposal) would have reintroduced exactly the contamination
+[35]/[36]'s work was protecting against, just one level up.
+
+Todd's fix, stated plainly: "wsdc_pointed_division should be purely
+determined by there being points assigned from wsdc" -- confirmed via a
+follow-up that this means COMPETITION-level, not row-level: if WSDC has a
+confirmed placement for ANYONE in "Advanced Jack and Jill, MADjam, 2025,"
+EVERY record from that competition is `wsdc_pointed_competition=True`,
+including a prelim entrant who never finaled (no WSDC placement of their
+own) and a finalist whose identity never resolved (no wscid to look up in
+the first place) -- the competition's pointedness doesn't depend on any
+one person's individual match outcome.
+
+**Implementation** (`merge_sources.py`): the old per-row `bool(level)`
+signal is renamed `looks_pointed` and now used ONLY as an intermediate
+candidate signal gating which rows attempt the WSDC join (unchanged
+behavior there). A new final pass, run after `merge_wsdc_source()` so it
+sees every row including brand-new WSDC-only ones, builds
+`pointed_competitions` -- every (wsdc_event_id, wsdc_event_date,
+division_abbr) triple with at least one WCS placement in
+`WSDC_POINTED_DIVISIONS` anywhere in `wsdc_index` -- and stamps
+`wsdc_pointed_competition = (wsdc_event_id, wsdc_event_date, division) in
+pointed_competitions` on every row. An uncrosswalked event has blank
+wsdc_event_id/date, which can never appear in `pointed_competitions`
+(always built from real WSDC keys), so this same mechanism transparently
+subsumes "must have crosswalk-matched" without a separate explicit gate.
+
+**Verified live**: 403,171 of 597,226 merged rows are
+`wsdc_pointed_competition=True`, across 10,475 confirmed competitions.
+Spot-checked all four cases directly: a prelim row with no WSDC backing
+of its own correctly inherits True from its competition; an unresolved
+`n:<slug>` identity correctly inherits True the same way; all 14,326
+unmatched-event rows correctly read False; all 35,048 Masters-division
+rows correctly read False (division text alone can never put a row in
+`pointed_competitions`, confirming [34] still holds under the new rule).
+**How to apply**: "the text looks like X" and "X is confirmed" are
+different claims with different failure modes -- text matching degrades
+gracefully wrong (a plausible-looking division that isn't actually
+pointed) exactly where two dance styles share vocabulary, which is
+precisely where [35] found scoring.dance needed a non-text signal
+already. When a column name doesn't say which claim it's making, that
+ambiguity is worth surfacing before building more on top of it, not
+after -- this fix was one rename and one late pass because it was caught
+during a design conversation, not after the false-positive shipped.
+
+**[38]** 2026-09-15 — **Capture-everything plan implemented: `sd_clean.py`
+and `dc_clean.py` no longer filter by dance style / divisionType at all --
+every event and every competition is kept, and scoping to WCS/pointed
+happens only downstream (crosswalk + [37]'s `wsdc_pointed_competition`).**
+Reopened after [37] neutralized the original blocker: scoring.dance's
+event-level WSDC-link-density filter was the ONLY thing standing between
+non-WCS "Jack&Jill"-labeled divisions (Bachata/Zouk festivals use the same
+format and level names) and a false pointed classification -- with
+`wsdc_pointed_competition` now requiring actual confirmed WSDC evidence
+rather than division text, that filter's job is already covered
+downstream, on stronger evidence than a link-density heuristic ever had.
+
+**sd_clean.py**: removed the `WCS_LINK_DENSITY_MIN` event-level filter
+entirely (previously dropped an event if <10% of its rows linked a WSDC
+id). Rows kept: 167,478 -> 173,527 (+6,049, exactly the previously-
+excluded count); event editions: 264 -> 309 (+45).
+
+**dc_clean.py**: removed the `divisionType == RANDOM_PARTNER` filter and
+generalized the row-construction algorithm to handle every divisionType
+(OPEN_COUPLE/Strictly, PROAM_*, RANDOM_COUPLE, PERM_COUPLE, SWITCH_JNJ,
+TEAM) uniformly, rather than adding type-specific parsing. Investigated
+the raw JSON first rather than guessing: every non-RANDOM_PARTNER type
+shares RANDOM_PARTNER's exact `rounds`/`rankings` shape, differing only in
+whether `partnerName` is present per entry (fixed-couple formats carry it
+on nearly every round, not just the final; role census confirmed
+`competitorRole` never mixes within a round except in 7 of 1,106 rounds,
+all Pro-Am). New rule: an entry newly introduced at its own round becomes
+a "couple" row when partnered, individual otherwise; an entry merely
+carried forward into a later cumulative round is always individual --
+generalizing RANDOM_PARTNER's own hardcoded round-0-only special case
+instead of special-casing each new divisionType separately.
+
+**Bug found and fixed during verification, not after shipping**: the
+first version of the generalized algorithm dropped the "mirror entry"
+step OLD code had (splitting a partnered entry into TWO standing tuples,
+one per role, at recording time) -- without it, a partnered entry only
+carried ITS OWN name forward into later cumulative rounds, silently
+losing the partner's row there. Caught by writing a direct old-vs-new
+comparison against the full cache BEFORE trusting the refactor (not just
+checking the total looked plausible): RANDOM_PARTNER's own row count came
+out 53,104 against an expected 63,789 -- a real 10,685-row regression,
+affecting 760 of 906 RANDOM_PARTNER contests. Root-caused, fixed (mirror
+entry restored, generalized to fire on ANY partnered entry, not just
+round 0), and re-verified byte-for-byte against `process_contest()`
+itself (not a reimplementation): RANDOM_PARTNER-only output now reproduces
+the exact pre-refactor baseline, 63,789 rows, zero contest-level mismatches.
+Total dc_results.csv: 63,789 -> 82,494 rows; event editions: 231 -> 232.
+
+**Re-ran the full downstream pipeline and verified live.** `event_
+crosswalk.py`: total attempted grew 664 -> 710 (+46: danceconvention +1,
+scoring.dance +45, matching the previously-deleted-at-clean-time events
+now correctly flowing through), matched 600 -> 601, UNMATCHED 64 -> 109
+(+45) -- this is the exact behavior Todd originally expected and asked
+about when the plan was only discussed, not yet implemented: previously-
+invisible non-WCS events now correctly surface as unmatched rather than
+vanishing before the crosswalk ever saw them, available for the "future
+analytical value" Todd named as the reason for wanting this in the first
+place. `dancer_identity.py`: 16,758 -> 16,794 resolved names, conflicts
+flat at 107. `merge_sources.py`: 597,226 -> 631,043 merged rows, place
+conflicts 168 -> 177 (minor, expected from more complete data surfacing a
+few more genuine WSDC-vs-scraped numeric disagreements) -- and critically,
+**`wsdc_pointed_competition`'s confirmed-pointed-competition count held
+EXACTLY at 10,475**, unchanged from before this entire change, despite
+raw capture nearly doubling for danceconvention and growing 3.6% for
+scoring.dance. Spot-checked directly against the 15 confirmed-pure-
+non-WCS events from [37]'s investigation (Ceroc Champs, Bachata Sensual
+Congress Germany, Zouk 1st German Open, ...): 3,498 rows now present in
+merged_results.csv, 0 with `wsdc_pointed_competition=True`.
+**How to apply**: when a refactor generalizes existing logic rather than
+adding a parallel path, verify it against the OLD logic's own output on
+the SAME input before trusting a plausible-looking total -- "82,494 total
+rows, up from 67,614" looked like a clean, explainable delta and was
+almost shipped as one; only a direct byte-for-byte comparison against the
+untouched code path caught that the increase was hiding a 10,685-row
+regression underneath it.
+
+**[39]** 2026-09-15 — **`merged_results.csv` (one file) replaced with
+FIVE outputs, split by what's actually confirmed about each competition
+rather than merged into one table with boolean flags -- Todd's redesign.**
+
+`wsdc_event_pointed_leveled_competitions.csv` (WSDC-matched event, WSDC
+has a confirmed placement, division is one of the six point-ladder
+levels), `wsdc_event_pointed_other_competitions.csv` (same, but Masters/
+Sophisticated/Invitational/Juniors/Professional/Teacher), `wsdc_event_
+other_competitions.csv` (WSDC-matched event, but no WSDC placement
+evidence for THIS competition -- Strictly, Routine, Pro-Am, ...),
+`non_wsdc_event_competitions.csv` (the event itself never crosswalk-
+matched at all), `merge_conflicts.csv` (unchanged name, now the only
+place ANY of the five outputs write disagreements to). All four
+competition files share an identical column schema -- no column encodes
+which file a row came from, only the filename does. Confirmed with Todd
+directly which two of the five get WSDC-merge treatment (5th-source join,
+place-preference, points, and the ability to produce a conflict): BOTH
+pointed_leveled AND pointed_other, sharing the one conflicts file --
+only wsdc_event_other and non_wsdc_event skip merging and conflict
+detection entirely, rows kept as-is even when two sources disagree.
+
+**This reopened part of [34].** Making pointed_other real required
+Masters/Sophisticated to be WSDC-join-ELIGIBLE again (division text must
+normalize to "MSTR"/"SPH" to attempt the join, exactly like the six
+ladder levels) -- so `master`/`sophisticated` moved back from
+`EXCLUSION_TERMS` into `LEVEL_KEYWORDS` in dancer_identity.py, reversing
+[34]'s CODE change. [34]'s INTENT (Masters/Sophisticated don't count
+toward the point ladder) is fully preserved, just relocated: recognition
+(does this text match a real WSDC division) and pointedness (does that
+division sit on the ladder) are now two separate questions --
+`WSDC_RECOGNIZED_DIVISIONS` (recognition, dancer_identity.py) vs
+`WSDC_POINTED_DIVISIONS` (ladder membership, merge_sources.py) -- where
+[34] had conflated them into one LEVEL_KEYWORDS decision. Side effect,
+correctly re-enabled rather than a regression: dancer_identity.py's
+placement triangulation now also matches Masters/Sophisticated finalists
+again (it stopped when [34] excluded them from LEVEL_KEYWORDS), part of
+why conflicts grew 107 -> 120 on the dancer_aliases side.
+
+**Slot-conflict detection (identity AND place) is now restricted to
+`WSDC_RECOGNIZED_DIVISIONS`** -- previously any final-round slot with
+disagreeing sources could reach `finals_by_slot`/merge_conflicts.csv
+regardless of division; a Strictly final with two sources disagreeing is
+now never even checked, both rows flow through untouched into whichever
+of the two non-merging outputs applies.
+
+**Which of the five files a competition lands in is computed exactly
+like [37]'s `wsdc_pointed_competition` was** -- from `wsdc_index`
+directly (a `wsdc_competition_kind` map: every (wsdc_event_id,
+wsdc_event_date, division_abbr) WSDC has ANY real placement for, tagged
+"leveled" or "other"), not from any individual row's own join outcome,
+so a prelim row or an unresolved identity still lands in the correct
+pointed_* file by way of any other record in the same competition. An
+uncrosswalked event (blank wsdc_event_id) can never be a hit in that map,
+so non_wsdc_event_competitions.csv falls out of the same mechanism
+without a separate check.
+
+**Verified live, full pipeline re-run.** `dancer_identity.py`: 16,794 ->
+16,844 resolved names (Masters/Sophisticated triangulation restored),
+conflicts 107 -> 120. `merge_sources.py`: 623,204 total rows, routed
+403,501 leveled / 54,922 other-pointed / 143,003 wsdc-event-other /
+21,778 non-wsdc-event (sums exactly); conflicts 177 -> 203 (now spanning
+both pointed outputs -- spot-checked merge_conflicts.csv directly:
+division counts include ALS/ADV/CHMP/NOV/INT/NEW (leveled) alongside
+MSTR/SPH (other), same file). Spot-checked schema identical across all
+four competition files; a Masters overlap row correctly shows
+`division="MSTR"` (not raw text) with `result_from_wsdc=True` in
+pointed_other; a Strictly row at a WSDC-matched event correctly lands in
+wsdc_event_other with `result_from_wsdc=False`; zero `result_from_wsdc=
+True` rows leak into wsdc_event_other or non_wsdc_event (checked
+directly, both 0). Deleted the now-superseded `merged_results.csv` and
+updated `Analysis/todds_scratch.ipynb` (which read it directly) to load
+and concatenate all four competition files instead, tagging each row
+with a `competition_bucket` column -- re-executed, identical chart output
+to before (event-instance-level counts are unaffected by this change).
+**How to apply**: reversing part of an earlier decision's CODE is not the
+same as reversing its INTENT -- [34]'s "Masters/Sophisticated aren't
+pointed" stays true here, it just now lives in a different mechanism
+(bucket routing) than the one [34] originally used (LEVEL_KEYWORDS
+exclusion), because the new design needed a question LEVEL_KEYWORDS
+alone couldn't answer: not just "is this text a real WSDC division" but
+"is it specifically a laddered one."
+
+**[40]** 2026-09-15 — **`division` shows WSDC's own full name ("Advanced,"
+"Masters," ...) instead of the internal abbreviation, in all five [39]
+outputs.** `load_division_names()` reads `division_abbr -> division_name`
+straight from wsdc_placements.csv (each abbreviation maps to exactly one
+name in the live data, e.g. ADV -> "Advanced," verified before relying on
+it) and the translation is applied ONLY at write time, inside `write_csv`
+-- every join key, slot key and routing decision earlier in `main()`
+still compares on the abbreviation, so translating any sooner would have
+broken the WSDC join, the identity/place-conflict slot keys, and the
+leveled/other/wsdc-event-other/non-wsdc routing itself. A raw,
+unrecognized division string (Strictly, Routine, "Classic," ...) isn't a
+key in `division_names` and passes through unchanged. Applied uniformly
+to `division` wherever it appears, including merge_conflicts.csv, not
+just the four competition files. Verified live: identical row/routing
+counts to [39] (623,204 rows, same 403,501/54,922/143,003/21,778 split --
+pure output formatting, no logic change), leveled file's divisions are
+now exactly {Advanced, All-Stars, Champions, Intermediate, Newcomer,
+Novice}, other-pointed's are {Invitational, Juniors, Masters,
+Professional, Sophisticated, Teacher}, and a sampled wsdc_event_other row
+still shows an untouched raw division ("Classic").
+
+**[41]** 2026-09-15 — **Two bugs fixed in `Scrapes/scoringdance/sd_clean.py`
+for non-final (prelim/semi/quarter) rows: `place` was sometimes actually
+the "Sum of marks" judge total, and `role` was blank far more often than
+necessary.** Both found by Todd on one real row (Billie Nell, BTO Open
+2025, Novice, semi: `role` NaN, `place` 40 -- her actual semi placement
+was 3rd). **Bug A (place)**: `parse_table()`'s placement detector (`if
+re.search(r"<b>", cell) and ordinal_to_int(text) is not None`) doesn't
+check `is_final`, and `ordinal_to_int()`'s regex makes the "1st"/"2nd"
+suffix optional, so it also matches a bare number -- confirmed live, the
+Sum-of-marks cell on a prelim/semi table is `<td...><b>40</b></td>`,
+bolded, no suffix, silently overwriting the correct row-order fallback.
+Fixed by gating the whole `<b>`-cell placement check on `is_final`; only
+finals actually have a genuine ordinal placement cell (confirmed: no Sum
+column on final tables at all, and their placement cell is always a real
+"1st"/"2nd"/... in `<b>`), so prelim/semi rows now always get `place =
+rownum`, as the module docstring already claimed they should. **Bug
+(role)**: confirmed again live (fetching `181_index.html` and both
+`<table>` blocks of `181_3427.html`) that a J&J prelim/semi round's two
+per-role `<table>` blocks genuinely carry no distinguishing label
+anywhere -- not in either `<thead>`, not in the page heading, not in the
+event index page's round links -- so `extract_role(division)`'s
+text-match (the only thing feeding role before this fix) was structurally
+unable to resolve these rows; only the division's own text ("leader"/
+"follower" literally in it) ever worked, which prelim/semi J&J division
+text never contains. Fixed with a new `resolve_roles()` pass in
+`sd_clean.py`, run once per full corpus after all pages are parsed: build
+`(event, division-root)` -> `{leader wsdc_ids}` / `{follower wsdc_ids}`
+from FINAL rows (finals already carry real role via couple-position, per
+`sd_slots()`'s existing `split_couple` logic), then for each `(event,
+division-root, table_index)` group of non-final rows, check whether any
+wsdc_id in that group also appears on one side of that same event+
+division's final -- whichever side matches, tag the whole table (the
+split is one table = one role, consistently). A tied/ambiguous group
+(overlaps both sides -- 418 groups, 420 rows, mostly distinct
+same-named-root divisions across different years/brackets colliding) is
+left unresolved and logged to `sd_rejections.csv` rather than guessed.
+`sd_results.csv` gained a `role` column; `merge_sources.py`'s `sd_slots()`
+now prefers it (`row.get("role") or extract_role(division)`) -- a
+backward-compatible fallback, so eepro/danceconvention/worlddanceregistry
+are untouched. Verified live: Billie Nell's exact row now reads `role=
+leader, place=3` all the way through to
+`wsdc_event_pointed_leveled_competitions.csv`. Corpus-wide: 148,940
+non-final rows, 110,787 (74.4%) now get a resolved role (up from
+effectively 0 before, since prelim/semi division text essentially never
+says "leader"/"follower"); the remaining 38,153 stay blank -- same as
+before, not a regression -- because nobody from that table's competitors
+reached a final to cross-reference against (36,912 of those rows have no
+wsdc_id captured at all on the page itself, the hard floor on this
+technique). Re-ran the full pipeline end to end: event_crosswalk (601/710
+matched, unchanged), dancer_identity (16,844 resolved names, unchanged),
+merge_sources (623,204 total rows, identical 403,501/54,922/143,003/
+21,778 routing split and 203 conflicts to [39]/[40] -- role/place content
+changed, bucket routing did not, as expected since `merge_wsdc_source`'s
+WSDC-join eligibility is `round == "final"` only, never touching
+non-final rows). **How to apply**: when a per-source cleaner can't read a
+fact directly off one page, check whether the SAME source's own data
+elsewhere (here: that source's final round for the same event+division)
+already encodes the fact unambiguously before reaching for a heavier
+cross-source solution -- kept the fix entirely inside `sd_clean.py`
+(Todd's stated preference) rather than pulling WSDC or another source in
+to resolve scoring.dance's own role ambiguity.
+
+**[42]** 2026-09-15 — **Split the coalesced `division` output column into
+two: `raw_division` (always the untouched, as-scraped text) and
+`wsdc_division` (WSDC's own recognized division name only, blank
+otherwise), across all five `Modelling/merge_sources.py` outputs.**
+Previously `division` was `level if level else row.get("division", "")` --
+a single field that silently switched meaning row to row (a normalized
+WSDC name for recognized divisions, raw scraped text otherwise), losing
+the original text entirely whenever a division WAS recognized. Todd asked
+for both to always be available. Implementation: the internal dict key
+`division` still holds only the WSDC-recognized abbreviation (now `level
+or ""` instead of falling back to raw text -- verified this changes
+nothing downstream, since every consumer of `r["division"]` either
+already gated on `is_recognized`/membership in `WSDC_RECOGNIZED_DIVISIONS`
+first, or only ever ran on rows where `level` was already truthy); a new
+`raw_division` key carries the untouched source text everywhere a row is
+built, blank only for WSDC's own unmatched-placement rows (no scraped
+page exists for those). Both keys are exposed as separate output columns
+via the existing `(output column, internal key)` indirection already in
+place for exactly this kind of decoupling -- `write_csv`'s division-name
+translation (WSDC abbreviation -> full name, [40]) now targets
+`wsdc_division` specifically, leaving `raw_division` untouched everywhere.
+`merge_conflicts.csv` gets `raw_division` too: the "place"-conflict shape
+(one row) carries its own; the "identity"-conflict shape (multiple
+disagreeing sources) carries every distinct raw text among them, pipe-
+joined, same convention already used there for `sources`/`raw_names`.
+Verified live: identical routing to [39]/[40]/[41] (623,204 total rows,
+403,501/54,922/143,003/21,778 split, 203 conflicts -- pure schema change,
+no logic change), a `wsdc_event_other` row correctly shows a populated
+`raw_division` ("Jack & Jill All American Finals") with blank
+`wsdc_division`, a `leveled` row shows both ("Jack & Jill WSDC Advanced
+Finals" / "Advanced"), and a WSDC-only synthetic row correctly shows blank
+`raw_division` with a populated `wsdc_division` ("Intermediate"). Updated
+both notebooks in `Analysis/Todd's Scratch/` that read these CSVs
+directly: `competitor 8870 history.ipynb`'s display columns now show
+`raw_division`/`wsdc_division` side by side; `merged table summaries.ipynb`'s
+`build_competitions()` recreates the old coalesce locally
+(`wsdc_division` if set, else `raw_division`) purely for grouping, with a
+`fillna("")` done FIRST -- caught live that skipping this silently broke
+the wsdc_event_other bucket's competition count (662 instead of ~5300),
+because `pd.read_csv(..., dtype=str)` still reads a blank CSV field as
+NaN, `NaN != ""` is True, so `.where()` kept NaN instead of falling back
+to `raw_division`, and pandas drops NaN group keys by default. Re-executed
+both notebooks clean after the fix: leveled/other_pointed competition
+counts unchanged (10,475 / 2,120), wsdc_event_other now 5,301 (was
+correctly ~5,303 before this column split, the 2-row difference being
+ordinary [41] data movement, not a grouping artifact).
+
+**[43]** 2026-09-16 — **Non-final `place` should be a dense rank (ties
+share a rank, next rank never skips), not raw row order -- fixed on
+worlddanceregistry, scoring.dance and eepro; danceconvention needs no
+fix; one separate eepro bug found and flagged, not fixed.** Todd spotted
+it live: Billie Nell's WDR "WSDC Jack & Jill - Swing - Novice - Prelim
+Round 1" row showed `place=3`, but her judge marks (all-Y, the maximum
+possible Scores Sum) were identical to 18 other competitors who'd
+gotten `place` 1-19 straight down the table -- she was actually tied
+for 1st. Root cause, verified live in each source's raw cache before
+touching any code:
+- **worlddanceregistry** (`wdr_clean.py`): the payload's own "#" cell
+  (type 3) is plain row order, not a rank at all -- confirmed on the
+  exact block above (Bib-adjacent sequential numbering 1-50 regardless
+  of tied scores). Every non-final row also carries a "Scores Sum" cell
+  (type 7, already deliberately excluded as its own output column per
+  [35] since it's a pure rollup of `judge_marks` -- still fine to use
+  internally as a sort key). Restructured `normalize_round()` to collect
+  a whole block's rows first, then compute a real dense rank off Scores
+  Sum whenever the block has no genuine finals placement cell (type 6).
+  Verified against the full corpus (only 7 cached events) before
+  shipping: all 3,308 rank-fallback rows have a parseable Scores Sum;
+  row/rejection counts unchanged (4,691 kept, 133 rejected either way).
+- **scoring.dance** (`sd_clean.py`): [41] fixed `place` wrongly
+  capturing the bolded "Sum of marks" (Σ) cell instead of the true
+  placement, by gating that capture on `is_final` -- correct, but left
+  non-final `place` at plain `rownum`, the same un-ranked ordering bug.
+  The Σ cell was right there the whole time, just correctly no longer
+  mistaken for `place` -- now captured as `sum_score` (handles the
+  fractional values `ordinal_to_int()` can't, e.g. "24.5") and used the
+  same way: collect a table's rows first, dense-rank by Σ whenever the
+  table isn't a final. Verified against the corpus: every one of
+  148,942 non-final rows carries exactly one bolded numeric cell (0 with
+  zero, 0 with more than one), so there's always a sort key; total row
+  count unchanged (173,527).
+- **eepro** (`eepro_clean.py`): same bug, more visible. A "Count"-header
+  prelim table's leading cell is *already* a genuine, tie-aware
+  STANDARD/skip rank straight from the site for every callback-
+  qualifying row (e.g. four Y-Y-Y competitors correctly sharing "1",
+  next distinct value "5", not "2") -- but is left BLANK for every
+  eliminated competitor below the callback line, where the existing
+  `place: leading cell if numeric (finals), else running order` comment
+  already admitted the fallback was plain row order. Rather than only
+  patching the blank rows (which would leave one table using two
+  different ranking conventions -- skip up top, dense below), recomputed
+  the WHOLE table's dense rank from its "Sum" column uniformly, so
+  `place` means the same thing (dense rank, no gaps) everywhere in the
+  merged output, matching WDR and scoring.dance. Verified against the
+  whole corpus (1,220 pages) before shipping: `header[0]` cleanly
+  partitions every division table into exactly three kinds -- "Count"
+  (3,408 tables, ALL of which also carry a Sum column -- the ones fixed
+  here), "Place" (3,139 tables, genuine finals, already individually
+  ranked, left untouched), and "Competitor" (325 tables -- see below).
+  Row count unchanged (137,056).
+- **danceconvention** (`dc_clean.py`): investigated, NO fix made or
+  needed. Its `rank` field is danceconvention.net's own computed overall-
+  standing rank (per the module docstring, not something derived from row
+  order here), and 44% of its non-final rounds already show genuine
+  duplicate rank values -- real ties, not an artifact of us reading the
+  wrong field. More fundamentally, this source carries NO judge marks or
+  scores at all (`judge_marks` ships blank for every dc row, by design --
+  see [2]), so there is no independent signal here to compute our own
+  rank from even if we wanted to override the site's convention; `rank`
+  is the only placement information that exists for this source.
+- **eepro's third table layout, found while investigating and fixed same
+  day on Todd's direction ("for these the avg should provide the
+  rank")**: the 325 "Competitor"-header tables (Pro-Am/Average-scored
+  rounds, e.g. "FOLLOWER AM: Pro-Am Strictly Swing Intermediate") have no
+  leading rank/count column at all -- `parse_tables()`'s header always
+  read `cells[0]` as the placement cell regardless, so for these it was
+  actually reading the competitor's own NAME as "lead," never matching
+  the numeric-place regex, and falling through to row order every time.
+  These tables carry a real trailing "Place" column (after "Avg") that
+  was never parsed at all -- a different bug (wrong column entirely, not
+  a ranking-convention question) from everything else in this entry.
+  Initially planned to dense-rank the whole table off "Avg" uniformly,
+  same as the other three fixes -- but validated that plan against the
+  corpus first (same never-guess discipline) and it would have been
+  WRONG: two rows can display the identical rounded Avg (e.g. both
+  "92.20") and still get DIFFERENT site places (1st and 2nd) --
+  `asdc2024_proamssleaders.html`, "Pro-Am Strictly Swing Intermediate Am
+  Leaders" -- because the site's real tiebreak uses more precision than
+  the displayed 2-decimal Avg. Treating a displayed-Avg match as a
+  genuine tie produced a 7% mismatch rate (72 of 1,027 rows) against the
+  site's own explicit Place column when checked. Final approach: trust
+  the site's own explicit Place for the top group exactly as given
+  (verified across the whole corpus first: all 325 tables' explicit
+  group is a clean, contiguous 1..k with no gaps or ties -- fully
+  trustworthy); for the rows below that (the ones with NO site-given
+  place at all, where Avg genuinely is the only signal available),
+  compute a dense rank off Avg, continuing the numbering after the
+  explicit group rather than restarting at 1. Row count unchanged
+  (137,056); re-ran the full pipeline after this change too -- identical
+  601/710 crosswalk matches, 16,844 resolved names, 623,204 merged rows,
+  same 403,501/54,922/143,003/21,778 routing, 203 conflicts.
+
+Re-ran the full pipeline after each fix (event_crosswalk -> dancer_identity
+-> merge_sources): identical throughout (601/710 crosswalk matches, 16,844
+resolved names, 623,204 merged rows, same 403,501/54,922/143,003/21,778
+routing split, 203 conflicts) -- `place` isn't part of any join, slot, or
+routing key, so only row content changed, never which bucket a row lands
+in. Confirmed Billie Nell's WDR Novice prelim row now reads `place=1`
+(tied for 1st) end to end through `wsdc_event_pointed_leveled_competitions.csv`.
+**How to apply**: "the page shows a number in the place-looking column" is
+not the same claim as "that number is a real rank" -- three of four
+sources turned out to hand back either plain row order or a rank with
+gaps in at least some rows, only checkable by fetching live pages and
+comparing against the actual judge marks/scores sitting right next to it,
+never by trusting the column label alone.
+
+**[44]** 2026-09-16 — **Correction to [43]: non-final `place` should be
+standard competition rank (RANK(), gaps -- 1,2,2,4), not dense rank
+(1,2,2,3).** Todd corrected mid-session, right after [43] shipped: "I
+don't actually want rank to be dense_rank. I want rank (ie with gaps)."
+Same three files, same sort keys (WDR's Scores Sum, scoring.dance's Σ
+cell, eepro's Sum/Avg columns) -- only the tie-to-rank mapping changed,
+from "rank = position among DISTINCT sorted scores" to "rank = position
+of the FIRST row at that score in the full sorted list" (equivalently,
+1 + count of rows with a strictly better score), which is exactly the
+convention eepro's own site was already using for its populated "Count"
+cells (noted in [43] itself: "four Y-Y-Y competitors all correctly
+sharing '1', next distinct rank '5'" -- that comment described gapped
+rank all along; [43]'s CODE just didn't match it). Verified live after
+the fix: WDR's Montreal Westie Fest 2024 Novice Leaders prelim block --
+19 tied at 1st, next distinct score correctly jumps to 20th (not 2nd);
+scoring.dance's BTO Open 2025 Novice semi table -- 3 tied at 1st, next
+jumps to 4th; eepro's Count-table example reproduces the site's own
+original 1,1,1,1,5,6,7,... sequence exactly, now carried consistently
+through the previously-blank rows too. Row counts unchanged in all three
+files (4,691 / 173,527 / 137,056); re-ran the full pipeline -- identical
+601/710 crosswalk matches, 16,844 resolved names, 623,204 merged rows,
+same 403,501/54,922/143,003/21,778 routing, 203 conflicts, confirming
+(again) that `place`'s exact convention doesn't touch any join/routing
+key. **How to apply**: when a user names a specific ranking function
+("dense rank," "RANK()," etc.), implement that literal function --
+don't infer intent from a single example alone. The one example given in
+[43] (Billie Nell tied for 1st instead of 3rd) was consistent with BOTH
+dense and standard rank, since gaps only become visible on the NEXT
+distinct value after a tie group, which wasn't part of the original
+report.
+
+**[45]** 2026-09-17 — **Every `*_rejections.csv` (eepro, danceconvention,
+scoring.dance, worlddanceregistry, WSDC) gained a `source_url` column.**
+Todd asked directly; implementation per source: eepro/danceconvention/
+scoring.dance/worlddanceregistry all already had a page/round `url`
+computed somewhere in scope at (or before) every rejection call site --
+threaded through as a new parameter where the rejecting code lived one
+function away from where `url` was built (`parse_tables()`/`parse_table()`
+both needed a new `url=` argument), and one danceconvention rejection
+needed `url = rec.get("fetched_url", "")` moved earlier in the loop since
+it fired before the line that used to define it. `source_url` joined the
+existing `Counter` key tuple in every case (not a separate lookup), so a
+rejection reason that fires on more than one page now correctly produces
+one row per page rather than one collapsed row -- the counts were already
+per-(event, division/round, reason); this just adds the page identity
+that count was silently aggregating away. One exception needed a genuine
+decision: scoring.dance's `resolve_roles()` ambiguous-role rejection
+groups rows across BOTH a division's prelim AND semi page at once (see
+[41]), so there is no single url for it -- resolved by joining every
+distinct `source_url` already sitting on that group's rows with `|`,
+same convention `merge_conflicts.csv` already uses for its own multi-
+value columns. WSDC needed a different call entirely: unlike the other
+four, its data comes from a POST to an API endpoint (`wsdc_scrape.py`),
+never a fetchable per-record page, so there is no real per-wscid URL to
+point at -- `source_url` there is the lookup FORM
+(`https://points.worldsdc.com/lookup2020/`) on every row, documented
+inline as not a deep link; the `wscid` column (already present) remains
+the actual precise pointer into the local raw cache for this source.
+Verified live: all 5 `*_clean.py` re-run with identical row counts
+throughout (137,056 / 82,494 / 173,527 / 4,691 / 198,939 results rows;
+0 / 20 / 420 / 4 / 0 rejection rows respectively -- unchanged from before
+this change, confirming it only added a column, never changed WHICH rows
+get rejected), full downstream pipeline re-run with identical numbers
+(601/710 crosswalk, 16,844 resolved names, 623,204 merged rows, same
+403,501/54,922/143,003/21,778 split, 203 conflicts). `Analysis/Todd's
+Scratch/sql workspace.ipynb`'s rejections tables pick up the new column
+automatically on its next run (it loads by filename, no per-column
+mapping to update).
+
+**[46]** 2026-09-17 — **`wdr_clean.py` recovers all 133 previously-
+rejected "row with no usable placement" rows using the "Average" cell
+(type 8) as a rank fallback.** Todd noticed the new `source_url` column
+on `wdr_rejections.csv` ([45]) made these visible and asked for the fix.
+Root cause, already identified while building [43]/[44] but left
+unresolved at the time: 4 blocks (percentage-scored Pro-Am/All-American
+rounds -- BTO Open 2024's "Krazy Canuck Challenge" Leaders/Followers,
+Charlotte Westie Fest 2022's "All American", Montreal Westie Fest 2024's
+"Lumbar Jack/Jill") carry neither a genuine placement cell (type 6) nor a
+Scores Sum (type 7) -- judges score these 0-100, not Y/N/Alt, so there's
+no "Sum of marks" to rank by -- but they DO carry an "Average" cell (type
+8), previously ignored entirely (docstring already listed it as
+deliberately not extracted, alongside Sum, since [35] treated both as
+pure rollups of the judge marks already captured -- true for output
+columns, but Average is exactly the signal this fallback needs). Fixed
+by capturing `avg_score` (type 8) per row alongside the existing
+`sum_score`, and computing a second standard (gapped) rank off it,
+descending, used only when a row has no place AND no Scores Sum to rank
+by. Verified against the whole corpus before shipping: all 133 previously
+-rejected rows have a parseable Average (0 still missing), and the
+Charlotte Westie Fest All-American block spot-checked directly --
+39 rows, all-distinct Average values, clean 1-39 with no ties. Re-ran
+wdr_clean.py: 4,691 -> 4,824 rows (exactly +133), rejections 133 -> 0.
+Re-ran the full pipeline: event_crosswalk (601/710, unchanged --
+Pro-Am/All-American divisions were never WSDC-recognized text either
+way) and dancer_identity (16,844 resolved, unchanged) both flat, as
+expected; merge_sources 623,204 -> 623,423 rows (+219, the 133 new rows
+couple-split into leader+follower pairs), landing entirely in
+`wsdc_event_other_competitions.csv` (143,003 -> 143,222) since none of
+these divisions map to a real WSDC one -- `wsdc_event_pointed_*` and
+`non_wsdc_event_competitions.csv` counts unchanged, confirming the new
+rows didn't leak into the wrong bucket. `readme.ipynb` and `Analysis/
+Todd's Scratch/sql workspace.ipynb` re-executed to pick up the new
+totals.
+
+**[47]** 2026-09-17 — **Fixed a real bug in `sd_clean.py`'s `resolve_roles()`
+([41]): a final couple row with a blank leader-side wsdc_id had the
+FOLLOWER's id silently miscounted as the leader's, corrupting the
+leader/follower reference sets 1,300 final rows use to backfill role on
+prelim/semi tables.** Todd caught this by spot-checking a specific
+"ambiguous role" flag (Marion Storck, Warsaw Halloween Swing 2023, Jack&Jill
+Novice) against the live site and finding she was clearly in the follower
+position in both prelim/semi AND finals -- not the switch-dancer case I'd
+first concluded from the (buggy) data. Root cause, confirmed against the
+raw HTML: `wsdc_ids` for that final row was `"|16570"` -- Victor Hong
+(leader, position 0) has no WSDC profile link on the page at all, only
+Marion Storck (follower, position 1) does. The old code built `ids = [w
+for w in r["wsdc_ids"].split("|") if w]`, filtering out the blank leader
+slot BEFORE indexing -- so the single remaining element (Marion's id)
+became `ids[0]`, read as the LEADER's id. My own investigation two turns
+earlier reported this as a genuine switch-dancer case without re-checking
+the raw HTML first, which is exactly the discipline this project is
+supposed to hold itself to; re-verifying against Todd's screenshots
+caught it. Fixed by indexing the two `wsdc_ids.split("|")` positions
+directly, independent of which one is blank, instead of compacting the
+list first. Verified against the whole corpus before shipping: 1,300 of
+24,365 final couple rows have this exact blank-leader/present-follower
+shape (the mirror case -- leader present, follower blank -- was always
+harmless, since a blank follower slot just means no follower entry gets
+added, not a wrong one). Re-ran sd_clean.py: row count unchanged
+(173,527), non-final role resolution improved 74.4% -> 90.3% (110,787 ->
+134,497 of 148,940 rows), and the "prelim/semi table role ambiguous"
+rejection collapsed from 420 rows/418 groups down to 37/37 -- confirming
+most of the OLD ambiguous flags were this exact bug corrupting one side
+of the comparison, not real switch-dancer ambiguity. Re-ran the full
+pipeline: identical throughout (601/710 crosswalk, 16,844 resolved names,
+623,423 merged rows, same 403,501/54,922/143,222/21,778 routing, 203
+conflicts) -- `role` isn't part of any join/routing key, so only row
+content changed. `readme.ipynb` and `Analysis/Todd's Scratch/sql
+workspace.ipynb` re-executed. **How to apply**: `[w for w in x.split(sep)
+if w]` is a footgun the instant position matters -- it silently
+renumbers whatever survives the filter. When a fixed-width thing (a
+couple's leader/follower slots, a table's fixed columns) is split and
+some slots can legitimately be empty, check each index directly instead
+of filtering first and trusting the resulting order.
+
+**[48]** 2026-09-17 — **Added a third `role` value, "switch", for
+divisions where leader/follower dynamically swaps within the dance
+(Switch/Switchly/Switch It Up/Switch Roles J&J and Strictly), applied
+across all four scraped sources.** Todd's proposal, prompted by [47]'s
+Marion Storck investigation surfacing a genuinely ambiguous case
+(Arousa Westie Fest 2026's "Switch Jack&Jill") that wasn't actually a
+bug -- role legitimately isn't a fixed leader/follower fact for these
+divisions, so forcing one is wrong regardless of how the ambiguity gets
+resolved. Confirmed no WSDC-join risk before implementing (Todd
+independently confirmed the same): none of these divisions match
+`WSDC_RECOGNIZED_DIVISIONS` in the live corpus, and `extract_level()`
+already requires an explicit J&J/level marker match that switch-only
+division text never provides -- also closed that gap defensively by
+adding "switch" to `dancer_identity.py`'s `EXCLUSION_TERMS`, so a future
+division combining both ("Switch Novice Jack&Jill") can never become
+WSDC-eligible either. Detection is a plain case-insensitive "switch"
+substring match on division/contest text -- verified against the whole
+corpus first: catches every real variant across all four sources
+(Switch, Switchly, Switch It Up, Switch-It-Up, Switch Role, Role Switch,
+Strictly Switch) with no false positives found.
+
+Implementation differs by source because "where role gets cleaned" isn't
+architecturally the same file for all four: danceconvention and
+scoring.dance already store `role` in their own clean-stage output
+(`dc_clean.py`/`sd_clean.py`), so the fix landed there; eepro and
+worlddanceregistry have no clean-stage role column at all -- role is
+computed entirely inside `Modelling/merge_sources.py`'s `eepro_slots()`/
+`wdr_slots()` from division text at merge time, so that's genuinely
+their functional "role cleaning" step, and the fix landed there instead.
+All four `_slots()` functions in merge_sources.py were updated to check
+for role="switch" (or detect it directly, for eepro/wdr) BEFORE the
+existing couple-split logic, which would otherwise force a leader/
+follower label onto a switch final's "name1 and name2" pairing
+regardless.
+  - **danceconvention**: found while implementing that this fix is a
+    strict correctness improvement, not just a design choice -- checked
+    a real switch contest's raw JSON directly, and DC's own
+    `competitorRole` field is LITERALLY ALWAYS "LEADER" across every
+    round, for everyone, never "FOLLOWER" as a primary value. Our
+    existing mirror-entry logic was inventing a fake "FOLLOWER" purely
+    from that constant, meaning every switch-division row in
+    `dc_results.csv` was already mislabeled before this fix (and, worse,
+    the SAME PERSON could show up with different labels in different
+    rounds/mirror positions -- checked one dancer directly and confirmed
+    this). Switch contests now emit one individual row per person
+    (role="switch", no couple-merging at all, since there's no real
+    leader/follower fact to pair on) instead of the "couple" row +
+    downstream re-split dance every other partnered contest uses --
+    dc_results.csv row count rose 82,494 -> 82,680 (+186) as a direct,
+    expected consequence (a couple that used to collapse into one row
+    now correctly emits two).
+  - **scoring.dance**: confirmed live that a switch prelim page renders
+    as ONE `<table>` (not the two leader/follower tables a regular J&J
+    round has), consistent with there being no role split to render at
+    all. `role="switch"` is now set directly at row-append time in
+    `main()` (for BOTH final and non-final rows -- previously finals got
+    no role at all from sd_clean.py, purely inferred via `split_couple()`
+    downstream), and `resolve_roles()` now skips switch rows entirely on
+    both sides: they never feed the leader/follower reference sets
+    (a switch dancer's wsdc_id legitimately belonging to both sides
+    would only pollute those sets for OTHER divisions), and their own
+    group is never re-examined. Ambiguous-role rejections dropped from
+    37 to 3 -- the remaining 3 are Pro-Am divisions (SwingCouver 2025),
+    a different, unrelated case, not investigated here.
+
+Verified live end to end: `sd_clean.py` row count unchanged (173,527,
+pure relabeling); re-ran the full pipeline -- event_crosswalk unchanged
+(601/710), dancer_identity unchanged (16,844 resolved, confirming the
+EXCLUSION_TERMS addition had zero live effect, as expected since no
+switch division currently carries a level word); merge_sources shows
+`wsdc_event_pointed_leveled_competitions.csv` and
+`wsdc_event_pointed_other_competitions.csv` and
+`non_wsdc_event_competitions.csv` row counts COMPLETELY UNCHANGED
+(403,501 / 54,922 / 21,778) -- confirming switch rows only ever land in
+`wsdc_event_other_competitions.csv`, never touching a WSDC-pointed
+bucket, exactly as intended. Spot-checked a merged switch row directly:
+`role=switch`, `wsdc_division` blank, `result_from_wsdc=False` -- never
+attempted a WSDC join, as expected. `readme.ipynb` and `Analysis/Todd's
+Scratch/sql workspace.ipynb` re-executed. **How to apply**: a role/status
+field doesn't have to be binary just because the two options that exist
+today are the only ones seen so far -- when a category (switch dancing,
+here) makes an existing binary distinction genuinely not apply, adding a
+third value beats forcing a guess into one of the original two, provided
+it's checked downstream doesn't assume only two values were ever
+possible.
+
+**[49]** 2026-09-17 — **Split `Modelling/merge_sources.py` (805 lines,
+`main()` alone doing five genuinely distinct jobs) into three files
+across two folders, per Todd's direction.** New structure:
+  - **`Merge and Clean/normalize_sources.py`** -- pure per-row
+    normalization (today's `eepro_slots`/`dc_slots`/`sd_slots`/
+    `wdr_slots`, identity resolution, WSDC event-match attachment). No
+    cross-row logic. Writes `normalized_results.csv`.
+  - **`Merge and Clean/merge_wsdc.py`** -- all the cross-row logic:
+    cross-source identity-conflict resolution (`finals_by_slot`) and the
+    WSDC-as-fifth-source merge (`merge_wsdc_source`). Writes
+    `merged_results.csv` (not yet routed) and `merge_conflicts.csv` (both
+    conflict types are produced here, so the file belongs with merge, not
+    routing).
+  - **`Modelling/route_competitions.py`** -- routes each competition into
+    ONE of the four final files by confirmed WSDC evidence, and applies
+    the `wsdc_division` full-name translation at write time. Nothing
+    else -- exactly what Todd asked the Modelling folder to be reduced to.
+  - **`Merge and Clean/constants.py`** -- the handful of things genuinely
+    needed by more than one of the three files above, centralized rather
+    than duplicated (Todd's explicit preference): `WSDC_POINTED_DIVISIONS`/
+    `WSDC_OTHER_DIVISIONS`/`WSDC_RECOGNIZED_DIVISIONS`, and the small
+    loader helpers `read_csv`/`load_wsdc_index`/`load_division_names`.
+    Deliberately takes no config.py dependency and builds no paths of its
+    own -- every loader takes the path(s) it needs as an argument, so it
+    stays agnostic about which stage is calling it or where that stage's
+    data root is.
+
+Two real gotchas found and handled while splitting, both from introducing
+an actual on-disk CSV where an in-memory list used to flow straight
+through: (1) `is_recognized` was a Python bool in the single-file version;
+round-tripped through `normalized_results.csv` it becomes the literal
+text "True"/"False", and BOTH are truthy strings -- `merge_wsdc.py` now
+explicitly converts it back (`r["is_recognized"] = r["is_recognized"] ==
+"True"`) right after reading, with a comment flagging why, since silently
+treating every row as recognized would have been a very quiet, very bad
+bug. (2) `result_from_wsdc`/`result_from_other_source` have the exact
+same shape (Python bool -> CSV text) but turned out to need no fix --
+verified they already got str()'d to "True"/"False" in the ORIGINAL
+single-file version too, at ITS final write step, so nothing downstream
+(including the four competition files themselves, and every notebook this
+session that's already compared against them with `== 'True'`) was ever
+looking at a real bool for these two columns in the first place.
+
+Verified before deleting the old file, not after: ran the new three-stage
+pipeline end to end and diffed all 5 outputs against the OLD
+`merge_sources.py`'s last run, byte-for-byte (`diff -q`) -- IDENTICAL on
+all 5 (the four competition files plus `merge_conflicts.csv`). Only then
+was `Modelling/merge_sources.py` deleted. Updated `readme.md` (pipeline
+diagram, a new "Merge, clean and model" section replacing "Modelling",
+the run-order list) and `readme.ipynb` (added a `MERGE_CLEAN` path
+constant; `merge_conflicts.csv` now loads from its new location) and
+`Analysis/Todd's Scratch/sql workspace.ipynb` (added `normalized_results`/
+`merged_results` tables, fixed `merge_conflicts`'s new path) to match --
+both notebooks re-executed clean, same numbers as before the split
+(623,445 merged rows, 403,501/54,922/143,244/21,778 routing, 203
+conflicts). **How to apply**: verifying a refactor means diffing the
+actual bytes the old and new code produce, not just re-reading the new
+code and convincing yourself it's equivalent -- the `is_recognized` bug
+above is exactly the kind of thing that a byte-diff catches immediately
+and a code read alone easily misses, since the two files package the same
+final logic completely differently (one CSV round-trip apart) yet look
+individually reasonable.
+
+**[50]** 2026-09-17 — **Fixed the last 3 "prelim/semi table role ambiguous"
+flags in `sd_clean.py`'s `resolve_roles()`: a single degenerate final row
+(same wsdc_id in BOTH the leader and follower slot) was poisoning the
+ambiguity check for the WHOLE table, not just its own entry.** Todd
+pushed back on one flagged case (SwingCouver 2025, "Pro-Am Adv. J&J
+(AmL)") after checking the live page directly and seeing a normal-looking
+two-table leader/follower prelim with a normal combined final -- right to
+be skeptical, since nothing about the page itself looked ambiguous.
+Traced to the exact final row: `"Henry Phan and Henry Phan" wsdc_ids=
+"17223|17223"` -- both name cells on the live page genuinely say "Henry
+Phan," same WSDC profile link, confirmed in the raw HTML directly (not a
+scraping artifact). Almost certainly scoring.dance's own placeholder
+behavior for this Pro-Am format: when the pro partner's info wasn't
+entered, the site duplicates the amateur's own name/id into the pro's
+cell rather than leaving it blank. `resolve_roles()` had no defense
+against this -- one row with an identical id on both sides puts that id
+into BOTH `finals_leader` and `finals_follower`, so any prelim/semi table
+containing that competitor gets flagged ambiguous regardless of how
+clean every OTHER competitor's signal in that same table is. Verified
+this was the exact and complete explanation before fixing: all 3
+remaining ambiguous flags in the whole corpus corresponded 1:1 to the 3
+final rows in the whole corpus with this same-id-both-sides shape (all 3
+at SwingCouver 2025, all Pro-Am). Fixed by excluding such a row from
+contributing to EITHER `finals_leader` or `finals_follower` at all --
+it carries no real role signal either way, so it should settle nothing
+rather than settle both sides wrong. Re-ran sd_clean.py: row count
+unchanged (173,527), ambiguous-role rejections 3 -> 0, Henry Phan's own
+prelim row now correctly resolves to `role=leader` along with everyone
+else in his table. Re-ran the full pipeline: identical throughout
+(601/710 crosswalk, 16,844 resolved names, 623,445 merged rows, same
+403,501/54,922/143,244/21,778 routing, 203 conflicts) -- role-only
+change, as expected (Pro-Am was never WSDC-recognized anyway). `readme.
+ipynb` and `Analysis/Todd's Scratch/sql workspace.ipynb` re-executed;
+Todd's own ambiguous-rows query cell in the latter now correctly returns
+empty. **How to apply**: a data-quality problem in ONE row can have a
+blast radius much larger than that row -- here, a single final entry's
+oddity silently degraded role resolution for an entire prelim table's
+worth of unrelated competitors, which is exactly the shape of bug that
+"trust the user's live-page sanity check over the tool's own flag" is
+built to catch.
+
+**[51]** 2026-09-17 — **`dc_clean.py`'s carried-forward rows (a competitor
+who advanced past a round) now get `place=1` for that round, not their
+eventual overall standing rank.** Todd's direction, following the
+carry-forward mechanism explanation: danceconvention's raw data only ever
+gives a real per-round rank to competitors ELIMINATED in that round; a
+competitor who advanced has no such rank for the round they advanced out
+of, only the fact that they advanced. The old code filled that gap by
+reusing their eventual final standing (e.g. Jessica Davidson, who placed
+3rd overall, previously showed `place=3` in her prelims and semis rows
+too) -- which implied a precision this source never actually has at the
+row level. Todd's reasoning: since all we genuinely know is "they made
+it through," everyone who advanced out of a given round is equally the
+best that round's row can honestly say about them, so they're all tied
+for 1st in it. Fixed in the `carried_forward` emission loop only --
+`own_round` rows (a competitor's own, real elimination point) are
+untouched, still their genuine site-given rank. Verified live:
+re-ran dc_clean.py (82,680 rows, unchanged) and confirmed Jessica
+Davidson's rows directly -- `final: place=3` (real, unchanged), `semis:
+place=1`, `prelims: place=1` (was 3, now 1). Re-ran the full pipeline --
+identical throughout (623,445 merged rows, same 403,501/54,922/143,244/
+21,778 routing, 203 conflicts), confirming non-final `place` never
+touches the WSDC-join or routing logic for this source (only `round ==
+"final"` rows are ever join-eligible, and a competitor's own final-round
+row was never part of `carried_forward` to begin with). `readme.ipynb`
+and `Analysis/Todd's Scratch/sql workspace.ipynb` re-executed.
+
+**[52]** 2026-09-18 — **`config.json` merged into `config.py`; the JSON
+file is gone.** Todd's direction, after adding a second setting
+(`wsdc-shared-drive`, pointing at a local sync of the WSDC's own shared
+Google Drive folder -- source data this repo doesn't generate itself and
+never writes to) and wanting both settings' explanations visible right
+where a future analyst would actually edit them, not off in a bare JSON
+file with no comments of its own. `DATA_ROOT` and `WSDC_SHARED_DRIVE` are
+now plain module-level variables in `config.py`, each with the
+explanation that used to live only in this file's docstring (or nowhere,
+for the new setting) directly above it; `data_root()`/`dest_dir()` are
+unchanged in behavior, and a new `wsdc_shared_drive()` reads the second
+setting the same way, returning `None` (not raising) when it's left
+unset, same as before. Updated every stale `config.py / config.json`
+mention across the four scrapers that had one (`eepro_scrape.py`,
+`dc_scrape.py`, `sd_scrape.py`, `wsdc_scrape.py`), `readme.md` (the
+"Data Storage"/"Configuration" sections Todd had just added, plus the
+"Where else to look" pointer), and `readme.ipynb`'s intro cell. `[1]`
+(the original decision introducing `config.json`) is left as-is,
+per this log's own append-only rule -- it was accurate when written.
+Verified live: `config.data_root()` and `config.wsdc_shared_drive()`
+both resolve and exist on disk; re-ran `route_competitions.py` end to
+end (identical 623,445 merged rows, same routing split) and
+`readme.ipynb`/`Analysis/Todd's Scratch/sql workspace.ipynb` (both
+re-executed clean) to confirm nothing downstream broke. **Worth
+flagging, not acted on without being asked**: `WSDC_SHARED_DRIVE`'s
+current value is Todd's own personal, machine-specific Google Drive
+path, now sitting in a TRACKED source file rather than a config file
+that could be gitignored -- fine for a single-analyst repo today, but
+worth a second look (e.g. defaulting this constant to `None` in the
+committed version, with each analyst setting their own locally) before
+this repo ever has more than one person editing `config.py`.

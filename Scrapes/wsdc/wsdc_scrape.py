@@ -1,0 +1,214 @@
+"""WSDC points-registry scraper: brute-force sweep of every WSCID.
+
+Unlike the other four sources, the WSDC registry (points.worldsdc.com) has
+no name-seeded search dependency here -- this iterates WSCIDs from 1
+upward, POSTing each to the lookup endpoint directly. It needs no input
+from the other scrapers and no name list; it discovers every record on its
+own. Stops automatically after NULL_STREAK consecutive MISSES.
+
+IMPORTANT, found the hard way on the first run: the id space is NOT dense.
+A real gap of >=100 consecutive unassigned ids exists around wscid 5900
+(confirmed against an independent reference scrape of this same registry),
+so an earlier version of this script with NULL_STREAK=50 stopped there,
+5,600 records in, thinking it had reached the end at ~1/5 of the true
+total (~28,800+). NULL_STREAK is now 500 -- comfortably above the observed
+gap -- plus a hard MAX_WSCID ceiling as a backstop. If a future run stops
+early again, don't just lower the threshold back down -- re-verify against
+the site directly (a 404 IS the expected "no such dancer" answer, not an
+error; see `fetch()`) before trusting any stop point.
+
+Access pattern (verified live before writing this):
+  GET  https://points.worldsdc.com/lookup2020/        -> page HTML carrying
+       a CSRF token in a hidden <input name="_token">
+  POST https://points.worldsdc.com/lookup2020/find
+       data: num=<wscid>, _token=<token>  -> 200 + the dancer's full record,
+       or 404 + {"message": "No query results for model [...]"} if that id
+       isn't assigned to anyone (this is the registry's normal answer for a
+       miss, not a failure -- verified against ids 11/23/44 live).
+
+A full record carries two role blocks (leader, follower), each broken out
+by dance style -> division -> a list of competitions (event, points,
+result) -- see wsdc_clean.py's docstring for the exact shape.
+
+This is the one scraper in this repo that needs a third-party dependency
+(`requests`, for its session/CSRF handling) -- pip install requests if it's
+not already available.
+
+Cached one file per wscid under the configured data destination
+(config.py -- "raw/scrapes/wsdc"), pretty-printed JSON.
+Resume-safe: raw/_checked.json remembers every id attempted (hit or miss)
+so a re-run only spends requests on genuinely new ids.
+
+Usage:
+  py wsdc_scrape.py             # resume/continue the sweep
+  py wsdc_scrape.py --id 8870   # fetch one id directly (debugging)
+"""
+import json
+import os
+import re
+import sys
+import time
+
+import requests
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+import config  # noqa: E402
+
+BASE = "https://points.worldsdc.com/lookup2020"
+CACHE = config.dest_dir("raw", "scrapes", "wsdc")
+CHECKED_PATH = os.path.join(CACHE, "_checked.json")
+
+HEADERS = {
+    "Referer": BASE + "/",
+    "X-Requested-With": "XMLHttpRequest",
+    "User-Agent": "data-analytics-committee-research/1.0 (contact: t2coulth@gmail.com)",
+}
+NULL_STREAK = 500  # consecutive MISSES (not errors) before the sweep stops
+MAX_WSCID = 50000  # hard ceiling, in case something upstream breaks silently
+DELAY = 0.15       # seconds between requests
+SAVE_EVERY = 250   # checkpoint the _checked.json memo every N requests
+TRANSIENT_RETRIES = 5
+
+TOKEN_PATTERNS = [
+    r'<meta\s+name=["\']csrf-token["\'][^>]+content=["\']([^"\']+)["\']',
+    r'name=["\']_token["\'][^>]+value=["\']([^"\']{20,})["\']',
+    r'["\']_token["\']\s*:\s*["\']([^"\']{20,})["\']',
+]
+
+
+def get_token(session):
+    r = session.get(BASE + "/", timeout=15)
+    for pat in TOKEN_PATTERNS:
+        m = re.search(pat, r.text)
+        if m:
+            return m.group(1)
+    raise RuntimeError("could not find a CSRF token on the lookup page")
+
+
+class TransientError(Exception):
+    """A real request failure (timeout, 5xx, connection error) -- distinct
+    from a 404, which is this API's normal "no such dancer" answer and must
+    never be confused with a technical failure (see module docstring)."""
+
+
+def fetch(session, wscid, token):
+    """POST num=<wscid>; returns the record dict, or None if unassigned.
+
+    A 404 with body {"message": "No query results for model [...]"} is the
+    registry's own, EXPECTED answer for an unassigned id -- verified live
+    before writing this (ids 11/23/44 all answer this way while a real
+    dancer answers 200). It counts as a miss. Anything else that goes wrong
+    (timeout, connection error, 5xx, an unexpected status) is a real
+    TransientError and must NOT be silently counted as a miss -- doing so
+    would let a network hiccup masquerade as "this id doesn't exist" and
+    could trip the empty-streak stop condition on pure bad luck.
+    """
+    try:
+        r = session.post(BASE + "/find", data={"num": wscid, "_token": token}, timeout=15)
+    except requests.RequestException as ex:
+        raise TransientError(repr(ex))
+    if r.status_code == 404:
+        return None
+    if not r.ok:
+        raise TransientError("HTTP %d" % r.status_code)
+    data = r.json()
+    if isinstance(data, list):
+        return data[0] if data else None
+    return data if data else None
+
+
+def record_path(wscid):
+    return os.path.join(CACHE, "%d.json" % wscid)
+
+
+def load_checked():
+    if os.path.exists(CHECKED_PATH):
+        return set(json.load(open(CHECKED_PATH, encoding="utf-8")))
+    return set()
+
+
+def save_checked(checked):
+    with open(CHECKED_PATH, "w", encoding="utf-8") as f:
+        json.dump(sorted(checked), f)
+
+
+def sweep():
+    session = requests.Session()
+    session.headers.update(HEADERS)
+    print("fetching CSRF token...", flush=True)
+    token = get_token(session)
+
+    checked = load_checked()
+    n_have = len(list(f for f in os.listdir(CACHE) if f[:-5].isdigit()))
+    print("already checked: %d ids, %d cached records" % (len(checked), n_have), flush=True)
+
+    start_id = max(checked) + 1 if checked else 1
+    print("starting from wscid %d, stopping after %d consecutive misses "
+          "(or at wscid %d, whichever comes first)"
+          % (start_id, NULL_STREAK, MAX_WSCID), flush=True)
+
+    null_streak = 0
+    wscid = start_id - 1
+    i = 0
+    t0 = time.time()
+    while null_streak < NULL_STREAK and wscid < MAX_WSCID:
+        wscid += 1
+        if wscid in checked:
+            continue
+
+        rec = None
+        for attempt in range(TRANSIENT_RETRIES):
+            try:
+                rec = fetch(session, wscid, token)
+                break
+            except TransientError as ex:
+                wait = 2.0 * (2 ** attempt)
+                print("  transient error wscid=%d (attempt %d/%d): %s -- retrying in %.0fs"
+                      % (wscid, attempt + 1, TRANSIENT_RETRIES, ex, wait), flush=True)
+                time.sleep(wait)
+        else:
+            # exhausted retries -- a real, persistent failure. Do NOT mark
+            # this id checked and do NOT count it toward null_streak: either
+            # would silently corrupt the sweep's stop condition. Stop the
+            # whole run loudly instead, same as the other scrapers' block
+            # handling.
+            save_checked(checked)
+            raise SystemExit(
+                "STOP: wscid %d failed %d times in a row -- the endpoint or "
+                "token may be broken. Fix and re-run; already-checked ids "
+                "are remembered." % (wscid, TRANSIENT_RETRIES))
+
+        checked.add(wscid)
+        i += 1
+        if rec:
+            with open(record_path(wscid), "w", encoding="utf-8") as f:
+                json.dump(rec, f, ensure_ascii=False, indent=2)
+            null_streak = 0
+        else:
+            null_streak += 1
+        time.sleep(DELAY)
+        if i % SAVE_EVERY == 0:
+            save_checked(checked)
+            rate = i / (time.time() - t0)
+            print("  wscid %6d -- %d requests this run (%.1f/s), streak %d/%d"
+                  % (wscid, i, rate, null_streak, NULL_STREAK), flush=True)
+    save_checked(checked)
+    reason = ("%d consecutive misses" % NULL_STREAK if null_streak >= NULL_STREAK
+              else "reached the MAX_WSCID ceiling (%d)" % MAX_WSCID)
+    print("done: stopped at wscid %d (%s). "
+          "%d ids checked, %d records cached in %s"
+          % (wscid, reason, len(checked),
+             len(list(f for f in os.listdir(CACHE) if f[:-5].isdigit())), CACHE),
+          flush=True)
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    if args and args[0] == "--id":
+        session = requests.Session()
+        session.headers.update(HEADERS)
+        token = get_token(session)
+        rec = fetch(session, int(args[1]), token)
+        print(json.dumps(rec, indent=2) if rec else "no record for that id")
+    else:
+        sweep()

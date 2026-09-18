@@ -1,0 +1,307 @@
+"""Normalize the eepro.com HTML cache into one tidy results CSV.
+
+Reads every cached page under "raw/scrapes/eepro" (written by
+eepro_scrape.py) and writes:
+
+  eepro_results.csv         one row per competitor per division/round
+  eepro_event_editions.csv  one row per distinct event instance (grouped by
+                            the event slug embedded in every source_url,
+                            e.g. "bigapple2026") -- same idea as
+                            wsdc_event_editions.csv, one level up: this is
+                            "every time this event ran," per this platform.
+                            Carries the deduped, pipe-joined competitor name
+                            list per edition (competitor_names) -- the input
+                            the crosswalk step's roster-recall matching
+                            actually compares against.
+
+Page anatomy: one page holds several division tables, each announced by a
+colspan header cell reading "<division name> - N competed"; a header row
+names the judge columns between the name column and "BIB"; each following
+row is one competitor with their marks per judge.
+
+eepro pages carry no event date anywhere -- this tool emits event_year
+(parsed from the event slug, e.g. "bigapple2026" -> 2026) and leaves date
+resolution to a later step rather than reaching into another data source.
+
+Usage: py eepro_clean.py
+"""
+import csv
+import html as html_lib
+import json
+import os
+import re
+import sys
+from collections import Counter, OrderedDict
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+import config  # noqa: E402
+
+DEST = config.dest_dir("raw", "scrapes", "eepro")
+CACHE = DEST  # raw cache and cleaned output now share one folder
+OUT = os.path.join(DEST, "eepro_results.csv")
+REJECTS = os.path.join(DEST, "eepro_rejections.csv")
+EDITIONS_OUT = os.path.join(DEST, "eepro_event_editions.csv")
+
+
+def strip_tags(h):
+    # unescape AFTER stripping tags -- an entity-decoded name could
+    # theoretically contain "<"/">" text, which must not be re-parsed as a tag
+    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", h)).strip()
+    return html_lib.unescape(text)
+
+
+def parse_tables(html, event, url, rej):
+    """Yield (division, data_rows) per division table chunk on a page.
+
+    `event`/`url`/`rej` exist ONLY so a header this function fails to
+    recognize gets logged -- see the `else` branch below. [32] found 1,043
+    division tables silently dropped here with zero trace in
+    eepro_rejections.csv, precisely because this generator had no way to
+    record anything; any FUTURE unrecognized template deserves better
+    visibility than that took."""
+    chunks = re.split(r"(<td colspan\s*=\s*['\"]?\d+['\"]?>)", html)
+    for i in range(1, len(chunks) - 1, 2):
+        body = chunks[i + 1]
+        head = strip_tags(body.split("<br>")[0].split("</td>")[0])
+        head = head.replace("&amp;", "&")
+        m = re.match(r"(.+?)\s*-\s*\d+\s+competed", head)
+        if m:
+            division = m.group(1).strip()
+        elif head.lower().startswith("division:"):
+            division = head.split(":", 1)[1].strip()
+        elif re.search(r"\b(?:Prelims?|Finals?|Semis?|Quarters?)\s*$", head, re.I):
+            # A second, undocumented eepro page template ("Event Express Pro
+            # Print Prelims Interface" / "... Floor Interface" -- distinct
+            # from the standard results-page template) headers each table
+            # "<division> Prelims<br>When marks are tied..." with no "- N
+            # competed" count at all, so neither pattern above ever matches.
+            # See DECISIONS.md [32].
+            division = head.strip()
+        else:
+            if head:
+                rej[(event, head[:80], "unrecognized division header", url)] += 1
+            continue
+        rows = re.findall(r"<tr>(.*?)</tr>", body, re.S)
+        parsed = []
+        for r in rows:
+            cells = [strip_tags(c) for c in
+                     re.findall(r"<td[^>]*>(.*?)</td>", r, re.S)]
+            if cells:
+                parsed.append(cells)
+        yield division, parsed
+
+
+def main():
+    if not os.path.isdir(CACHE):
+        raise SystemExit("no cache at %s -- run eepro_scrape.py first" % CACHE)
+    files = sorted(f for f in os.listdir(CACHE)
+                    if f.endswith(".html") and not f.endswith("_index.html"))
+    rows_out = []
+    rej = Counter()
+    for fn in files:
+        slug = fn.split("_")[0]
+        year_m = re.search(r"(\d{4})$", slug)
+        year = year_m.group(1) if year_m else ""
+        text = open(os.path.join(CACHE, fn), encoding="utf-8",
+                    errors="replace").read()
+        em = re.search(r"<H2><center>(.*?)</center></H2>", text, re.S | re.I)
+        event = strip_tags(em.group(1)) if em else slug
+        url = "https://eepro.com/results/%s/%s" % (slug, fn.split("_", 1)[1])
+
+        for division, rows in parse_tables(text, event, url, rej):
+            if not rows:
+                rej[(event, division, "empty table", url)] += 1
+                continue
+            header = None
+            for cells in rows:
+                joined = " ".join(cells).lower()
+                if "competitor" in joined or "couple" in joined:
+                    header = cells
+                    break
+            if not header:
+                rej[(event, division, "no header row", url)] += 1
+                continue
+            low = [c.lower() for c in header]
+            name_idx = next((i for i, c in enumerate(low)
+                             if "competitor" in c or "couple" in c), 1)
+            bib_idx = next((i for i, c in enumerate(low) if c == "bib"),
+                           len(header))
+            judges = [header[i] for i in range(name_idx + 1, bib_idx)]
+            # "Count"-header tables are the Y/N/Alt callback prelim layout
+            # (verified against the whole corpus: every one of them also
+            # carries a "Sum" column); "Place"-header tables are finals,
+            # already individually ranked with no ties to reconcile.
+            # "Competitor"-header tables (no leading rank column at all --
+            # Pro-Am/Average-scored rounds) are a third layout: place
+            # actually lives in a trailing "Place" column, populated by
+            # the site ONLY for the top group (always a clean 1..k, no
+            # ties or gaps -- verified against the whole corpus) and left
+            # blank below that (DECISIONS.md [43]).
+            is_count_table = low[0].strip() == "count"
+            is_avg_table = low[0].strip() == "competitor"
+            sum_idx = next((i for i, c in enumerate(low) if c.strip() == "sum"), None)
+            avg_idx = next((i for i, c in enumerate(low) if c.strip() == "avg"), None)
+            site_place_idx = next((i for i, c in enumerate(low) if c.strip() == "place"), None)
+
+            table_rows = []
+            for cells in rows:
+                if cells is header:
+                    continue
+                if len(cells) < name_idx + 2:
+                    rej[(event, division, "row has too few cells", url)] += 1
+                    continue
+                name = cells[name_idx]
+                if (not name or name.lower() in ("competitor", "couple")
+                        or "competed" in name.lower()):
+                    rej[(event, division, "blank or stray name cell", url)] += 1
+                    continue
+                marks = {}
+                for j, jn in enumerate(judges):
+                    ci = name_idx + 1 + j
+                    if ci < len(cells) and cells[ci]:
+                        marks[jn] = cells[ci].upper()
+                sum_val = None
+                if sum_idx is not None and sum_idx < len(cells) and cells[sum_idx].strip():
+                    try:
+                        sum_val = float(cells[sum_idx].strip())
+                    except ValueError:
+                        sum_val = None
+                avg_val = None
+                if avg_idx is not None and avg_idx < len(cells) and cells[avg_idx].strip():
+                    try:
+                        avg_val = float(cells[avg_idx].strip())
+                    except ValueError:
+                        avg_val = None
+                site_place = None
+                if site_place_idx is not None and site_place_idx < len(cells):
+                    site_place = cells[site_place_idx].strip() or None
+                table_rows.append({
+                    "name": name, "marks": marks, "lead": cells[0].strip(),
+                    "sum_val": sum_val, "avg_val": avg_val, "site_place": site_place,
+                })
+
+            # Standard competition rank (RANK(), gaps -- 1,2,2,4, not dense
+            # rank's 1,2,2,3) by Sum for "Count"-header tables --
+            # DECISIONS.md [43]/[44]: that leading cell is ALREADY a
+            # genuine, tie-aware rank in this same gapped convention for
+            # callback-qualifying rows straight from the page (e.g. four
+            # Y-Y-Y competitors all correctly sharing "1", next distinct
+            # rank "5"), but is left BLANK for every eliminated competitor
+            # below the callback line, where this file fell back to plain
+            # row order -- the same row-order-masks-ties bug found on
+            # worlddanceregistry and scoring.dance. Recomputed uniformly
+            # here (not just backfilled) so `place` means the same thing
+            # everywhere in the merged output, matching the convention the
+            # site itself already uses up top rather than mixing it with
+            # something else below.
+            rank_by_sum = {}
+            if is_count_table:
+                sorted_sums = sorted((r["sum_val"] for r in table_rows
+                                       if r["sum_val"] is not None), reverse=True)
+                for i, score in enumerate(sorted_sums):
+                    rank_by_sum.setdefault(score, i + 1)
+
+            # "Competitor"-header (Avg-scored) tables: trust the site's own
+            # explicit Place for the top group as-is (it's more precise
+            # than the rounded, displayed Avg -- verified live: two rows
+            # both displaying Avg=92.20 still got different site places, 1
+            # and 2, so treating equal DISPLAYED Avg as a genuine tie would
+            # be wrong here, unlike the exact discrete Y/N-derived Sum
+            # values above). Below that explicit group, Avg is the only
+            # signal available at all, so it drives a standard (gapped)
+            # rank for everyone left -- continuing the numbering after the
+            # site's own top group, not restarting at 1.
+            rank_by_avg = {}
+            if is_avg_table:
+                explicit = [r for r in table_rows if r["site_place"]]
+                avg_rank_start = len(explicit) + 1
+                sorted_avgs = sorted((r["avg_val"] for r in table_rows
+                                       if r["avg_val"] is not None and not r["site_place"]),
+                                      reverse=True)
+                for i, score in enumerate(sorted_avgs):
+                    rank_by_avg.setdefault(score, avg_rank_start + i)
+
+            place_ctr = 0
+            for r in table_rows:
+                place_ctr += 1
+                if is_count_table and r["sum_val"] is not None and rank_by_sum:
+                    place = rank_by_sum[r["sum_val"]]
+                elif is_avg_table and r["site_place"]:
+                    place = int(r["site_place"])
+                elif is_avg_table and r["avg_val"] is not None and rank_by_avg:
+                    place = rank_by_avg[r["avg_val"]]
+                else:
+                    # place: leading cell if numeric (finals), else running order
+                    pm = re.match(r"^(\d+)(st|nd|rd|th)?$", r["lead"])
+                    place = int(pm.group(1)) if pm else place_ctr
+                rows_out.append({
+                    "event": event,
+                    "event_year": year,
+                    "division": division,
+                    "place": place,
+                    "competitors": r["name"],
+                    "judge_marks": json.dumps(r["marks"]) if r["marks"] else "",
+                    "source_url": url,
+                })
+
+    os.makedirs(DEST, exist_ok=True)
+    with open(REJECTS, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["event", "division", "reason", "source_url", "count"])
+        for (ev, div, why, u), c in sorted(rej.items()):
+            w.writerow([ev, div, why, u, c])
+
+    fieldnames = ["event", "event_year", "division", "place", "competitors",
+                  "judge_marks", "source_url"]
+    with open(OUT, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=fieldnames)
+        w.writeheader()
+        w.writerows(rows_out)
+
+    # one row per distinct event instance (native id = the URL slug)
+    editions = OrderedDict()
+    for r in rows_out:
+        m = re.search(r"/results/([^/]+)/", r["source_url"])
+        native_id = m.group(1) if m else r["source_url"]
+        ed = editions.get(native_id)
+        if ed is None:
+            editions[native_id] = {
+                "native_event_id": native_id,
+                "event": r["event"],
+                "event_year": r["event_year"],
+                "n_rows": 1,
+                "competitors": {r["competitors"]},
+                "divisions": {r["division"]},
+                "source_url": "https://eepro.com/results/%s/" % native_id,
+            }
+        else:
+            ed["n_rows"] += 1
+            ed["competitors"].add(r["competitors"])
+            ed["divisions"].add(r["division"])
+    editions_out = []
+    for ed in editions.values():
+        editions_out.append({
+            "native_event_id": ed["native_event_id"],
+            "event": ed["event"],
+            "event_year": ed["event_year"],
+            "n_rows": ed["n_rows"],
+            "n_competitors": len(ed["competitors"]),
+            "divisions": "|".join(sorted(ed["divisions"])),
+            "competitor_names": "|".join(sorted(ed["competitors"])),
+            "source_url": ed["source_url"],
+        })
+    with open(EDITIONS_OUT, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=[
+            "native_event_id", "event", "event_year", "n_rows",
+            "n_competitors", "divisions", "competitor_names", "source_url"])
+        w.writeheader()
+        w.writerows(editions_out)
+
+    dropped = sum(rej.values())
+    print("rows kept: %d, tables rejected: %d" % (len(rows_out), dropped))
+    print("wrote %s" % OUT)
+    print("event editions: %d -> %s" % (len(editions_out), EDITIONS_OUT))
+
+
+if __name__ == "__main__":
+    main()

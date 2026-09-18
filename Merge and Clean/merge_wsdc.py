@@ -1,0 +1,348 @@
+"""Stage 2 of the merge/clean pipeline (DECISIONS.md [49] -- split out of
+what used to be one file, Modelling/merge_sources.py): resolve identity
+conflicts BETWEEN the four scraped platforms, then merge in WSDC's own
+placement records as a genuine fifth source. Reads normalized_results.csv
+(this folder, produced by normalize_sources.py) plus wsdc_placements.csv/
+wsdc_dancers.csv, and writes:
+
+  merged_results.csv   every row after cross-source conflict resolution
+                       and the WSDC merge -- NOT yet routed into the four
+                       final competition files (see Modelling/
+                       route_competitions.py for that last step).
+  merge_conflicts.csv  finals slots where two sources name a DIFFERENT
+                       dancer and WSDC has no placement record to settle
+                       it, OR WSDC and a scraped source both gave a
+                       specific, DIFFERENT numeric place.
+
+## Cross-source overlap: Todd's rule -- WSDC is the one source of truth
+
+Since the crosswalk already proved some events were scraped by more than
+one platform, rows are grouped into "slots" -- (event_edition_id,
+division, round, role, place) for finals, where WSDC's own placement
+records exist to adjudicate -- but ONLY for rows whose division is a real,
+WSDC-recognized one (WSDC_RECOGNIZED_DIVISIONS in constants.py); a
+Strictly or Pro-Am final with two sources disagreeing is simply never
+checked, both rows kept as-is, since there both is no WSDC data to
+adjudicate with and no confirmed-WSDC file for such a row to belong to in
+the first place. Restricted to finals for the same reason
+dancer_identity.py's triangulation was: WSDC's placements are
+points-earning results, not prelim rankings. Per Todd's explicit rule
+("the only source of truth is wsdc... otherwise let me look at the
+conflicts"):
+  - If only one source covers a slot, or every source covering it agrees
+    on the identity, keep it -- no conflict.
+  - If sources DISAGREE on who occupies a slot, and WSDC has a placement
+    record for that exact (event, division, role, place), WSDC's own
+    wscid wins outright -- not a vote, not a majority, the registry says
+    who was there.
+  - If sources disagree and WSDC has no record for that slot, it is
+    written to merge_conflicts.csv and excluded from merged_results.csv
+    rather than guessed.
+
+Prelim/semi rows are never deduplicated by place at all (several sources
+use raw row order rather than a judged rank for non-final rounds) -- kept
+as-is, one row per source per prelim appearance.
+
+## WSDC as a fifth source
+
+WSDC's own placement records (wsdc_placements.csv) are joined in as a
+genuine fifth source -- both flagging overlap with scraped rows AND
+adding brand-new rows for placements no scraper ever captured (including
+whole events with zero scraped coverage). `result_from_wsdc` /
+`result_from_other_source` mark which side(s) actually produced a row.
+
+The join key is (wsdc_event_id, wsdc_event_date, division_abbr, role,
+wscid) -- identity, NOT place. This matters: WSDC records a "finalist,
+no numeric rank" result as "F", while a scraped source for the very same
+final often has an actual number. Joining on identity means those two
+are correctly recognized as the SAME result rather than a mismatch; place
+then prefers whichever side is actually numeric (Todd's explicit rule:
+"if wsdc has f and the other source has 11, keep 11"). `points` comes
+from WSDC only.
+
+Only final-round rows whose division TEXT is WSDC-recognized
+(`is_recognized`, an intermediate candidate signal, not proof of
+confirmation) with a resolved REAL wscid (not a provisional `n:<slug>` or
+the `redacted` placeholder) on an already WSDC-crosswalked event are
+eligible to attempt the join at all. wsdc_placements.csv also carries
+1,551 Lindy results (of 198,939) mixed in with West Coast Swing; those
+are filtered out before the join.
+
+Usage: py merge_wsdc.py
+"""
+import csv
+import os
+import sys
+from collections import defaultdict
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import config  # noqa: E402
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from constants import (  # noqa: E402
+    read_csv, load_wsdc_index, load_division_names, WSDC_RECOGNIZED_DIVISIONS)
+
+DATA_ROOT = config.data_root()
+SCRAPES = os.path.join(DATA_ROOT, "raw", "scrapes")
+DEST = config.dest_dir("Merge and Clean")
+
+NORMALIZED_PATH = os.path.join(DEST, "normalized_results.csv")
+WSDC_PLACEMENTS = os.path.join(SCRAPES, "wsdc", "wsdc_placements.csv")
+WSDC_DANCERS = os.path.join(SCRAPES, "wsdc", "wsdc_dancers.csv")
+MERGED_OUT = os.path.join(DEST, "merged_results.csv")
+CONFLICTS_OUT = os.path.join(DEST, "merge_conflicts.csv")
+
+
+def load_wsdc_finals_index():
+    """(event_id, event_date, division_abbr, role, place) -> wscid, West
+    Coast Swing numeric results only (a non-numeric 'F' result carries no
+    rank to key on; Lindy shares the same division_abbr/role/place slot
+    space and would otherwise be eligible as a false tiebreak answer)."""
+    index = {}
+    for r in read_csv(WSDC_PLACEMENTS):
+        if r["dance_style"] != "West Coast Swing" or not r["result"].isdigit():
+            continue
+        key = (r["event_id"], r["event_date"], r["division_abbr"], r["role"], int(r["result"]))
+        index.setdefault(key, set()).add(r["wscid"])
+    return {k: v for k, v in index.items() if len(v) == 1}  # only unambiguous WSDC slots are useful as a tiebreak
+
+
+def load_wsdc_names():
+    """wscid -> 'First Last', for labeling brand-new WSDC-only rows that
+    have no scraped competitor_name to fall back on."""
+    return {r["wscid"]: ("%s %s" % (r["first_name"], r["last_name"])).strip()
+            for r in read_csv(WSDC_DANCERS)}
+
+
+def merge_wsdc_source(merged_out, wsdc_index, wsdc_names):
+    """Attach WSDC's own placement records as a fifth source. See the
+    module docstring's "WSDC as a fifth source" section for the join-key
+    rationale (identity, not place) and the place-specificity rule.
+    Returns (out_rows, place_conflicts): out_rows is every input row with
+    result_from_wsdc / result_from_other_source / points added, plus
+    unmatched WSDC placements appended as brand-new rows at the end;
+    place_conflicts holds rows where WSDC and the scraped source both gave
+    a specific numeric place for the same person/event/division/role/round
+    and DISAGREED -- Todd chose not to guess here (unlike the "F vs 11"
+    case, where the scraped number is unambiguously more specific), so
+    these are dropped from merged_results.csv entirely and written to
+    merge_conflicts.csv instead, same treatment as an identity conflict."""
+    consumed = set()
+    out_rows = []
+    place_conflicts = []
+    for r in merged_out:
+        r = dict(r)
+        eligible = (
+            r["round"] == "final"
+            and r["is_recognized"]
+            and r["role"]
+            and r["event_edition_id"].startswith("wsdc:")
+            and r["identity"] and not r["identity"].startswith("n:")
+            and r["identity"] != "redacted"
+        )
+        key = None
+        wsdc_row = None
+        if eligible:
+            key = (r["wsdc_event_id"], r["wsdc_event_date"], r["division"], r["role"], r["identity"])
+            wsdc_row = wsdc_index.get(key)
+        if wsdc_row:
+            own_place = r["place"]
+            own_has_place = own_place != ""
+            wsdc_place = wsdc_row["result"]
+            if own_has_place and wsdc_place.isdigit() and int(own_place) != int(wsdc_place):
+                consumed.add(key)
+                place_conflicts.append({
+                    "conflict_type": "place",
+                    "event_edition_id": r["event_edition_id"],
+                    "wsdc_event_id": r["wsdc_event_id"], "wsdc_event_date": r["wsdc_event_date"],
+                    "raw_division": r.get("raw_division", ""),
+                    "division": r["division"], "role": r["role"],
+                    "wsdc_id": r["identity"], "competitor_name": r["raw_name"],
+                    "wsdc_place": wsdc_place, "other_place": own_place,
+                    "other_source": r["source"], "other_source_url": r.get("source_url", ""),
+                })
+                continue
+            consumed.add(key)
+            r["result_from_wsdc"] = True
+            r["result_from_other_source"] = True
+            r["points"] = wsdc_row["points"]
+            if not own_has_place:
+                r["place"] = wsdc_place
+        else:
+            r["result_from_wsdc"] = False
+            r["result_from_other_source"] = True
+            r["points"] = ""
+        out_rows.append(r)
+
+    for key, wsdc_row in wsdc_index.items():
+        if key in consumed:
+            continue
+        event_id, event_date, division_abbr, role, wscid = key
+        # every wsdc_index key's division_abbr is one of the 12 known WSDC
+        # codes (ladder or other), so it's always shown as the abbreviation
+        # here -- division_name is only a defensive fallback for an
+        # unrecognized code this repo hasn't seen before.
+        division_text = (division_abbr if division_abbr in WSDC_RECOGNIZED_DIVISIONS
+                          else wsdc_row["division_name"])
+        out_rows.append({
+            "event_edition_id": "wsdc:%s:%s" % (event_id, event_date),
+            "wsdc_event_id": event_id, "wsdc_event_date": event_date,
+            "event": wsdc_row["event_name"],
+            "raw_division": "",  # WSDC-only row -- no scraped page to take raw text from
+            "division": division_text,
+            "round": "final", "role": role,
+            "place": wsdc_row["result"], "points": wsdc_row["points"],
+            "identity": wscid, "raw_name": wsdc_names.get(wscid, ""),
+            "judge_marks": "",
+            "source": "", "source_url": "",
+            "result_from_wsdc": True, "result_from_other_source": False,
+        })
+    return out_rows, place_conflicts
+
+
+def main():
+    print("loading normalized rows, WSDC finals index...", flush=True)
+    all_rows = read_csv(NORMALIZED_PATH)
+    for r in all_rows:
+        # round-tripped through normalized_results.csv as the literal text
+        # "True"/"False" -- both are truthy strings, so this MUST be
+        # converted back to a real bool before merge_wsdc_source()'s
+        # `eligible` check below, or every row would look is_recognized.
+        r["is_recognized"] = r["is_recognized"] == "True"
+    wsdc_finals = load_wsdc_finals_index()
+    wsdc_index = load_wsdc_index(WSDC_PLACEMENTS)
+    wsdc_names = load_wsdc_names()
+    division_names = load_division_names(WSDC_PLACEMENTS)
+    print("  %d normalized rows, %d unambiguous WSDC finals slots, "
+          "%d WSDC placement (event,division,role,wscid) keys"
+          % (len(all_rows), len(wsdc_finals), len(wsdc_index)), flush=True)
+
+    # finals slot-conflict resolution -- WSDC settles disagreements where it
+    # can. Grouped by SOURCE first: a slot with multiple different people at
+    # the same place from ONE source is a genuine tie (real data, kept
+    # as-is, never a "conflict") -- only disagreement ACROSS sources is a
+    # conflict at all. Found necessary, not assumed: the first version
+    # compared identities within a slot regardless of source and flagged
+    # 8,571 "conflicts," of which 8,516 (99%) turned out to be single-source
+    # ties being wrongly dropped, not cross-source disagreement.
+    finals_by_slot = defaultdict(lambda: defaultdict(set))  # slot -> source -> {identity}
+    finals_idxs_by_slot = defaultdict(list)
+    for i, r in enumerate(all_rows):
+        if (r["round"] != "final" or r["place"] == "" or not r["division"]
+                or not r["role"] or r["division"] not in WSDC_RECOGNIZED_DIVISIONS):
+            continue
+        slot = (r["event_edition_id"], r["division"], r["role"], r["place"])
+        finals_by_slot[slot][r["source"]].add(r["identity"])
+        finals_idxs_by_slot[slot].append(i)
+
+    drop = set()
+    conflicts_out = []
+    for slot, per_source in finals_by_slot.items():
+        if len(per_source) <= 1:
+            continue  # only one source covers this slot -- ties are fine
+        identities = set().union(*per_source.values())
+        if len(identities) <= 1:
+            continue  # every source agrees
+        idxs = finals_idxs_by_slot[slot]
+        event_edition_id, level, role, place = slot
+        wsdc_event_id = wsdc_event_date = ""
+        wsdc_answer = None
+        if event_edition_id.startswith("wsdc:"):
+            _, wsdc_event_id, wsdc_event_date = event_edition_id.split(":", 2)
+            wsdc_answer = wsdc_finals.get(
+                (wsdc_event_id, wsdc_event_date, level, role, place))
+        if wsdc_answer:
+            winner = next(iter(wsdc_answer))
+            for i in idxs:
+                if all_rows[i]["identity"] != winner:
+                    drop.add(i)
+                else:
+                    all_rows[i]["identity_source"] = "wsdc_tiebreak"
+        else:
+            for i in idxs:
+                drop.add(i)
+            conflicting_rows = [all_rows[i] for i in idxs]
+            conflicts_out.append({
+                "conflict_type": "identity",
+                "event_edition_id": event_edition_id,
+                "wsdc_event_id": wsdc_event_id, "wsdc_event_date": wsdc_event_date,
+                "raw_division": " | ".join(sorted(
+                    {r.get("raw_division", "") for r in conflicting_rows} - {""})),
+                "division": level,
+                "role": role, "place": place,
+                "identities": " | ".join(sorted(identities)),
+                "sources": " | ".join(sorted({r["source"] for r in conflicting_rows})),
+                "raw_names": " | ".join(sorted({r["raw_name"] for r in conflicting_rows})),
+            })
+
+    merged_out = [r for i, r in enumerate(all_rows) if i not in drop]
+
+    print("merging in WSDC's own placement records as a fifth source...", flush=True)
+    n_before = len(merged_out)
+    merged_out, place_conflicts = merge_wsdc_source(merged_out, wsdc_index, wsdc_names)
+    conflicts_out.extend(place_conflicts)
+    n_both = sum(1 for r in merged_out if r["result_from_wsdc"] and r["result_from_other_source"])
+    n_wsdc_only = sum(1 for r in merged_out if r["result_from_wsdc"] and not r["result_from_other_source"])
+    n_other_only = sum(1 for r in merged_out if r["result_from_other_source"] and not r["result_from_wsdc"])
+    print("  %d rows -> %d rows total (%d WSDC-only added)"
+          % (n_before, len(merged_out), len(merged_out) - n_before), flush=True)
+    print("  overlap: %d rows have both WSDC + a scraped source, %d WSDC-only, %d scraped-only"
+          % (n_both, n_wsdc_only, n_other_only), flush=True)
+    print("  place conflicts (dropped, WSDC vs scraped both numeric and disagree): %d"
+          % len(place_conflicts), flush=True)
+
+    # `division` is left as the abbreviation here (or blank) -- Modelling/
+    # route_competitions.py's routing lookup compares on it, so translating
+    # any sooner would break that; merged_results.csv is an intermediate
+    # file, not a final output. merge_conflicts.csv IS a final, terminal
+    # output (nothing downstream reads it), so it gets the human-readable
+    # translation now, same as the original single-file version did.
+    fieldnames = ["event_edition_id", "wsdc_event_id", "wsdc_event_date", "event",
+                  "raw_division", "division", "round", "role", "place", "points",
+                  "identity", "raw_name", "judge_marks", "source", "source_url",
+                  "result_from_wsdc", "result_from_other_source"]
+    os.makedirs(DEST, exist_ok=True)
+    with open(MERGED_OUT, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=fieldnames)
+        w.writeheader()
+        for r in merged_out:
+            w.writerow({k: r.get(k, "") for k in fieldnames})
+
+    conflicts_fieldnames = ["conflict_type", "event_edition_id", "wsdc_event_id", "event_date",
+                             "raw_division", "wsdc_division", "role", "place", "identities",
+                             "sources", "raw_names", "wsdc_id", "competitor_name", "wsdc_place",
+                             "other_place", "other_source", "other_source_url"]
+    with open(CONFLICTS_OUT, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=conflicts_fieldnames)
+        w.writeheader()
+        for c in conflicts_out:
+            row_out = {
+                "conflict_type": c.get("conflict_type", ""),
+                "event_edition_id": c.get("event_edition_id", ""),
+                "wsdc_event_id": c.get("wsdc_event_id", ""),
+                "event_date": c.get("wsdc_event_date", ""),
+                "raw_division": c.get("raw_division", ""),
+                "wsdc_division": division_names.get(c.get("division", ""), c.get("division", "")),
+                "role": c.get("role", ""),
+                "place": c.get("place", ""),
+                "identities": c.get("identities", ""),
+                "sources": c.get("sources", ""),
+                "raw_names": c.get("raw_names", ""),
+                "wsdc_id": c.get("wsdc_id", ""),
+                "competitor_name": c.get("competitor_name", ""),
+                "wsdc_place": c.get("wsdc_place", ""),
+                "other_place": c.get("other_place", ""),
+                "other_source": c.get("other_source", ""),
+                "other_source_url": c.get("other_source_url", ""),
+            }
+            w.writerow(row_out)
+
+    print("merged rows: %d (dropped %d in unresolved finals conflicts)"
+          % (len(merged_out), len(drop)))
+    print("conflicts: %d slots" % len(conflicts_out))
+    print("wrote %s" % MERGED_OUT)
+    print("wrote %s" % CONFLICTS_OUT)
+
+
+if __name__ == "__main__":
+    main()

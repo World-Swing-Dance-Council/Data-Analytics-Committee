@@ -1,0 +1,1 @@
+# one WDR event UUID per line, '#' comments allowed

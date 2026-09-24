@@ -262,9 +262,10 @@ One row per distinct `(event_id, event_date)` pair — one row per actual runnin
 
 ## 02_intermediate/wsdc_results_forms/
 
-Extracted from the WSDC shared drive's "WSDC Results Form" spreadsheets by
-`02_intermediate/extract_scoring_software.py` (`[67]`/`[68]`/`[68a]`) —
-reads the shared drive live on every run, no `01_raw/` copy is kept.
+Extracted from a local, incrementally-synced copy of the WSDC shared
+drive's "WSDC Results Form" spreadsheets (`01_raw/fetch_wsdc_results_forms.py`
+syncs `01_raw/wsdc_results_forms/`; `02_intermediate/extract_scoring_software.py`
+does the extraction — `[67]`/`[68]`/`[68a]`/`[71]`).
 
 ### scoring_software.csv
 
@@ -290,10 +291,10 @@ One row per results-form file that couldn't be confidently resolved to a single 
 
 ## 02_intermediate/wsdc_mysql_backup/
 
-`02_intermediate/load_wsdc_clone_backup.py` (`[67]`) converts WSDC's
-own MySQL database backup ("wsdc clone backup.sql" on the shared drive) into
-a native DuckDB file — read live from the shared drive on every run, no
-`01_raw/` copy is kept.
+`01_raw/fetch_wsdc_mysql_backup.py` syncs WSDC's own MySQL database
+backup ("wsdc clone backup.sql") into `01_raw/wsdc_mysql_backup/`, and
+`02_intermediate/load_wsdc_clone_backup.py` (`[67]`/`[71]`) converts that
+local copy into a native DuckDB file.
 
 ### wsdc_clone_backup.duckdb
 

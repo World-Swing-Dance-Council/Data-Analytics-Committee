@@ -37,12 +37,13 @@ numbers behind every entry.
 
 1. `01_raw/<source>_scrape.py` — raw pages/JSON, cached to the data root's `01_raw/<source>/`
 2. `02_intermediate/<source>_clean.py` — data root's `01_raw/<source>/` → `02_intermediate/<source>/` (`<source>_results.csv`, `<source>_event_editions.csv`)
-3. `02_intermediate/extract_scoring_software.py` and `02_intermediate/load_wsdc_clone_backup.py` — read live from the WSDC shared drive each run (no local raw copy), write straight to the data root's `02_intermediate/wsdc_results_forms/` and `02_intermediate/wsdc_mysql_backup/`
-4. `03_primary/crosswalks/event_crosswalk.py` — match scraped events to WSDC editions
-5. `03_primary/crosswalks/dancer_identity.py` — resolve scraped names to WSDC dancer ids
-6. `03_primary/merge/normalize_sources.py` — normalize all 4 scraped sources into one common schema
-7. `03_primary/merge/merge_wsdc.py` — resolve cross-source conflicts, merge in WSDC as a 5th source
-8. `05_model_input/route_competitions.py` — route into the 4 final competition files
+3. `01_raw/fetch_wsdc_results_forms.py` and `01_raw/fetch_wsdc_mysql_backup.py` — sync the WSDC shared drive's files to the data root's `01_raw/wsdc_results_forms/` and `01_raw/wsdc_mysql_backup/` (incremental — only new/changed files are copied)
+4. `02_intermediate/extract_scoring_software.py` and `02_intermediate/load_wsdc_clone_backup.py` — process the local `01_raw/` copy, write to the data root's `02_intermediate/wsdc_results_forms/` and `02_intermediate/wsdc_mysql_backup/`
+5. `03_primary/crosswalks/event_crosswalk.py` — match scraped events to WSDC editions
+6. `03_primary/crosswalks/dancer_identity.py` — resolve scraped names to WSDC dancer ids
+7. `03_primary/merge/normalize_sources.py` — normalize all 4 scraped sources into one common schema
+8. `03_primary/merge/merge_wsdc.py` — resolve cross-source conflicts, merge in WSDC as a 5th source
+9. `05_model_input/route_competitions.py` — route into the 4 final competition files
 
 
 ## Data sources
@@ -137,24 +138,26 @@ disambiguation within it.
   table — see "Merge, clean and model" below.
 
 ### WSDC results-form spreadsheets (shared drive)
-- `02_intermediate/extract_scoring_software.py` scans every file
-  in the WSDC shared drive's "WSDC Results Form" folder (530 files, mostly
-  `.xlsx` plus a few native Apple Numbers files) for each event's
-  "Scoring Software:" field, and matches it to a `wsdc_event_id` against
-  `wsdc_event_editions.csv` ([67]/[68]/[68a]).
-- Reads the shared drive live on every run — no local raw copy is kept, per
-  Todd's direction (external, manually-maintained sources are not
-  snapshotted into the data root's own `01_raw/`).
+- `01_raw/fetch_wsdc_results_forms.py` syncs the shared drive's "WSDC
+  Results Form" folder (530 files, mostly `.xlsx` plus a few native Apple
+  Numbers files) into the data root's `01_raw/wsdc_results_forms/`,
+  incrementally — a file already present locally at the same size is
+  never re-copied ([71], reversing [69]'s original "read live, no local
+  copy" choice for this source).
+- `02_intermediate/extract_scoring_software.py` scans that local copy for
+  each event's "Scoring Software:" field, and matches it to a
+  `wsdc_event_id` against `wsdc_event_editions.csv` ([67]/[68]/[68a]).
 - Writes `scoring_software.csv` (confidently matched) and
   `scoring_software_unmatched.csv` (logged, not guessed) to
   the data root's `02_intermediate/wsdc_results_forms/`.
 
 ### WSDC MySQL backup (shared drive)
-- `02_intermediate/load_wsdc_clone_backup.py` converts WSDC's own
-  database backup ("wsdc clone backup.sql" on the shared drive — 32 tables,
-  ~406k rows) into a native DuckDB file, parsing the dump's own SQL text
-  directly rather than requiring a local MySQL server ([67]).
-- Also reads the shared drive live on every run, no local raw copy.
+- `01_raw/fetch_wsdc_mysql_backup.py` syncs "wsdc clone backup.sql" from
+  the shared drive into the data root's `01_raw/wsdc_mysql_backup/`,
+  skipping the copy when a same-size local file already exists ([71]).
+- `02_intermediate/load_wsdc_clone_backup.py` converts that local copy
+  (32 tables, ~406k rows) into a native DuckDB file, parsing the dump's
+  own SQL text directly rather than requiring a local MySQL server ([67]).
 - Writes `wsdc_clone_backup.duckdb` to `02_intermediate/wsdc_mysql_backup/`
   — see `Analysis/Todd's Scratch/sql workspace.ipynb`, which ATTACHes it
   under a `wsdc_clone.` schema prefix.
@@ -275,11 +278,11 @@ py 01_raw/wdr_discover.py && py 01_raw/wdr_scrape.py && py 02_intermediate/wdr_c
 py 01_raw/wsdc_scrape.py                && py 02_intermediate/wsdc_clean.py
 ```
 
-The 2 external sources read live from the shared drive, no scrape step:
+The 2 external sources sync from the shared drive, then process:
 
 ```
-py 02_intermediate/extract_scoring_software.py
-py 02_intermediate/load_wsdc_clone_backup.py
+py 01_raw/fetch_wsdc_results_forms.py  && py 02_intermediate/extract_scoring_software.py
+py 01_raw/fetch_wsdc_mysql_backup.py   && py 02_intermediate/load_wsdc_clone_backup.py
 ```
 
 Then, in order (each depends on the previous stage's output):

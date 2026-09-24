@@ -1,10 +1,11 @@
-"""One-time extraction: scans every file in the "WSDC Results Form"
-folder on the shared drive (530 files across "2023 Events".."2026
-Events" subfolders -- 526 .xlsx, 4 .numbers) for the "Scoring Software:"
-field on its "Info Summary" sheet, matches each file to a wsdc_event_id
-via its own "Event Name:" field (compared against wsdc_event_editions.csv
--- the same event_id space used throughout this whole pipeline,
-e.g. merged_results.csv's own wsdc_event_id column), and writes:
+"""Scans every file in the local copy of the WSDC shared drive's "WSDC
+Results Form" folder (530 files across "2023 Events".."2026 Events"
+subfolders -- 526 .xlsx, 4 .numbers; run fetch_wsdc_results_forms.py
+first, in 01_raw/, to sync it) for the "Scoring Software:" field on its
+"Info Summary" sheet, matches each file to a wsdc_event_id via its own
+"Event Name:" field (compared against wsdc_event_editions.csv -- the
+same event_id space used throughout this whole pipeline, e.g.
+merged_results.csv's own wsdc_event_id column), and writes:
 
   scoring_software.csv            wsdc_event_id, scoring_software -- one
                                   row per confidently-matched file (per
@@ -36,7 +37,7 @@ cell literally containing the text "(None)", which openpyxl's stricter
 parser refuses outright but calamine reads through fine) and
 `numbers_parser` for the 4 native Apple Numbers files.
 
-Usage: py extract_scoring_software.py
+Usage: py fetch_wsdc_results_forms.py && py extract_scoring_software.py
 """
 import csv
 import difflib
@@ -50,7 +51,7 @@ from python_calamine import CalamineWorkbook
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import config  # noqa: E402
 
-FORMS_DIR = os.path.join(config.wsdc_shared_drive(), "WSDC Results Form")
+FORMS_DIR = config.dest_dir("01_raw", "wsdc_results_forms")
 EDITIONS_PATH = os.path.join(config.data_root(), "02_intermediate", "wsdc_registry", "wsdc_event_editions.csv")
 OUT_DIR = config.dest_dir("02_intermediate", "wsdc_results_forms")
 OUT_MATCHED = os.path.join(OUT_DIR, "scoring_software.csv")

@@ -3057,3 +3057,40 @@ re-run from their new locations and reproduce the exact same numbers as
 447/83 scoring-software match; all 32 `wsdc_clone` tables); `sql
 workspace.ipynb` re-executed clean. No DATA-side path changed at all --
 this was a pure code-location move, `dest_dir()` calls untouched.
+
+**[71]** 2026-09-24 — **`[69]`'s "read live, no local raw copy" decision
+reversed for both external sources.** Todd's own correction, after seeing
+the finished tree, that these 2 sources were the only ones with no
+`01_raw/` presence at all -- inconsistent with every other source, and
+losing the audit trail/offline-availability benefit a raw copy gives
+(the original recommendation this decision had turned down in the first
+place). Reversing it well means `01_raw/` has to stay current on its own,
+not just get a one-off snapshot that goes stale -- so each source gained
+a small fetch script matching the `*_scrape.py` pattern every other
+source already has, rather than folding the copy into the existing
+processing script:
+
+  - `01_raw/fetch_wsdc_results_forms.py` (new) -- syncs the shared
+    drive's "WSDC Results Form" folder (530 files, 4 year-subfolders)
+    into `01_raw/wsdc_results_forms/`, preserving the year-subfolder
+    layout `extract_scoring_software.py`'s own discovery logic depends
+    on. Incremental: a file already present locally at the same size is
+    never re-copied (`shutil.copy2`, same idempotent-skip idea as every
+    other scraper's resume-safety, e.g. eepro's cache-skip-if-exists).
+  - `01_raw/fetch_wsdc_mysql_backup.py` (new) -- same idea for the single
+    224MB `wsdc clone backup.sql` file, into `01_raw/wsdc_mysql_backup/`.
+  - `02_intermediate/extract_scoring_software.py`'s `FORMS_DIR` and
+    `02_intermediate/load_wsdc_clone_backup.py`'s `SOURCE` both
+    repointed from `config.wsdc_shared_drive()` to the new local
+    `01_raw/` copy -- neither script touches the shared drive directly
+    anymore, matching every `*_clean.py`'s own "reads `01_raw/`, writes
+    `02_intermediate/`" shape exactly.
+
+Verified live: both fetch scripts run clean against the real shared
+drive (224MB `.sql` copied in one shot; 530/530 form files copied across
+4 year folders), a second run of each correctly skips every file as
+already up to date, and both process scripts re-run against the new
+local copy reproduce the exact same numbers as `[69]`'s own verification
+(447 matched/83 unmatched; all 32 `wsdc_clone` tables, same row counts
+per table). `sql workspace.ipynb` re-executed clean against the
+regenerated `.duckdb` file.

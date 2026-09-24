@@ -1,6 +1,7 @@
-"""One-time converter: WSDC's own MySQL database backup ("wsdc clone
-backup.sql" on the shared drive -- Navicat/mysqldump format, MySQL 8.0,
-32 tables, ~406k rows) into a native DuckDB database file, so it can be
+"""Converts the local copy of WSDC's own MySQL database backup ("wsdc
+clone backup.sql" -- Navicat/mysqldump format, MySQL 8.0, 32 tables,
+~406k rows; run fetch_wsdc_mysql_backup.py first, in 01_raw/, to sync it
+from the shared drive) into a native DuckDB database file, so it can be
 queried directly alongside this repo's own scraped data. See
 "sql workspace.ipynb", which ATTACHes the resulting file.
 
@@ -24,7 +25,7 @@ No local MySQL server needed or installed (brew install mysql hit a
 Command Line Tools version blocker on this machine -- Todd's own
 direction: parse it directly instead of resolving that first).
 
-Usage: py load_wsdc_clone_backup.py
+Usage: py fetch_wsdc_mysql_backup.py && py load_wsdc_clone_backup.py
 """
 import os
 import re
@@ -35,7 +36,7 @@ import duckdb
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import config  # noqa: E402
 
-SOURCE = os.path.join(config.wsdc_shared_drive(), "wsdc clone backup.sql")
+SOURCE = os.path.join(config.dest_dir("01_raw", "wsdc_mysql_backup"), "wsdc_clone_backup.sql")
 OUT_DIR = config.dest_dir("02_intermediate", "wsdc_mysql_backup")
 OUT_DB = os.path.join(OUT_DIR, "wsdc_clone_backup.duckdb")
 

@@ -1,6 +1,6 @@
 """Normalize the scoring.dance HTML cache into one tidy results CSV.
 
-Reads every cached contest page under "raw/scrapes/scoringdance"
+Reads every cached contest page under "01_raw/scoringdance"
 (written by sd_scrape.py) and writes:
 
   sd_results.csv         one row per competitor per table
@@ -53,7 +53,7 @@ No WCS filter here: scoring.dance also hosts non-WCS events (bachata,
 zouk, ...), and this used to drop an entire event if fewer than 10% of its
 rows linked a WSDC registry id (data-wsdc) -- removed per Todd's direction
 (DECISIONS.md [38]): capture everything at this stage, let the crosswalk
-and `wsdc_pointed_competition` (Modelling/route_competitions.py) do the actual
+and `wsdc_pointed_competition` (05_model_input/route_competitions.py) do the actual
 WCS-vs-other-style split downstream, on stronger evidence (a real WSDC
 placement) than an event-level link-density heuristic ever had access to.
 
@@ -71,8 +71,8 @@ from collections import Counter, OrderedDict, defaultdict
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 import config  # noqa: E402
 
-DEST = config.dest_dir("raw", "scrapes", "scoringdance")
-CACHE = DEST  # raw cache and cleaned output now share one folder
+CACHE = config.dest_dir("01_raw", "scoringdance")
+DEST = config.dest_dir("02_intermediate", "scoringdance")
 OUT = os.path.join(DEST, "sd_results.csv")
 REJECTS = os.path.join(DEST, "sd_rejections.csv")
 EDITIONS_OUT = os.path.join(DEST, "sd_event_editions.csv")

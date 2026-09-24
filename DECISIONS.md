@@ -2914,3 +2914,96 @@ unaffected -- it's followed by more blank cells, not another label, so
 the original "first non-empty cell" logic still correctly reaches and
 returns it. Final count: 447 matched (down 2 from `[68]`'s 449), 83
 unmatched (up 2) -- outputs regenerated.
+
+**[69]** 2026-09-24 — **Full repo restructure into a 5-layer data
+convention (`01_raw` -> `02_intermediate` -> `03_primary` ->
+`04_feature` -> `05_model_input`), done as one single migration, not
+phased.** Todd's own framing: two new data sources are joining this
+pipeline soon (WSDC's shared-drive spreadsheets and MySQL backup, `[67]`/
+`[68]`, plus likely more scoring-system SQL dumps down the line), and
+this repo is about to be shared with a team -- the flat `raw/scrapes/
+<source>/` layout (raw cache and cleaned CSVs colocated) and one-off
+scratch scripts for new sources didn't scale to either goal. Confirmed
+decisions, in order:
+
+  1. Split raw cache from cleaned output on the DATA side: `01_raw/
+     <source>/` (cache + scrape-state files like `_checked.json`,
+     `_discovered_ids.json`, `events.csv`) vs `02_intermediate/<source>/`
+     (the tidy `*_results.csv`/`*_event_editions.csv`/`*_rejections.csv`
+     files) -- reversing `[30]`/`[31]`'s same-day revert of exactly this
+     split, done deliberately this time as part of a larger, considered
+     restructure rather than in isolation.
+  2. CODE is grouped by source, not mirrored across all 5 data layers --
+     each source's scrape+clean scripts live together under `sources/
+     <name>/`. Cross-source stages (crosswalk, merge) get their own
+     layer-numbered code folders (`03_primary/crosswalks/`,
+     `03_primary/merge/`) instead.
+  3. The 2 new external sources (WSDC results-form spreadsheets, WSDC
+     MySQL backup) read LIVE from the shared drive every run, no local
+     raw copy -- Todd's explicit choice over the recommended
+     snapshot-for-audit-safety alternative. They have no `01_raw/`
+     presence at all, only `02_intermediate/wsdc_results_forms/` and
+     `02_intermediate/wsdc_mysql_backup/`.
+  4. `Crosswalks/` folds into `03_primary/` (entity resolution = joining
+     into business entities); `Modelling/` becomes `05_model_input/`, not
+     `05_models` (`route_competitions.py`'s output is routed,
+     analysis-ready data, not a fitted statistical model); `04_feature/`
+     is created empty now (Todd has concrete plans for it), data-side
+     only -- no matching empty code folder.
+  5. The old bare `wsdc` source is renamed `wsdc_registry` throughout
+     (code, data, and every cross-reference), to disambiguate it from the
+     two new `wsdc_results_forms`/`wsdc_mysql_backup` sources.
+
+Concrete mapping: `Scrapes/<source>/` -> `sources/<source>/` (code,
+same nesting depth, `sys.path.insert` counts unchanged); `Crosswalks/`
+and `"Merge and Clean"/` -> `03_primary/crosswalks/` and
+`03_primary/merge/` (one level deeper -- `sys.path.insert` bumped from
+one `".."` to two); `Modelling/` -> `05_model_input/` (same depth,
+unchanged); the two `Analysis/Todd's Scratch/` scratch scripts
+(`extract_scoring_software.py`, `load_wsdc_clone_backup.py`) moved into
+their own new `sources/wsdc_results_forms/` and `sources/
+wsdc_mysql_backup/` folders and now write to `02_intermediate/` instead
+of a flat top-level data folder; `wsdc_lookup_app.py` and the 3
+exploratory notebooks stayed in place (downstream consumers, not
+sources) with just their path constants updated.
+
+Data moved with whole-directory `mv` (same technique as `[31]` --
+`wsdc`'s raw cache alone is ~27,821 files, too many for a glob argument
+list): each scraped source's folder renamed wholesale onto `01_raw/
+<source>/`, then only the small known set of clean CSVs moved out to
+`02_intermediate/<source>/`, never globbing the raw cache. Hit exactly
+the ordering hazard flagged beforehand: `config.dest_dir()` auto-creates
+any path it's asked for, and the empty `05_model_input/` created ahead
+of time by the layer-setup step caused `mv Modelling 05_model_input` to
+nest `Modelling/` *inside* it rather than rename onto it -- caught
+immediately by checking `ls` after each move, fixed by flattening the
+nested folder back up one level. No other step hit this, since every
+other target didn't already exist when its `mv` ran. Discarded, not
+migrated: `raw/dumps/` (empty, unused since `[31]`) and `Modelling/
+merge_conflicts.csv` (a stale pre-`[49]` duplicate -- the real one is
+`"Merge and Clean"/merge_conflicts.csv`, now the sole `03_primary/merge/
+merge_conflicts.csv`). A real bug caught during migration, not just a
+doc gap: `wdr_discover.py`'s `local_cache_candidates()` independently
+reconstructed `raw/scrapes/<source>` rather than reusing `DEST`, which
+would have silently stopped finding local-cache candidates post-move
+without ever raising an error -- fixed to build off `01_raw/<source>`
+like everything else.
+
+Pending work from earlier this session (`[66]`-`[68a]`) was committed
+separately first, so the restructure itself landed as its own clean,
+reviewable rename-heavy commit rather than mixing in unrelated content
+changes -- Todd's explicit choice when asked.
+
+Verified live, full downstream re-run post-migration, every number
+identical to the pre-migration baseline: event crosswalk 602/711
+(84.7%); dancer identity 16,872 resolved (121 conflicts); normalized
+487,523 rows; merged 630,357 rows; routed 403,898/54,989/149,581/21,889
+(sums to 630,357); `wsdc_results_forms` 447 matched/83 unmatched;
+`wsdc_mysql_backup` regenerated, all 32 tables present. `readme.ipynb`
+and all 3 `Analysis/Todd's Scratch/` notebooks re-executed top to bottom
+via `jupyter nbconvert --execute` with zero errors and zero unexpected
+`None`s; `sql workspace.ipynb` loaded all 61 tables (29 CSVs + 32
+`wsdc_clone.*`), same count as before the move. `wsdc_lookup_app.py`
+smoke-tested live: looking up wscid 8870 (Todd Coulthard) against the
+new `03_primary/merge/merged_results.csv` path returned all 51 results
+correctly.

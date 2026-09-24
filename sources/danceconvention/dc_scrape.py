@@ -13,7 +13,7 @@ script, run via subprocess) to evaluate the embedded payload and pull it out
 as real JSON. Requires `node` on PATH.
 
 Cached to the configured data destination (config.py --
-"raw/scrapes/danceconvention"), one file per event id. Resume-safe:
+"01_raw/danceconvention"), one file per event id. Resume-safe:
 an event whose cache file already exists is never re-fetched.
 
 Usage:
@@ -40,7 +40,7 @@ import config  # noqa: E402
 
 UA = "data-analytics-committee-research/1.0 (contact: t2coulth@gmail.com)"
 BASE = "https://danceconvention.net"
-CACHE = config.dest_dir("raw", "scrapes", "danceconvention")
+CACHE = config.dest_dir("01_raw", "danceconvention")
 NODE_EXTRACT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dc_nuxt_extract.js")
 
 DELAY = 1.0

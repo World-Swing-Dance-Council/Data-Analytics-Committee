@@ -1,6 +1,6 @@
 """Normalize the World Dance Registry JSON cache into one tidy results CSV.
 
-Reads every cached event under "raw/scrapes/worlddanceregistry"
+Reads every cached event under "01_raw/worlddanceregistry"
 (written by wdr_scrape.py) and writes:
 
   wdr_results.csv         one row per competitor per round
@@ -73,8 +73,8 @@ from collections import Counter, OrderedDict
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 import config  # noqa: E402
 
-DEST = config.dest_dir("raw", "scrapes", "worlddanceregistry")
-CACHE = DEST  # raw cache and cleaned output now share one folder
+CACHE = config.dest_dir("01_raw", "worlddanceregistry")
+DEST = config.dest_dir("02_intermediate", "worlddanceregistry")
 OUT = os.path.join(DEST, "wdr_results.csv")
 REJECTS = os.path.join(DEST, "wdr_rejections.csv")
 EDITIONS_OUT = os.path.join(DEST, "wdr_event_editions.csv")

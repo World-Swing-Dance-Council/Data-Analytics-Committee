@@ -33,8 +33,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import config  # noqa: E402
 
 DATA_ROOT = config.data_root()
-MERGED_RESULTS = os.path.join(config.dest_dir("Merge and Clean"), "merged_results.csv")
-WSDC_DANCERS = os.path.join(DATA_ROOT, "raw", "scrapes", "wsdc", "wsdc_dancers.csv")
+MERGED_RESULTS = os.path.join(config.dest_dir("03_primary", "merge"), "merged_results.csv")
+WSDC_DANCERS = os.path.join(DATA_ROOT, "02_intermediate", "wsdc_registry", "wsdc_dancers.csv")
 
 app = Flask(__name__)
 

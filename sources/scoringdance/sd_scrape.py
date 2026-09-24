@@ -9,7 +9,7 @@ replaced on every run, and nothing already known is ever forgotten.
 Per event: fetch /enUS/events/<id>/results/ (the contest index, listing
 every /enUS/events/<id>/results/<cid>.html link), then fetch every linked
 contest page. Cached under the configured data destination (config.py --
-"raw/scrapes/scoringdance").
+"01_raw/scoringdance").
 
 scoring.dance also hosts non-WCS events (bachata, zouk, ...); this script
 does not filter them -- that happens in sd_clean.py, where it can be
@@ -33,7 +33,7 @@ import config  # noqa: E402
 
 UA = "data-analytics-committee-research/1.0 (contact: t2coulth@gmail.com)"
 BASE = "https://www.scoring.dance"
-CACHE = config.dest_dir("raw", "scrapes", "scoringdance")
+CACHE = config.dest_dir("01_raw", "scoringdance")
 IDS_PATH = os.path.join(CACHE, "_discovered_ids.json")
 
 BLOCK_STATUSES = (401, 403, 429)

@@ -1,12 +1,12 @@
 """Stage 3 of the merge/clean/model pipeline (DECISIONS.md [49] -- split
 out of what used to be one file, Modelling/merge_sources.py, into
-Merge and Clean/normalize_sources.py + merge_wsdc.py + this file): route
+03_primary/merge/normalize_sources.py + merge_wsdc.py + this file): route
 every merged competition into ONE of four final output files, by what's
 actually confirmed about it -- Todd's redesign (DECISIONS.md [39]): the
 crosswalk match and WSDC's own placement evidence are what decide where a
 competition belongs, not division-text guessing.
 
-Reads Merge and Clean/merged_results.csv (produced by merge_wsdc.py) plus
+Reads 03_primary/merge/merged_results.csv (produced by merge_wsdc.py) plus
 wsdc_placements.csv, and writes:
 
   wsdc_event_pointed_leveled_competitions.csv  WSDC-matched event, WSDC has
@@ -37,7 +37,7 @@ determines which ONE file its rows land in; there is no row-level split
 within a competition and no column encodes which file a row came from
 (the filename already says that). Merge conflicts are NOT this file's
 concern -- they're a byproduct of merge_wsdc.py's cross-source resolution,
-already written to Merge and Clean/merge_conflicts.csv before this stage
+already written to 03_primary/merge/merge_conflicts.csv before this stage
 ever runs.
 
 ## Which of the four files a competition lands in
@@ -68,18 +68,18 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import config  # noqa: E402
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "Merge and Clean"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "03_primary", "merge"))
 from constants import (  # noqa: E402
     read_csv, load_wsdc_index, load_division_names,
     WSDC_POINTED_DIVISIONS)
 
 DATA_ROOT = config.data_root()
-SCRAPES = os.path.join(DATA_ROOT, "raw", "scrapes")
-MERGE_DEST = config.dest_dir("Merge and Clean")
-DEST = config.dest_dir("Modelling")
+SCRAPES = os.path.join(DATA_ROOT, "02_intermediate")
+MERGE_DEST = config.dest_dir("03_primary", "merge")
+DEST = config.dest_dir("05_model_input")
 
 MERGED_PATH = os.path.join(MERGE_DEST, "merged_results.csv")
-WSDC_PLACEMENTS = os.path.join(SCRAPES, "wsdc", "wsdc_placements.csv")
+WSDC_PLACEMENTS = os.path.join(SCRAPES, "wsdc_registry", "wsdc_placements.csv")
 
 OUT_LEVELED = os.path.join(DEST, "wsdc_event_pointed_leveled_competitions.csv")
 OUT_OTHER_POINTED = os.path.join(DEST, "wsdc_event_pointed_other_competitions.csv")

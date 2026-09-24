@@ -41,7 +41,7 @@ RECOGNIZED divisions -- NEW/NOV/INT/ADV/ALS/CHMP (the point ladder) plus
 MSTR/SPH (Masters/Sophisticated -- real WSDC divisions, confirmed
 directly by Todd they do NOT count toward the point ladder, but they ARE
 real, WSDC-joinable divisions, routed to their own output bucket
-downstream rather than excluded outright; see Modelling/route_competitions.py,
+downstream rather than excluded outright; see 05_model_input/route_competitions.py,
 DECISIONS.md [39]/[49]) -- by keyword search: unlike event names, division
 strings are NOT free-form branding, they're built from a small fixed set
 of level words every platform uses somewhere in the string, so this needed
@@ -69,12 +69,12 @@ import sys
 import unicodedata
 from collections import Counter, defaultdict
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 import config  # noqa: E402
 
 DATA_ROOT = config.data_root()
-SCRAPES = os.path.join(DATA_ROOT, "raw", "scrapes")
-DEST = config.dest_dir("Crosswalks")
+SCRAPES = os.path.join(DATA_ROOT, "02_intermediate")
+DEST = config.dest_dir("03_primary", "crosswalks")
 
 CROSSWALK_PATH = os.path.join(DEST, "event_crosswalk.csv")
 OUT = os.path.join(DEST, "dancer_aliases.csv")
@@ -86,8 +86,8 @@ RESULTS = {
     "scoringdance": os.path.join(SCRAPES, "scoringdance", "sd_results.csv"),
     "worlddanceregistry": os.path.join(SCRAPES, "worlddanceregistry", "wdr_results.csv"),
 }
-WSDC_PLACEMENTS = os.path.join(SCRAPES, "wsdc", "wsdc_placements.csv")
-WSDC_DANCERS = os.path.join(SCRAPES, "wsdc", "wsdc_dancers.csv")
+WSDC_PLACEMENTS = os.path.join(SCRAPES, "wsdc_registry", "wsdc_placements.csv")
+WSDC_DANCERS = os.path.join(SCRAPES, "wsdc_registry", "wsdc_dancers.csv")
 
 # A name with conflicting wscid votes is still resolved if one candidate
 # holds this fraction of votes or more, PROVIDED there are at least this
@@ -111,7 +111,7 @@ SUPERMAJORITY_MIN_VOTES = 5
 # (does this text correspond to a real WSDC division abbreviation) and
 # pointedness (does that abbreviation sit on the point ladder) are
 # deliberately two separate questions now -- WSDC_POINTED_DIVISIONS in
-# Merge and Clean/constants.py answers the second one; this list only
+# 03_primary/merge/constants.py answers the second one; this list only
 # answers the first. Order
 # matters: check multi-word phrases before any word that could be a
 # substring of another level's name.

@@ -20,7 +20,7 @@ channels, each of which finds a different subset of event UUIDs:
      cross-post results across platforms, so this greps the HTML already
      harvested by the eepro/danceconvention/scoringdance scrapers (under
      the shared data destination) for stray worlddanceregistry.com links.
-  4. known_uuids.txt (in this folder, not raw/) -- a plain manual escape
+  4. known_uuids.txt (in this folder, not 01_raw/) -- a plain manual escape
      hatch. One UUID per line (# comments allowed). Paste in anything you
      find by hand that the automated channels missed.
 
@@ -49,7 +49,7 @@ import config  # noqa: E402
 
 UA = "data-analytics-committee-research/1.0 (contact: t2coulth@gmail.com)"
 BASE = "https://scores.worlddanceregistry.com"
-DEST = config.dest_dir("raw", "scrapes", "worlddanceregistry")
+DEST = config.dest_dir("01_raw", "worlddanceregistry")
 EVENTS = os.path.join(DEST, "events.csv")
 KNOWN_UUIDS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "known_uuids.txt")
 
@@ -106,7 +106,7 @@ def local_cache_candidates():
     found = set()
     root = config.data_root()
     for source in ("eepro", "danceconvention", "scoringdance"):
-        raw_dir = os.path.join(root, "raw", "scrapes", source)
+        raw_dir = os.path.join(root, "01_raw", source)
         if not os.path.isdir(raw_dir):
             continue
         for fn in os.listdir(raw_dir):

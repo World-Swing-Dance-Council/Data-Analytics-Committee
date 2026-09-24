@@ -35,8 +35,8 @@ This is the one scraper in this repo that needs a third-party dependency
 not already available.
 
 Cached one file per wscid under the configured data destination
-(config.py -- "raw/scrapes/wsdc"), pretty-printed JSON.
-Resume-safe: raw/_checked.json remembers every id attempted (hit or miss)
+(config.py -- "01_raw/wsdc_registry"), pretty-printed JSON.
+Resume-safe: _checked.json (in that same folder) remembers every id attempted (hit or miss)
 so a re-run only spends requests on genuinely new ids.
 
 Usage:
@@ -55,7 +55,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import config  # noqa: E402
 
 BASE = "https://points.worldsdc.com/lookup2020"
-CACHE = config.dest_dir("raw", "scrapes", "wsdc")
+CACHE = config.dest_dir("01_raw", "wsdc_registry")
 CHECKED_PATH = os.path.join(CACHE, "_checked.json")
 
 HEADERS = {

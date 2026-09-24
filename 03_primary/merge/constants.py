@@ -1,8 +1,8 @@
 """Shared constants and small loader helpers used by more than one stage
 of the merge/clean/model pipeline (normalize_sources.py and merge_wsdc.py
-in this folder, plus Modelling/route_competitions.py) -- centralized here
-per Todd's direction, rather than duplicated across every file that needs
-them (DECISIONS.md [49], which split what used to be one file,
+in this folder, plus 05_model_input/route_competitions.py) -- centralized
+here per Todd's direction, rather than duplicated across every file that
+needs them (DECISIONS.md [49], which split what used to be one file,
 Modelling/merge_sources.py, into these three).
 
 Nothing here reads config.py or builds its own file paths -- every loader
@@ -38,7 +38,7 @@ def load_wsdc_index(wsdc_placements_path):
     recorded twice, sometimes 0 points vs the real value); the row with
     the higher points value wins, ties keep the first seen. Used both to
     do the actual WSDC merge (merge_wsdc.py) and to decide which of the
-    four final files a competition belongs in (Modelling/
+    four final files a competition belongs in (05_model_input/
     route_competitions.py) -- both stages read wsdc_placements.csv
     independently rather than pass this index between processes."""
     index = {}

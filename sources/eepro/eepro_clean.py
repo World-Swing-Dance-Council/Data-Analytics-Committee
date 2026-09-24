@@ -1,6 +1,6 @@
 """Normalize the eepro.com HTML cache into one tidy results CSV.
 
-Reads every cached page under "raw/scrapes/eepro" (written by
+Reads every cached page under "01_raw/eepro" (written by
 eepro_scrape.py) and writes:
 
   eepro_results.csv         one row per competitor per division/round
@@ -36,8 +36,8 @@ from collections import Counter, OrderedDict
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 import config  # noqa: E402
 
-DEST = config.dest_dir("raw", "scrapes", "eepro")
-CACHE = DEST  # raw cache and cleaned output now share one folder
+CACHE = config.dest_dir("01_raw", "eepro")
+DEST = config.dest_dir("02_intermediate", "eepro")
 OUT = os.path.join(DEST, "eepro_results.csv")
 REJECTS = os.path.join(DEST, "eepro_rejections.csv")
 EDITIONS_OUT = os.path.join(DEST, "eepro_event_editions.csv")

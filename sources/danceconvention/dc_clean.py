@@ -1,6 +1,6 @@
 """Normalize the danceconvention.net JSON cache into one tidy results CSV.
 
-Reads every cached event under "raw/scrapes/danceconvention"
+Reads every cached event under "01_raw/danceconvention"
 (written by dc_scrape.py) and writes:
 
   dc_results.csv         one row per competitor per round
@@ -43,7 +43,7 @@ per Todd's direction (DECISIONS.md [38]), this page's own OPEN_COUPLE
 (Strictly), PROAM_*, RANDOM_COUPLE, PERM_COUPLE, SWITCH_JNJ and TEAM
 contests are all real results too; scoping to WCS-pointed J&J happens
 downstream (extract_level()/EXCLUSION_TERMS, and ultimately
-`wsdc_pointed_competition` in Modelling/route_competitions.py), not here.
+`wsdc_pointed_competition` in 05_model_input/route_competitions.py), not here.
 
 A ranking entry carries `partnerName` whenever its pairing for THAT round
 is a stable, meaningful fact -- always true for RANDOM_PARTNER's own final
@@ -74,8 +74,8 @@ from collections import Counter, OrderedDict
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 import config  # noqa: E402
 
-DEST = config.dest_dir("raw", "scrapes", "danceconvention")
-CACHE = DEST  # raw cache and cleaned output now share one folder
+CACHE = config.dest_dir("01_raw", "danceconvention")
+DEST = config.dest_dir("02_intermediate", "danceconvention")
 OUT = os.path.join(DEST, "dc_results.csv")
 REJECTS = os.path.join(DEST, "dc_rejections.csv")
 EDITIONS_OUT = os.path.join(DEST, "dc_event_editions.csv")

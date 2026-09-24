@@ -1,6 +1,6 @@
 """Normalize the WSDC registry JSON cache into tidy CSVs.
 
-Reads every cached record under "raw/scrapes/wsdc" (written by
+Reads every cached record under "01_raw/wsdc_registry" (written by
 wsdc_scrape.py) and writes:
 
   wsdc_dancers.csv         one row per dancer -- profile summary
@@ -56,8 +56,8 @@ from collections import Counter, OrderedDict
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 import config  # noqa: E402
 
-DEST = config.dest_dir("raw", "scrapes", "wsdc")
-CACHE = DEST  # raw cache and cleaned output now share one folder
+CACHE = config.dest_dir("01_raw", "wsdc_registry")
+DEST = config.dest_dir("02_intermediate", "wsdc_registry")
 DANCERS_OUT = os.path.join(DEST, "wsdc_dancers.csv")
 PLACEMENTS_OUT = os.path.join(DEST, "wsdc_placements.csv")
 EDITIONS_OUT = os.path.join(DEST, "wsdc_event_editions.csv")

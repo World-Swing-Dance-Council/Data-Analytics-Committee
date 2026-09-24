@@ -35,19 +35,21 @@ numbers behind every entry.
 
 ## Pipeline stages
 
-1. `Scrapes/<source>/*_scrape.py` — raw pages/JSON, cached to disk
-2. `Scrapes/<source>/*_clean.py` — raw cache → `<source>_results.csv`, `<source>_event_editions.csv`
-3. `Crosswalks/event_crosswalk.py` — match scraped events to WSDC editions
-4. `Crosswalks/dancer_identity.py` — resolve scraped names to WSDC dancer ids
-5. `Merge and Clean/normalize_sources.py` — normalize all 4 sources into one common schema
-6. `Merge and Clean/merge_wsdc.py` — resolve cross-source conflicts, merge in WSDC as a 5th source
-7. `Modelling/route_competitions.py` — route into the 4 final competition files
+1. `sources/<source>/*_scrape.py` — raw pages/JSON, cached to `01_raw/<source>/`
+2. `sources/<source>/*_clean.py` — `01_raw/<source>/` → `02_intermediate/<source>/` (`<source>_results.csv`, `<source>_event_editions.csv`)
+3. `sources/wsdc_results_forms/extract_scoring_software.py` and `sources/wsdc_mysql_backup/load_wsdc_clone_backup.py` — read live from the WSDC shared drive each run (no local raw copy), write straight to `02_intermediate/wsdc_results_forms/` and `02_intermediate/wsdc_mysql_backup/`
+4. `03_primary/crosswalks/event_crosswalk.py` — match scraped events to WSDC editions
+5. `03_primary/crosswalks/dancer_identity.py` — resolve scraped names to WSDC dancer ids
+6. `03_primary/merge/normalize_sources.py` — normalize all 4 scraped sources into one common schema
+7. `03_primary/merge/merge_wsdc.py` — resolve cross-source conflicts, merge in WSDC as a 5th source
+8. `05_model_input/route_competitions.py` — route into the 4 final competition files
 
 
 ## Data sources
 
-Each source has its own `_scrape.py` (discovery + raw caching) and
-`_clean.py` (raw cache -> tidy `_results.csv`) under `Scrapes/<source>/`.
+Each scraped source has its own `_scrape.py` (discovery + raw caching, writing
+to `01_raw/<source>/`) and `_clean.py` (`01_raw/<source>/` -> tidy
+`02_intermediate/<source>/_results.csv`) under `sources/<source>/`.
 
 ### eepro.com
 - Discovery: per-year index page (`/results/<year>/`); no sitemap. History
@@ -130,9 +132,32 @@ Each source has its own `_scrape.py` (discovery + raw caching) and
 - Treated as a genuine **fifth source** at merge time, not just a lookup
   table — see "Merge, clean and model" below.
 
+### WSDC results-form spreadsheets (shared drive)
+- `sources/wsdc_results_forms/extract_scoring_software.py` scans every file
+  in the WSDC shared drive's "WSDC Results Form" folder (530 files, mostly
+  `.xlsx` plus a few native Apple Numbers files) for each event's
+  "Scoring Software:" field, and matches it to a `wsdc_event_id` against
+  `wsdc_event_editions.csv` ([67]/[68]/[68a]).
+- Reads the shared drive live on every run — no local raw copy is kept, per
+  Todd's direction (external, manually-maintained sources are not
+  snapshotted into this repo's own `01_raw/`).
+- Writes `scoring_software.csv` (confidently matched) and
+  `scoring_software_unmatched.csv` (logged, not guessed) to
+  `02_intermediate/wsdc_results_forms/`.
+
+### WSDC MySQL backup (shared drive)
+- `sources/wsdc_mysql_backup/load_wsdc_clone_backup.py` converts WSDC's own
+  database backup ("wsdc clone backup.sql" on the shared drive — 32 tables,
+  ~406k rows) into a native DuckDB file, parsing the dump's own SQL text
+  directly rather than requiring a local MySQL server ([67]).
+- Also reads the shared drive live on every run, no local raw copy.
+- Writes `wsdc_clone_backup.duckdb` to `02_intermediate/wsdc_mysql_backup/`
+  — see `Analysis/Todd's Scratch/sql workspace.ipynb`, which ATTACHes it
+  under a `wsdc_clone.` schema prefix.
+
 ## Event crosswalk
 
-`Crosswalks/event_crosswalk.py` matches each scraped event instance to a
+`03_primary/crosswalks/event_crosswalk.py` matches each scraped event instance to a
 WSDC edition by **roster recall**: of the dancers WSDC places at a
 candidate edition, what fraction also show up in the scraped field? A true
 match explains most of the roster; a coincidence explains a sliver.
@@ -148,7 +173,7 @@ trusted).
 
 ## Additional cleaning: dancer identity resolution
 
-`Crosswalks/dancer_identity.py` resolves scraped competitor name strings
+`03_primary/crosswalks/dancer_identity.py` resolves scraped competitor name strings
 to a WSDC dancer id (wscid), in three tiers of decreasing confidence:
 
 1. **Scraped id** — scoring.dance sometimes links a name directly to a
@@ -173,13 +198,13 @@ guessed.
 What used to be one 800-line file (`Modelling/merge_sources.py`) is now
 three, each a genuinely separate concern ([49]):
 
-- **`Merge and Clean/normalize_sources.py`** — normalizes all four
+- **`03_primary/merge/normalize_sources.py`** — normalizes all four
   scraped sources into one common per-competitor-per-round schema
   (couples split into leader+follower or tagged `role="switch"` where
   applicable — [48]), identity resolved via `dancer_aliases.csv`, WSDC
   event match attached via `event_crosswalk.csv`. No cross-source logic
   at all. Writes `normalized_results.csv`.
-- **`Merge and Clean/merge_wsdc.py`** — the cross-source logic:
+- **`03_primary/merge/merge_wsdc.py`** — the cross-source logic:
   - **Cross-source identity conflicts**, resolved by Todd's rule ("the
     only source of truth is WSDC"): if sources disagree on who was in a
     finals slot, WSDC's own placement record wins outright when one
@@ -193,7 +218,7 @@ three, each a genuinely separate concern ([49]):
     (finals slots two sources disagreed on with no WSDC record to settle
     it, or WSDC and a scraped source both gave a specific, *different*
     numeric place).
-- **`Modelling/route_competitions.py`** — routes each competition into
+- **`05_model_input/route_competitions.py`** — routes each competition into
   ONE of four final files, by CONFIRMED WSDC placement evidence, never by
   division-text guessing alone ([39]):
   - `wsdc_event_pointed_leveled_competitions.csv` — WSDC-matched event,
@@ -208,7 +233,7 @@ three, each a genuinely separate concern ([49]):
   - `non_wsdc_event_competitions.csv` — the event itself never matched a
     WSDC edition at all. Scraped data only.
 
-`Merge and Clean/constants.py` holds the handful of things genuinely
+`03_primary/merge/constants.py` holds the handful of things genuinely
 shared between more than one of these three files (the WSDC division-set
 constants, and small loader helpers like `read_csv`/`load_wsdc_index`) —
 deliberately not duplicated across them, and deliberately not holding
@@ -239,21 +264,28 @@ Cutting across all of it:
 Per-source scrape + clean (any order, independent of each other):
 
 ```
-py Scrapes/eepro/eepro_scrape.py            && py Scrapes/eepro/eepro_clean.py
-py Scrapes/danceconvention/dc_scrape.py      && py Scrapes/danceconvention/dc_clean.py
-py Scrapes/scoringdance/sd_scrape.py         && py Scrapes/scoringdance/sd_clean.py
-py Scrapes/worlddanceregistry/wdr_discover.py && py Scrapes/worlddanceregistry/wdr_scrape.py && py Scrapes/worlddanceregistry/wdr_clean.py
-py Scrapes/wsdc/wsdc_scrape.py               && py Scrapes/wsdc/wsdc_clean.py
+py sources/eepro/eepro_scrape.py               && py sources/eepro/eepro_clean.py
+py sources/danceconvention/dc_scrape.py        && py sources/danceconvention/dc_clean.py
+py sources/scoringdance/sd_scrape.py           && py sources/scoringdance/sd_clean.py
+py sources/worlddanceregistry/wdr_discover.py  && py sources/worlddanceregistry/wdr_scrape.py && py sources/worlddanceregistry/wdr_clean.py
+py sources/wsdc_registry/wsdc_scrape.py        && py sources/wsdc_registry/wsdc_clean.py
+```
+
+The 2 external sources read live from the shared drive, no scrape step:
+
+```
+py sources/wsdc_results_forms/extract_scoring_software.py
+py sources/wsdc_mysql_backup/load_wsdc_clone_backup.py
 ```
 
 Then, in order (each depends on the previous stage's output):
 
 ```
-py Crosswalks/event_crosswalk.py
-py Crosswalks/dancer_identity.py
-py "Merge and Clean/normalize_sources.py"
-py "Merge and Clean/merge_wsdc.py"
-py Modelling/route_competitions.py
+py 03_primary/crosswalks/event_crosswalk.py
+py 03_primary/crosswalks/dancer_identity.py
+py 03_primary/merge/normalize_sources.py
+py 03_primary/merge/merge_wsdc.py
+py 05_model_input/route_competitions.py
 ```
 
 ## Where else to look

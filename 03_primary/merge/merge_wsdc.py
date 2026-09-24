@@ -7,7 +7,7 @@ wsdc_dancers.csv, and writes:
 
   merged_results.csv   every row after cross-source conflict resolution
                        and the WSDC merge -- NOT yet routed into the four
-                       final competition files (see Modelling/
+                       final competition files (see 05_model_input/
                        route_competitions.py for that last step).
   merge_conflicts.csv  finals slots where two sources name a DIFFERENT
                        dancer and WSDC has no placement record to settle
@@ -116,7 +116,7 @@ import os
 import sys
 from collections import defaultdict
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 import config  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -124,12 +124,12 @@ from constants import (  # noqa: E402
     read_csv, load_wsdc_index, load_division_names, WSDC_RECOGNIZED_DIVISIONS)
 
 DATA_ROOT = config.data_root()
-SCRAPES = os.path.join(DATA_ROOT, "raw", "scrapes")
-DEST = config.dest_dir("Merge and Clean")
+SCRAPES = os.path.join(DATA_ROOT, "02_intermediate")
+DEST = config.dest_dir("03_primary", "merge")
 
 NORMALIZED_PATH = os.path.join(DEST, "normalized_results.csv")
-WSDC_PLACEMENTS = os.path.join(SCRAPES, "wsdc", "wsdc_placements.csv")
-WSDC_DANCERS = os.path.join(SCRAPES, "wsdc", "wsdc_dancers.csv")
+WSDC_PLACEMENTS = os.path.join(SCRAPES, "wsdc_registry", "wsdc_placements.csv")
+WSDC_DANCERS = os.path.join(SCRAPES, "wsdc_registry", "wsdc_dancers.csv")
 MERGED_OUT = os.path.join(DEST, "merged_results.csv")
 CONFLICTS_OUT = os.path.join(DEST, "merge_conflicts.csv")
 
@@ -367,7 +367,7 @@ def main():
           % len(place_conflicts), flush=True)
 
     # `division` itself is left as the abbreviation here (or blank) --
-    # Modelling/route_competitions.py's routing lookup compares on it, so
+    # 05_model_input/route_competitions.py's routing lookup compares on it, so
     # translating IT any sooner would break that; merged_results.csv is
     # still an intermediate file, not a final output. `wsdc_division`
     # (DECISIONS.md [63]) is a separate, human-readable column added

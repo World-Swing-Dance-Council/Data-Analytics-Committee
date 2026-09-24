@@ -9,7 +9,7 @@ which lists every event's result pages as ../<slug>/<page>.html links. This
 fetches that index for each requested year, then for every discovered event
 slug fetches its own /results/<slug>/ index and every linked .html page,
 caching everything as raw HTML under the configured data destination
-(see config.py -- "raw/scrapes/eepro").
+(see config.py -- "01_raw/eepro").
 
 History starts in 2018 (earlier years 404 across the board).
 
@@ -29,7 +29,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import config  # noqa: E402
 
 UA = "data-analytics-committee-research/1.0 (contact: t2coulth@gmail.com)"
-CACHE = config.dest_dir("raw", "scrapes", "eepro")
+CACHE = config.dest_dir("01_raw", "eepro")
 
 BLOCK_STATUSES = (401, 403, 429)
 MAX_CONSEC = 5

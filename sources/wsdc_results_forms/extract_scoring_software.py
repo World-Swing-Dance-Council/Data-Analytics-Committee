@@ -51,8 +51,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import config  # noqa: E402
 
 FORMS_DIR = os.path.join(config.wsdc_shared_drive(), "WSDC Results Form")
-EDITIONS_PATH = os.path.join(config.data_root(), "raw", "scrapes", "wsdc", "wsdc_event_editions.csv")
-OUT_DIR = config.dest_dir("wsdc_scoring_software")
+EDITIONS_PATH = os.path.join(config.data_root(), "02_intermediate", "wsdc_registry", "wsdc_event_editions.csv")
+OUT_DIR = config.dest_dir("02_intermediate", "wsdc_results_forms")
 OUT_MATCHED = os.path.join(OUT_DIR, "scoring_software.csv")
 OUT_UNMATCHED = os.path.join(OUT_DIR, "scoring_software_unmatched.csv")
 

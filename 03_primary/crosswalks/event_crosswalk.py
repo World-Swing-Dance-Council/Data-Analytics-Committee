@@ -1,8 +1,8 @@
 """Match each scraped event instance to its WSDC registry edition.
 
 Reads the five "event editions" tables already sitting in
-"raw/scrapes/" -- eepro, danceconvention (dc), scoringdance (sd),
-worlddanceregistry (wdr), and wsdc -- and writes:
+"02_intermediate/" -- eepro, danceconvention (dc), scoringdance (sd),
+worlddanceregistry (wdr), and wsdc_registry -- and writes:
 
   event_crosswalk.csv            one row per scraped instance that found a
                                  confident WSDC match
@@ -107,12 +107,12 @@ import sys
 import unicodedata
 from collections import defaultdict
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 import config  # noqa: E402
 
 DATA_ROOT = config.data_root()
-SCRAPES = os.path.join(DATA_ROOT, "raw", "scrapes")
-DEST = config.dest_dir("Crosswalks")
+SCRAPES = os.path.join(DATA_ROOT, "02_intermediate")
+DEST = config.dest_dir("03_primary", "crosswalks")
 
 OUT = os.path.join(DEST, "event_crosswalk.csv")
 UNMATCHED_OUT = os.path.join(DEST, "event_crosswalk_unmatched.csv")
@@ -143,9 +143,9 @@ PLATFORMS = {
     "scoringdance": os.path.join(SCRAPES, "scoringdance", "sd_event_editions.csv"),
     "worlddanceregistry": os.path.join(SCRAPES, "worlddanceregistry", "wdr_event_editions.csv"),
 }
-WSDC_EDITIONS = os.path.join(SCRAPES, "wsdc", "wsdc_event_editions.csv")
-WSDC_PLACEMENTS = os.path.join(SCRAPES, "wsdc", "wsdc_placements.csv")
-WSDC_DANCERS = os.path.join(SCRAPES, "wsdc", "wsdc_dancers.csv")
+WSDC_EDITIONS = os.path.join(SCRAPES, "wsdc_registry", "wsdc_event_editions.csv")
+WSDC_PLACEMENTS = os.path.join(SCRAPES, "wsdc_registry", "wsdc_placements.csv")
+WSDC_DANCERS = os.path.join(SCRAPES, "wsdc_registry", "wsdc_dancers.csv")
 
 
 def norm_name(name):

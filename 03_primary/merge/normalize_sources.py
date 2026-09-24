@@ -7,7 +7,7 @@ identity-conflict resolution between platforms, no WSDC placement join --
 see merge_wsdc.py (this folder) for that.
 
 Reads eepro/danceconvention/scoringdance/worlddanceregistry's *_results.csv
-plus Crosswalks/event_crosswalk.csv and Crosswalks/dancer_aliases.csv, and
+plus 03_primary/crosswalks/event_crosswalk.csv and dancer_aliases.csv, and
 writes:
 
   normalized_results.csv   one row per individual competitor per round per
@@ -39,7 +39,7 @@ Open, Switch, ...) isn't a lesser version of the same field, it's a
 different kind of division entirely, so it's left blank rather than
 backfilled with raw text. `division` is translated to WSDC's own full
 name ("Advanced," "Masters," ...) only at the very final write step
-(Modelling/route_competitions.py), since every join key, slot key and
+(05_model_input/route_competitions.py), since every join key, slot key and
 routing lookup downstream compares on the abbreviation. `is_recognized`
 (bool(division)) is only a text-match candidate signal, used downstream to
 gate which rows attempt a WSDC join -- which of the four final files a
@@ -49,7 +49,7 @@ never from this flag.
 `judge_marks`: each source's own judge_marks JSON blob, passed through
 verbatim when the source has it (eepro, scoring.dance, worlddanceregistry)
 and empty when it doesn't -- danceconvention never carries judge marks on
-the page it scrapes (see ../DECISIONS.md entry [2]).
+the page it scrapes (see ../../DECISIONS.md entry [2]).
 
 `total_competitors` (DECISIONS.md [61]): how many individuals of THIS
 ROLE competed in this exact round -- e.g. 50 leaders vs 62 followers if
@@ -83,10 +83,10 @@ import sys
 import unicodedata
 from collections import Counter
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 import config  # noqa: E402
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "Crosswalks"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "crosswalks"))
 from dancer_identity import (  # noqa: E402
     extract_level, extract_role, split_couple, norm_name, is_redacted, NATIVE_ID_FN)
 
@@ -94,9 +94,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from constants import read_csv  # noqa: E402
 
 DATA_ROOT = config.data_root()
-SCRAPES = os.path.join(DATA_ROOT, "raw", "scrapes")
-CROSSWALKS = config.dest_dir("Crosswalks")
-DEST = config.dest_dir("Merge and Clean")
+SCRAPES = os.path.join(DATA_ROOT, "02_intermediate")
+CROSSWALKS = config.dest_dir("03_primary", "crosswalks")
+DEST = config.dest_dir("03_primary", "merge")
 
 RESULTS = {
     "eepro": os.path.join(SCRAPES, "eepro", "eepro_results.csv"),

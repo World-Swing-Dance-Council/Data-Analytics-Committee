@@ -14,7 +14,7 @@ that would go stale.
 
 ---
 
-## Scrapes/eepro/
+## 02_intermediate/eepro/
 
 ### eepro_results.csv
 
@@ -60,7 +60,7 @@ One row per `(event, division, reason, source_url)` combination that was silentl
 
 ---
 
-## Scrapes/danceconvention/
+## 02_intermediate/danceconvention/
 
 ### dc_results.csv
 
@@ -106,7 +106,7 @@ One row per distinct event instance (native id = the numeric `eventId`).
 
 ---
 
-## Scrapes/scoringdance/
+## 02_intermediate/scoringdance/
 
 ### sd_results.csv
 
@@ -153,7 +153,7 @@ One row per distinct event instance (native id = the numeric event id, shared ac
 
 ---
 
-## Scrapes/worlddanceregistry/
+## 02_intermediate/worlddanceregistry/
 
 ### wdr_results.csv
 
@@ -197,7 +197,7 @@ One row per cached event (this source has no recurring native id — each UUID a
 
 ---
 
-## Scrapes/wsdc/
+## 02_intermediate/wsdc_registry/
 
 The ground truth. Brute-force sweep of every WSCID, not name-seeded like the other four sources.
 
@@ -225,7 +225,7 @@ One row per (dancer, role, event) result — WSDC's own placement records, treat
 | `role` | `"leader"` or `"follower"` (lowercase — different casing convention from `dc_results.csv`'s `"leaders"`/`"followers"`). |
 | `dance_style` | e.g. `"West Coast Swing"` — this file also carries Lindy results (1,551 of 198,939), filtered out everywhere downstream since no scraped source in this pipeline could ever reach them. |
 | `division_abbr` | WSDC's own division code — `NEW`/`NOV`/`INT`/`ADV`/`ALS`/`CHMP` (point ladder) or `MSTR`/`SPH`/`INV`/`JRS`/`PRO`/`TCH` (real, tracked, non-laddered). This is the vocabulary every join key and routing decision downstream compares on. |
-| `division_name` | The human-readable version of `division_abbr` (e.g. `"Advanced"`) — used only to translate the abbreviation back to a readable name at final write time (`Modelling/route_competitions.py`). |
+| `division_name` | The human-readable version of `division_abbr` (e.g. `"Advanced"`) — used only to translate the abbreviation back to a readable name at final write time (`05_model_input/route_competitions.py`). |
 | `event_id` | WSDC's numeric event id — identifies the FRANCHISE (e.g. "Canadian Swing Championships"), recurs across years. |
 | `event_name` | Event name as WSDC has it. |
 | `event_location` | Free-text location string. |
@@ -260,7 +260,53 @@ One row per distinct `(event_id, event_date)` pair — one row per actual runnin
 
 ---
 
-## Crosswalks/
+## 02_intermediate/wsdc_results_forms/
+
+Extracted from the WSDC shared drive's "WSDC Results Form" spreadsheets by
+`sources/wsdc_results_forms/extract_scoring_software.py` (`[67]`/`[68]`/`[68a]`) —
+reads the shared drive live on every run, no `01_raw/` copy is kept.
+
+### scoring_software.csv
+
+One row per WSDC event edition confidently matched to a results-form file.
+
+| Column | Description |
+|---|---|
+| `wsdc_event_id` | The matched WSDC event id — same id space as `wsdc_event_editions.csv`/`merged_results.csv`. |
+| `scoring_software` | The value of that file's own "Scoring Software:" field, verbatim. |
+
+### scoring_software_unmatched.csv
+
+One row per results-form file that couldn't be confidently resolved to a single `wsdc_event_id` — logged, not guessed.
+
+| Column | Description |
+|---|---|
+| `filename` | The results-form file's name. |
+| `extracted_event_name` | The file's own "Event Name:" field value. |
+| `extracted_scoring_software` | The file's own "Scoring Software:" field value, if present. |
+| `reason` | Why the match wasn't trusted (below `MIN_RATIO`, or too close to the runner-up candidate). |
+
+---
+
+## 02_intermediate/wsdc_mysql_backup/
+
+`sources/wsdc_mysql_backup/load_wsdc_clone_backup.py` (`[67]`) converts WSDC's
+own MySQL database backup ("wsdc clone backup.sql" on the shared drive) into
+a native DuckDB file — read live from the shared drive on every run, no
+`01_raw/` copy is kept.
+
+### wsdc_clone_backup.duckdb
+
+32 tables (`dancers`, `placements`, `competitions`, `events`, `tiers`, ...),
+WSDC's own real, converted column types (INTEGER/TIMESTAMP/etc, not
+all-VARCHAR like the CSV tables above) — see the script's own docstring for
+the MySQL-to-DuckDB type mapping. Not a CSV; ATTACHed directly in
+`Analysis/Todd's Scratch/sql workspace.ipynb` under a `wsdc_clone.` schema
+prefix, distinct from this repo's own `wsdc_registry` scrape tables.
+
+---
+
+## 03_primary/crosswalks/
 
 ### event_crosswalk.csv
 
@@ -320,9 +366,9 @@ One row per scraped name where different evidence pointed at genuinely different
 
 ---
 
-## Merge and Clean/
+## 03_primary/merge/
 
-Stages 1 and 2 of the merge pipeline (`[49]` — split out of what used to be one file, `Modelling/merge_sources.py`). `constants.py` in this folder holds the small set of things genuinely shared between these files and `Modelling/route_competitions.py` (the WSDC division-set constants, and loader helpers) — it writes no CSV of its own.
+Stages 1 and 2 of the merge pipeline (`[49]` — split out of what used to be one file, `Modelling/merge_sources.py`). `constants.py` in this folder holds the small set of things genuinely shared between these files and `05_model_input/route_competitions.py` (the WSDC division-set constants, and loader helpers) — it writes no CSV of its own.
 
 ### normalized_results.csv
 
@@ -387,7 +433,7 @@ Cases dropped from `merged_results.csv` rather than guessed: two sources disagre
 
 ---
 
-## Modelling/
+## 05_model_input/
 
 Stage 3 (`route_competitions.py`): each competition is routed into exactly ONE of four files, by confirmed WSDC evidence only — never by division-text guessing (`[39]`). All four files share the identical schema below; no column encodes which file a row came from (the filename already says that).
 

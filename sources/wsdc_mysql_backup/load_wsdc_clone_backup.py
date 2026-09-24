@@ -36,7 +36,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import config  # noqa: E402
 
 SOURCE = os.path.join(config.wsdc_shared_drive(), "wsdc clone backup.sql")
-OUT_DIR = config.dest_dir("wsdc_clone_backup")
+OUT_DIR = config.dest_dir("02_intermediate", "wsdc_mysql_backup")
 OUT_DB = os.path.join(OUT_DIR, "wsdc_clone_backup.duckdb")
 
 CREATE_RE = re.compile(r"^CREATE TABLE `(\w+)` \($")

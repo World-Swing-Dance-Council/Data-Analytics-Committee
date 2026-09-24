@@ -25,8 +25,8 @@ import config  # noqa: E402
 
 UA = "data-analytics-committee-research/1.0 (contact: t2coulth@gmail.com)"
 BASE = "https://scores.worlddanceregistry.com"
-DEST = config.dest_dir("raw", "scrapes", "worlddanceregistry")
-CACHE = config.dest_dir("raw", "scrapes", "worlddanceregistry")
+DEST = config.dest_dir("01_raw", "worlddanceregistry")
+CACHE = config.dest_dir("01_raw", "worlddanceregistry")
 EVENTS = os.path.join(DEST, "events.csv")
 DELAY = 0.8
 BLOCK_STATUSES = (401, 403, 429)

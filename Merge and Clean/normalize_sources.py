@@ -51,6 +51,29 @@ verbatim when the source has it (eepro, scoring.dance, worlddanceregistry)
 and empty when it doesn't -- danceconvention never carries judge marks on
 the page it scrapes (see ../DECISIONS.md entry [2]).
 
+`total_competitors` (DECISIONS.md [61]): how many individuals of THIS
+ROLE competed in this exact round -- e.g. 50 leaders vs 62 followers if
+the field's uneven, not a couple count. Grouped by (source,
+event_edition_id, raw_division, round, role): within one source's own
+scrape of one division/round, never across sources (merge_wsdc.py never
+deduplicates prelim/semi rows between platforms, so counting after that
+merge could double a field two platforms both scraped), and keyed on
+`raw_division` rather than the normalized `division`, which is blank for
+any WSDC-unrecognized division and would otherwise lump unrelated
+divisions together.
+
+`partner_name` / `partner_identity` (DECISIONS.md [65]): whoever this
+row's own `split_couple()` call paired them with, and that name's
+resolved identity (same `resolve_identity()` machinery as `identity`
+itself). Blank whenever `split_couple()` didn't apply at all -- a J&J
+prelim/semi round (randomly redrawn partners each heat, no fixed pairing
+to capture on any source) or danceconvention's switch divisions (never
+ran through `split_couple()` to begin with, DECISIONS.md [48]) -- or
+when the "partner" would be the same person as the row itself (a data
+bug, or two different people who both carry the source's own identical
+redaction placeholder). merge_wsdc.py backfills this from WSDC's own
+placement records for rows with no scraped partner at all.
+
 Usage: py normalize_sources.py
 """
 import csv
@@ -58,6 +81,7 @@ import os
 import re
 import sys
 import unicodedata
+from collections import Counter
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import config  # noqa: E402
@@ -105,8 +129,17 @@ def load_aliases():
 
 # --------------------------------------------------------- per-source rows
 # Each returns a list of (round_bucket, division_level, role, place_or_None,
-# raw_name) -- one entry per individual competitor (couples split into
-# leader+follower), covering EVERY row, not just finals.
+# raw_name, callback, partner_raw_name) -- one entry per individual
+# competitor (couples split into leader+follower), covering EVERY row, not
+# just finals. `callback` (DECISIONS.md [59]) is each source's own
+# advancement signal -- Y/A1/A2/A3/N, or blank for a final round (no "next
+# round" to advance out of). `partner_raw_name` (DECISIONS.md [65]) is
+# whoever `split_couple()` paired this slot with, straight from the
+# source's own "X and Y" text -- captured HERE, at the one point every
+# source's own real pairing is still intact, rather than reconstructed
+# later from place/role alone (which breaks down under ties, and can't see
+# danceconvention's carried-forward rows at all -- see [65] for the full
+# comparison against the Flask app's place-based approach it replaces).
 
 def round_bucket_from_text(text):
     if re.search(r"\bsemi", text, re.I):
@@ -114,6 +147,18 @@ def round_bucket_from_text(text):
     if re.search(r"\bfinals?\b", text, re.I):
         return "final"
     return "prelim"
+
+
+def partner_of(name_a, name_b):
+    """`name_b` as `name_a`'s partner, unless they're the same person --
+    either a genuine data bug (DECISIONS.md [50]'s "Henry Phan and Henry
+    Phan," one real name duplicated into both slots) or two different,
+    unrelated people who both happen to carry the source's own identical
+    redaction placeholder (e.g. "******* *******" on both sides). Neither
+    is a real partner fact, and there's no way to tell the two apart from
+    the text alone, so both are left blank rather than asserting someone
+    partnered themselves."""
+    return None if name_a.strip().lower() == name_b.strip().lower() else name_b
 
 
 def eepro_slots(row):
@@ -124,6 +169,7 @@ def eepro_slots(row):
     except (TypeError, ValueError):
         place = None
     level = extract_level(division)
+    callback = row.get("callback", "")
     # "Switch"/"Switchly"/"Switch It Up"/"Switch Role" divisions
     # (DECISIONS.md [48]): leader/follower swaps dynamically within the
     # dance, so there's no real leader/follower distinction to assign --
@@ -133,17 +179,17 @@ def eepro_slots(row):
     if "switch" in division.lower():
         couple = split_couple(row["competitors"])
         if couple:
-            return [(bucket, level, "switch", place, couple[0]),
-                    (bucket, level, "switch", place, couple[1])]
-        return [(bucket, level, "switch", place, row["competitors"])]
+            return [(bucket, level, "switch", place, couple[0], callback, partner_of(couple[0], couple[1])),
+                    (bucket, level, "switch", place, couple[1], callback, partner_of(couple[1], couple[0]))]
+        return [(bucket, level, "switch", place, row["competitors"], callback, None)]
     role = extract_role(division)
     if role:
-        return [(bucket, level, role, place, row["competitors"])]
+        return [(bucket, level, role, place, row["competitors"], callback, None)]
     couple = split_couple(row["competitors"])
     if couple:
-        return [(bucket, level, "leader", place, couple[0]),
-                (bucket, level, "follower", place, couple[1])]
-    return [(bucket, level, None, place, row["competitors"])]
+        return [(bucket, level, "leader", place, couple[0], callback, partner_of(couple[0], couple[1])),
+                (bucket, level, "follower", place, couple[1], callback, partner_of(couple[1], couple[0]))]
+    return [(bucket, level, None, place, row["competitors"], callback, None)]
 
 
 def dc_slots(row):
@@ -155,20 +201,26 @@ def dc_slots(row):
         place = None
     level = extract_level(row["division"], source="danceconvention")
     role = row.get("role")
+    callback = row.get("callback", "")
     # dc_clean.py already tags every row of a switch contest role="switch"
     # (DECISIONS.md [48]), one row per person (no couple-merging -- DC's
     # own competitorRole is always "LEADER" for these, real information or
     # not, so there was never a leader/follower fact to preserve here).
     if role == "switch":
-        return [(bucket, level, "switch", place, row["competitors"])]
+        # No `partner_raw_name` here (blank, not attempted) -- unlike the
+        # other three sources' switch rows, this one never went through
+        # split_couple() in the first place, per the comment above: DC's
+        # own competitorRole is unreliable for switch contests, so there
+        # was never a real pairing fact captured to thread through.
+        return [(bucket, level, "switch", place, row["competitors"], callback, None)]
     if role == "couple":
         couple = split_couple(row["competitors"])
         if couple:
-            return [(bucket, level, "leader", place, couple[0]),
-                    (bucket, level, "follower", place, couple[1])]
+            return [(bucket, level, "leader", place, couple[0], callback, partner_of(couple[0], couple[1])),
+                    (bucket, level, "follower", place, couple[1], callback, partner_of(couple[1], couple[0]))]
         return []
     if role in ("leaders", "followers"):
-        return [(bucket, level, role[:-1], place, row["competitors"])]
+        return [(bucket, level, role[:-1], place, row["competitors"], callback, None)]
     return []
 
 
@@ -180,6 +232,7 @@ def sd_slots(row):
     except (TypeError, ValueError):
         place = None
     level = extract_level(division)
+    callback = row.get("callback", "")
     # sd_clean.py already tags every row (final or not) of a switch
     # division role="switch" (DECISIONS.md [48]) -- checked before the
     # couple-split below, which would otherwise force a leader/follower
@@ -187,19 +240,19 @@ def sd_slots(row):
     if row.get("role") == "switch":
         couple = split_couple(row["competitors"])
         if couple:
-            return [(bucket, level, "switch", place, couple[0]),
-                    (bucket, level, "switch", place, couple[1])]
-        return [(bucket, level, "switch", place, row["competitors"])]
+            return [(bucket, level, "switch", place, couple[0], callback, partner_of(couple[0], couple[1])),
+                    (bucket, level, "switch", place, couple[1], callback, partner_of(couple[1], couple[0]))]
+        return [(bucket, level, "switch", place, row["competitors"], callback, None)]
     couple = split_couple(row["competitors"])
     if couple:
-        return [(bucket, level, "leader", place, couple[0]),
-                (bucket, level, "follower", place, couple[1])]
+        return [(bucket, level, "leader", place, couple[0], callback, partner_of(couple[0], couple[1])),
+                (bucket, level, "follower", place, couple[1], callback, partner_of(couple[1], couple[0]))]
     # sd_clean.py's resolve_roles() (DECISIONS.md [41]) already backfills
     # role for non-final rows by cross-referencing the event's own final --
     # prefer it, falling back to the division-text guess only if it's blank
     # (no one from that table reached finals, so nothing to cross-reference).
     role = row.get("role") or extract_role(division)
-    return [(bucket, level, role, place, row["competitors"])]
+    return [(bucket, level, role, place, row["competitors"], callback, None)]
 
 
 def wdr_slots(row):
@@ -212,20 +265,21 @@ def wdr_slots(row):
     except (TypeError, ValueError):
         place = None
     level = extract_level(division)
+    callback = row.get("callback", "")
     # See eepro_slots()/sd_slots() -- same "switch" convention (DECISIONS.md
     # [48]), checked before the couple-split below for the same reason.
     if "switch" in division.lower():
         couple = split_couple(row["competitors"])
         if couple:
-            return [(bucket, level, "switch", place, couple[0]),
-                    (bucket, level, "switch", place, couple[1])]
-        return [(bucket, level, "switch", place, row["competitors"])]
+            return [(bucket, level, "switch", place, couple[0], callback, partner_of(couple[0], couple[1])),
+                    (bucket, level, "switch", place, couple[1], callback, partner_of(couple[1], couple[0]))]
+        return [(bucket, level, "switch", place, row["competitors"], callback, None)]
     couple = split_couple(row["competitors"])
     if couple:
-        return [(bucket, level, "leader", place, couple[0]),
-                (bucket, level, "follower", place, couple[1])]
+        return [(bucket, level, "leader", place, couple[0], callback, partner_of(couple[0], couple[1])),
+                (bucket, level, "follower", place, couple[1], callback, partner_of(couple[1], couple[0]))]
     role = extract_role(division)
-    return [(bucket, level, role, place, row["competitors"])]
+    return [(bucket, level, role, place, row["competitors"], callback, None)]
 
 
 SLOTS_FN = {
@@ -265,8 +319,21 @@ def main():
             else:
                 event_edition_id = "%s:%s" % (source, native_id)
                 wsdc_event_id, wsdc_event_date = "", ""
-            for bucket, level, role, place, raw_name in slots_fn(row):
+            for bucket, level, role, place, raw_name, callback, partner_raw_name in slots_fn(row):
                 identity = resolve_identity(raw_name, aliases)
+                partner_identity = resolve_identity(partner_raw_name, aliases) if partner_raw_name else ""
+                if partner_identity and partner_identity != "redacted" and partner_identity == identity:
+                    # partner_of() already ruled out the two RAW NAME
+                    # strings being identical -- this is a different,
+                    # rarer case: two genuinely different names that
+                    # dancer_aliases.csv resolved to the SAME wscid (a
+                    # pre-existing identity-resolution collision, not
+                    # something this file gets wrong -- found live via
+                    # this exact guard, 5 couple-pairs, e.g. "Raven McCoy"
+                    # and "Heber Jairo Lopez Zalba" both resolving to
+                    # wscid 23313; flagged, not fixed here). Left blank
+                    # rather than rendering as "partnered with themselves."
+                    partner_raw_name, partner_identity = "", ""
                 all_rows.append({
                     "event_edition_id": event_edition_id,
                     "wsdc_event_id": wsdc_event_id, "wsdc_event_date": wsdc_event_date,
@@ -276,14 +343,34 @@ def main():
                     "is_recognized": bool(level),
                     "round": bucket, "role": role or "",
                     "place": place if place is not None else "",
+                    "callback": callback or "",
                     "identity": identity, "raw_name": raw_name,
+                    "partner_identity": partner_identity, "partner_name": partner_raw_name or "",
                     "judge_marks": row.get("judge_marks", ""),
                     "source": source, "source_url": row.get("source_url", ""),
                 })
 
+    # How many individuals (this role only, e.g. 50 leaders vs 62
+    # followers if uneven -- Todd's direction) competed in this exact
+    # round -- grouped by (source, event_edition_id, raw_division, round,
+    # role), i.e. within ONE source's own scrape of ONE division/round,
+    # not raw_division's normalized `division` (blank for any
+    # WSDC-unrecognized division, which would wrongly lump unrelated
+    # divisions together) and not across sources (merge_wsdc.py's own
+    # docstring: prelim/semi rows are never deduplicated across sources,
+    # so counting after that merge could double a field two platforms
+    # both scraped).
+    group_counts = Counter(
+        (r["source"], r["event_edition_id"], r["raw_division"], r["round"], r["role"])
+        for r in all_rows)
+    for r in all_rows:
+        r["total_competitors"] = group_counts[
+            (r["source"], r["event_edition_id"], r["raw_division"], r["round"], r["role"])]
+
     fieldnames = ["event_edition_id", "wsdc_event_id", "wsdc_event_date", "event",
                   "raw_division", "division", "is_recognized", "round", "role",
-                  "place", "identity", "raw_name", "judge_marks", "source", "source_url"]
+                  "total_competitors", "place", "callback", "identity", "raw_name",
+                  "partner_identity", "partner_name", "judge_marks", "source", "source_url"]
     os.makedirs(DEST, exist_ok=True)
     with open(OUT, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=fieldnames)

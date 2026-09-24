@@ -49,11 +49,17 @@ Two things this source does not give directly:
     not the Y/A1/A2/A3/N vocabulary used elsewhere -- inverted back for
     consistency with the other three sources' judge_marks columns.
 
-Kept, unlike wcs_elo's own normalizer: the CALLBACK column (cell type 2).
-It's the advancement signal directly, already sitting in the same payload
-at no extra cost -- wcs_elo left it out only because wiring a new column
-into ITS specific downstream schema was out of scope for that mission, not
-because it's not useful. See ../../DECISIONS.md.
+Kept, unlike wcs_elo's own normalizer: the CALLBACK column (cell type 2),
+extended to the same concept added to the other three sources
+(DECISIONS.md [59]). It's the advancement signal directly, already
+sitting in the same payload at no extra cost -- wcs_elo left it out only
+because wiring a new column into ITS specific downstream schema was out
+of scope for that mission, not because it's not useful. Values are `Y`
+(advance), `A1`/`A2`/... (alternate, in order), `S<n>` (eliminated --
+collapsed to a plain `N` here, `[59]`: the number is WDR's own internal
+stage/rank index for the eliminated group, not part of the Y/A1/A2/A3/N
+vocabulary the other three sources share), or blank (finals, where
+"advancement" isn't a meaningful concept). See ../../DECISIONS.md.
 
 Usage: py wdr_clean.py
 """
@@ -224,13 +230,20 @@ def normalize_round(uuid, event_name, event_year, rd, rows_out, rej):
             except (TypeError, ValueError):
                 rej[(event_name, division, "row with no usable placement", url)] += 1
                 continue
+            # S<n> ("eliminated, stage/rank n" -- WDR's own internal
+            # numbering for the non-advancing group) collapses to a plain
+            # N here (DECISIONS.md [59]): the shared Y/A1/A2/A3/N
+            # vocabulary only cares THAT they didn't advance, not WDR's own
+            # elimination-order number.
+            raw_callback = r["callback"]
+            callback = "N" if raw_callback.startswith("S") else raw_callback
             rows_out.append({
                 "event": event_name,
                 "event_year": event_year,
                 "division": division,
                 "place": p,
                 "competitors": r["competitors"],
-                "callback": r["callback"],
+                "callback": callback,
                 "judge_marks": json.dumps(r["marks"]) if r["marks"] else "",
                 "source_url": url,
             })

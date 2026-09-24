@@ -1,0 +1,288 @@
+"""One-time extraction: scans every file in the "WSDC Results Form"
+folder on the shared drive (530 files across "2023 Events".."2026
+Events" subfolders -- 526 .xlsx, 4 .numbers) for the "Scoring Software:"
+field on its "Info Summary" sheet, matches each file to a wsdc_event_id
+via its own "Event Name:" field (compared against wsdc_event_editions.csv
+-- the same event_id space used throughout this whole pipeline,
+e.g. merged_results.csv's own wsdc_event_id column), and writes:
+
+  scoring_software.csv            wsdc_event_id, scoring_software -- one
+                                  row per confidently-matched file (per
+                                  Todd's own request, exactly these two
+                                  columns)
+  scoring_software_unmatched.csv  filename, extracted event name,
+                                  extracted scoring_software, reason --
+                                  every file that couldn't be confidently
+                                  resolved to a single wsdc_event_id,
+                                  logged rather than silently dropped or
+                                  guessed (same discipline this whole
+                                  pipeline already follows elsewhere)
+
+Why "search for the label text" rather than a fixed cell reference:
+confirmed live across a sample spanning all four years that this form
+has at least two real template variants with the "Scoring Software:"
+label at a DIFFERENT row (row 6 in one, row 8 in another, depending on
+whether an extra title row is present) -- a fixed-cell read would
+silently misread or miss it depending on which template a given file
+used. The label->value pattern itself (blank cell(s), then the real
+value) is consistent throughout, so this scans every cell of every row
+for a label match and takes the first non-empty cell after it on the
+SAME row.
+
+Two file formats needed two different readers: `python_calamine` for
+.xlsx (also handles a real malformed-XML file found live in the corpus
+-- "Swing In Bloom wsdc-surcharge-report (22).xlsx" has a numeric-typed
+cell literally containing the text "(None)", which openpyxl's stricter
+parser refuses outright but calamine reads through fine) and
+`numbers_parser` for the 4 native Apple Numbers files.
+
+Usage: py extract_scoring_software.py
+"""
+import csv
+import difflib
+import os
+import re
+import sys
+
+from numbers_parser import Document
+from python_calamine import CalamineWorkbook
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+import config  # noqa: E402
+
+FORMS_DIR = os.path.join(config.wsdc_shared_drive(), "WSDC Results Form")
+EDITIONS_PATH = os.path.join(config.data_root(), "raw", "scrapes", "wsdc", "wsdc_event_editions.csv")
+OUT_DIR = config.dest_dir("wsdc_scoring_software")
+OUT_MATCHED = os.path.join(OUT_DIR, "scoring_software.csv")
+OUT_UNMATCHED = os.path.join(OUT_DIR, "scoring_software_unmatched.csv")
+
+INFO_SHEET = "Info Summary"
+NAME_LABELS = ("event name:", "event name")
+SOFTWARE_LABELS = ("scoring software:", "scoring software")
+
+# Below this ratio, or too close to the runner-up, a name match isn't
+# trusted -- left unmatched rather than guessed (see match_event()).
+MIN_RATIO = 0.55
+MIN_MARGIN = 0.05
+
+
+def read_info_sheet(path):
+    """List-of-rows (list-of-cells) for the file's "Info Summary" sheet,
+    or None if it can't be read/found at all."""
+    if path.lower().endswith(".numbers"):
+        try:
+            doc = Document(path)
+        except Exception:
+            return None
+        for sheet in doc.sheets:
+            if sheet.name == INFO_SHEET:
+                if not sheet.tables:
+                    return None
+                return [list(r) for r in sheet.tables[0].rows(values_only=True)]
+        return None
+    try:
+        wb = CalamineWorkbook.from_path(path)
+    except Exception:
+        return None
+    sheet_name = INFO_SHEET if INFO_SHEET in wb.sheet_names else wb.sheet_names[0]
+    return wb.get_sheet_by_name(sheet_name).to_python()
+
+
+def find_label_value(rows, label_prefixes):
+    """First non-empty cell to the right of a cell whose (lowercased,
+    stripped) text starts with one of label_prefixes, scanning the same
+    row -- the label/value pattern is consistent even though which ROW
+    it lands on varies by template version. Stops (returns None) if it
+    hits ANOTHER label-shaped cell (ends with ":") before a real value --
+    confirmed live: a genuinely blank "Scoring Software:" value (a
+    paper-scored event with no software at all) was otherwise misread as
+    the value of the NEXT field over, "Paper/Tablet:", since that's the
+    first non-empty cell scanning would otherwise land on."""
+    for row in rows:
+        for i, cell in enumerate(row):
+            text = str(cell).strip().lower() if cell is not None else ""
+            if any(text.startswith(p) for p in label_prefixes):
+                for v in row[i + 1:]:
+                    v_str = str(v).strip() if v is not None else ""
+                    if not v_str:
+                        continue
+                    if v_str.endswith(":"):
+                        return None
+                    return v_str
+    return None
+
+
+# A handful of confirmed real cases, not a speculative general-purpose
+# dictionary -- each one only added after finding it actually broke a
+# real match live (DECISIONS.md [68]): "NZ" for "New Zealand" (a form's
+# own "The NZ WCS Open" vs the registry's "New Zealand Open").
+ABBREVIATIONS = {"nz": "new zealand"}
+
+
+def norm_name(s):
+    s = s.lower().replace(".", "")  # collapse acronym periods BEFORE the
+    # generic non-alnum-to-space step below, or "C.A.S.H." becomes "c a
+    # s h" (each letter its own token) instead of "cash" -- confirmed
+    # live, this broke a real match ("C.A.S.H. Bash" vs the registry's
+    # "CASH Bash").
+    s = re.sub(r"[^a-z0-9]+", " ", s)
+    s = re.sub(r"\b20\d\d\b", "", s)  # inline year -- year is matched separately, via folder
+    s = re.sub(r"\s+", " ", s).strip()
+    s = re.sub(r"^(the|a|an)\s+", "", s)  # confirmed live: "The Waterloo
+    # Ontario Open" vs the registry's own "Waterloo Ontario Open West
+    # Coast Swing Championships" -- otherwise not a substring of each
+    # other purely because of this one leading word, even though
+    # everything after it lines up exactly
+    words = [ABBREVIATIONS.get(w, w) for w in s.split()]
+    return " ".join(words)
+
+
+def load_editions_by_year():
+    by_year = {}
+    with open(EDITIONS_PATH, newline="", encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            m = re.search(r"\b(20\d\d)\b", r["event_date"])
+            if not m:
+                continue
+            by_year.setdefault(int(m.group(1)), []).append(r)
+    return by_year
+
+
+def score_match(target, candidate):
+    """Blend of three signals, taking the max -- plain char-sequence
+    ratio alone got real cases wrong, verified live before switching to
+    this: a short/abbreviated form name (e.g. "MADjam," "DCSX") scores
+    poorly against its own much longer registry name ("MADjam (Mid
+    Atlantic Dance Jam)," "DC Swing eXperience (DCSX)") on ratio alone,
+    even though it's an exact substring of it. And a registry name whose
+    DIFFERING suffix happens to overlap more with an unrelated event's
+    name can outscore the true match on ratio alone -- confirmed live,
+    "Global Grand Prix Swing Dance Championships 2023" (the form's own
+    text) matched "Liberty Swing Dance Championships" better than the
+    real answer, "Global Grand Prix - West Coast Swing Reunion," on
+    ratio alone, because "Swing Dance Championships" is a long shared
+    generic suffix -- while the two events only share their actual
+    distinctive brand name, "Global Grand Prix," as a common PREFIX.
+    So: substring containment (favors short/abbreviated names), word-set
+    overlap (handles reordering/partial matches), and shared-word-prefix
+    length (favors a matching brand name at the start over a matching
+    generic phrase anywhere) are all computed, and the best of the three
+    wins.
+
+    Plain ratio is only trusted when BOTH strings are reasonably long
+    (>=12 normalized characters) -- found live, short strings give ratio
+    a lot of coincidental credit for a handful of shared letters in no
+    real relationship: "Flowstate" vs "Westy Nantes" (two completely
+    unrelated events) scored 0.57 on ratio alone, both under 12
+    characters, well past this function's own 0.55 pass threshold. Long
+    strings don't have this problem -- there's more text for random
+    overlap to get diluted by -- so the cutoff only excludes the
+    genuinely unreliable short-vs-short case."""
+    if not target or not candidate:
+        return 0.0
+    scores = []
+    if len(target) >= 12 and len(candidate) >= 12:
+        scores.append(difflib.SequenceMatcher(None, target, candidate).ratio())
+    if target in candidate or candidate in target:
+        containment = min(len(target), len(candidate)) / max(len(target), len(candidate))
+        scores.append(0.8 + 0.2 * containment)
+    tw, cw = target.split(), candidate.split()
+    tset, cset = set(tw), set(cw)
+    if tset or cset:
+        scores.append(len(tset & cset) / len(tset | cset))
+        # word-level superset -- every one of the SHORTER name's words
+        # appears somewhere in the longer one, just not as one unbroken
+        # character run (character containment above requires that).
+        # Confirmed live: "BTO Open" vs the registry's "By-Town Open
+        # (BTO)" -- both words are there, just not contiguously, since
+        # "BTO" sits at the end in parentheses.
+        smaller, larger = (tset, cset) if len(tset) <= len(cset) else (cset, tset)
+        if smaller and smaller <= larger:
+            scores.append(0.75 + 0.25 * (len(smaller) / len(larger)))
+    prefix_words = 0
+    for a, b in zip(tw, cw):
+        if a != b:
+            break
+        prefix_words += 1
+    if prefix_words >= 2:
+        scores.append(0.75 + 0.25 * (prefix_words / max(len(tw), len(cw))))
+    return max(scores)
+
+
+def match_event(event_name_raw, year, editions_by_year):
+    """(matched_row_or_None, score, reason_or_None)."""
+    candidates = editions_by_year.get(year, [])
+    if not candidates:
+        return None, 0.0, "no wsdc_event_editions rows for year %d" % year
+    target = norm_name(event_name_raw)
+    scored = sorted(
+        ((score_match(target, norm_name(c["event_name"])), c) for c in candidates),
+        key=lambda t: -t[0])
+    best_score, best = scored[0]
+    runner_up_score = scored[1][0] if len(scored) > 1 else 0.0
+    if best_score < MIN_RATIO:
+        return None, best_score, "best match %r (%.2f) below threshold" % (best["event_name"], best_score)
+    if best_score - runner_up_score < MIN_MARGIN:
+        return None, best_score, "ambiguous: %r (%.2f) vs %r (%.2f)" % (
+            best["event_name"], best_score, scored[1][1]["event_name"], runner_up_score)
+    return best, best_score, None
+
+
+def main():
+    editions_by_year = load_editions_by_year()
+    print("wsdc_event_editions.csv: %d rows across %d distinct years"
+          % (sum(len(v) for v in editions_by_year.values()), len(editions_by_year)), flush=True)
+
+    files = []
+    for year_dir in sorted(os.listdir(FORMS_DIR)):
+        m = re.match(r"(\d{4}) Events$", year_dir)
+        if not m:
+            continue
+        year = int(m.group(1))
+        full = os.path.join(FORMS_DIR, year_dir)
+        for fn in sorted(os.listdir(full)):
+            if fn.lower().endswith((".xlsx", ".numbers")):
+                files.append((year, os.path.join(full, fn), fn))
+    print("found %d spreadsheets across %d year folders" % (len(files), len(set(y for y, _, _ in files))), flush=True)
+
+    matched, unmatched = [], []
+    for year, path, fn in files:
+        rows = read_info_sheet(path)
+        if rows is None:
+            unmatched.append({"filename": fn, "event_name": "", "scoring_software": "",
+                               "reason": "could not read Info Summary sheet"})
+            continue
+        event_name = find_label_value(rows, NAME_LABELS)
+        scoring_software = find_label_value(rows, SOFTWARE_LABELS)
+        if not event_name:
+            unmatched.append({"filename": fn, "event_name": "", "scoring_software": scoring_software or "",
+                               "reason": "no 'Event Name:' label found"})
+            continue
+        if not scoring_software:
+            unmatched.append({"filename": fn, "event_name": event_name, "scoring_software": "",
+                               "reason": "no 'Scoring Software:' label found"})
+            continue
+        edition, ratio, reason = match_event(event_name, year, editions_by_year)
+        if edition is None:
+            unmatched.append({"filename": fn, "event_name": event_name, "scoring_software": scoring_software,
+                               "reason": reason})
+            continue
+        matched.append({"wsdc_event_id": edition["event_id"], "scoring_software": scoring_software})
+
+    os.makedirs(OUT_DIR, exist_ok=True)
+    with open(OUT_MATCHED, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=["wsdc_event_id", "scoring_software"])
+        w.writeheader()
+        w.writerows(matched)
+    with open(OUT_UNMATCHED, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=["filename", "event_name", "scoring_software", "reason"])
+        w.writeheader()
+        w.writerows(unmatched)
+
+    print("matched: %d, unmatched: %d" % (len(matched), len(unmatched)), flush=True)
+    print("wrote %s" % OUT_MATCHED)
+    print("wrote %s" % OUT_UNMATCHED)
+
+
+if __name__ == "__main__":
+    main()

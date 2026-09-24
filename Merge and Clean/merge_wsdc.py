@@ -68,6 +68,47 @@ eligible to attempt the join at all. wsdc_placements.csv also carries
 1,551 Lindy results (of 198,939) mixed in with West Coast Swing; those
 are filtered out before the join.
 
+`callback` (DECISIONS.md [59], a scraped-source concept -- each round's
+own advancement signal, Y/A1/A2/A3/N) passes through unchanged from
+normalized_results.csv for every row that came from a scraped source, and
+is blank for a brand-new WSDC-only row appended below -- WSDC's own
+placement records carry no such thing, only a final standing.
+`total_competitors` (DECISIONS.md [61], field size for this role/round)
+is the same story -- passed through unchanged, blank for a WSDC-only row.
+
+`wsdc_result` (DECISIONS.md [62]): WSDC's own raw `result` value
+(wsdc_placements.csv's own column, e.g. a number or `"F"`), verbatim,
+whenever this row matched a WSDC finals record -- blank otherwise
+(including for an eligible row with no WSDC match, same as `points`).
+Distinct from `place` on purpose: `place` follows the "keep whichever
+side is more specific" rule above (an `"F"` vs `11` slot ends up showing
+`11` in `place`), so `wsdc_result` is the only column that always shows
+literally what WSDC itself recorded, even when `place` shows something
+else.
+
+`wsdc_division` (DECISIONS.md [63]): `division`'s own abbreviation
+(`ADV`, ...) translated to WSDC's full name (`"Advanced"`, ...), added
+alongside `division` rather than replacing it -- `division` itself stays
+the abbreviation here on purpose, since route_competitions.py's routing
+lookup compares on it, and translating it this early would break that.
+
+`partner_name` / `partner_identity` (DECISIONS.md [65]): normalize_sources.py
+already captures these from a scraped source's own pairing text where one
+exists, passed through unchanged here. For a row with NO scraped partner
+at all -- most commonly a brand-new WSDC-only row, which has no scraped
+page to have captured one from in the first place -- this file backfills
+both from WSDC's own placement records instead, matching
+(wsdc_event_id, wsdc_event_date, division, OPPOSITE role, place) against
+`wsdc_finals` (the same unambiguous-only index `load_wsdc_finals_index()`
+already builds for the identity-conflict tiebreak above). Verified live
+against the whole WSDC placements corpus before shipping: 97.7% of
+finals rows have exactly one opposite-role person at that same slot (a
+real, confident partner); the rest are either a genuinely asymmetric
+field (no one on the other side placed at that exact number -- 2.1%) or
+a real tie (more than one candidate, can't tell which pairs with which
+from place alone -- 0.3%) -- both left blank rather than guessed, same
+principle as every other ambiguous case in this pipeline.
+
 Usage: py merge_wsdc.py
 """
 import csv
@@ -114,7 +155,30 @@ def load_wsdc_names():
             for r in read_csv(WSDC_DANCERS)}
 
 
-def merge_wsdc_source(merged_out, wsdc_index, wsdc_names):
+OPPOSITE_ROLE = {"leader": "follower", "follower": "leader"}
+
+
+def wsdc_partner(wsdc_finals, wsdc_names, event_id, event_date, division_abbr, role, place, own_wscid):
+    """(partner_identity, partner_name) from WSDC's own placement records
+    (DECISIONS.md [65]) -- whoever `wsdc_finals` unambiguously has on the
+    OPPOSITE role at this exact (event, division, place), or ("", "") when
+    that's not a single, confident answer (no one on that side at all, a
+    genuine tie, or no role to oppose in the first place -- role isn't
+    "leader"/"follower")."""
+    opp = OPPOSITE_ROLE.get(role)
+    if not opp or not place or not str(place).isdigit():
+        return "", ""
+    candidates = wsdc_finals.get((event_id, event_date, division_abbr, opp, int(place)))
+    if not candidates:
+        return "", ""
+    partner_id = next(iter(candidates))
+    if partner_id == own_wscid:
+        return "", ""  # defensive -- wsdc_finals is keyed by role, so this
+        # shouldn't be reachable, but never claim someone partnered themselves
+    return partner_id, wsdc_names.get(partner_id, "")
+
+
+def merge_wsdc_source(merged_out, wsdc_index, wsdc_names, wsdc_finals):
     """Attach WSDC's own placement records as a fifth source. See the
     module docstring's "WSDC as a fifth source" section for the join-key
     rationale (identity, not place) and the place-specificity rule.
@@ -166,12 +230,18 @@ def merge_wsdc_source(merged_out, wsdc_index, wsdc_names):
             r["result_from_wsdc"] = True
             r["result_from_other_source"] = True
             r["points"] = wsdc_row["points"]
+            r["wsdc_result"] = wsdc_place
             if not own_has_place:
                 r["place"] = wsdc_place
+            if not r.get("partner_name"):
+                r["partner_identity"], r["partner_name"] = wsdc_partner(
+                    wsdc_finals, wsdc_names, r["wsdc_event_id"], r["wsdc_event_date"],
+                    r["division"], r["role"], r["place"], r["identity"])
         else:
             r["result_from_wsdc"] = False
             r["result_from_other_source"] = True
             r["points"] = ""
+            r["wsdc_result"] = ""
         out_rows.append(r)
 
     for key, wsdc_row in wsdc_index.items():
@@ -184,6 +254,9 @@ def merge_wsdc_source(merged_out, wsdc_index, wsdc_names):
         # unrecognized code this repo hasn't seen before.
         division_text = (division_abbr if division_abbr in WSDC_RECOGNIZED_DIVISIONS
                           else wsdc_row["division_name"])
+        partner_identity, partner_name = wsdc_partner(
+            wsdc_finals, wsdc_names, event_id, event_date, division_abbr, role,
+            wsdc_row["result"], wscid)
         out_rows.append({
             "event_edition_id": "wsdc:%s:%s" % (event_id, event_date),
             "wsdc_event_id": event_id, "wsdc_event_date": event_date,
@@ -191,8 +264,10 @@ def merge_wsdc_source(merged_out, wsdc_index, wsdc_names):
             "raw_division": "",  # WSDC-only row -- no scraped page to take raw text from
             "division": division_text,
             "round": "final", "role": role,
-            "place": wsdc_row["result"], "points": wsdc_row["points"],
+            "place": wsdc_row["result"], "wsdc_result": wsdc_row["result"],
+            "points": wsdc_row["points"],
             "identity": wscid, "raw_name": wsdc_names.get(wscid, ""),
+            "partner_identity": partner_identity, "partner_name": partner_name,
             "judge_marks": "",
             "source": "", "source_url": "",
             "result_from_wsdc": True, "result_from_other_source": False,
@@ -279,7 +354,7 @@ def main():
 
     print("merging in WSDC's own placement records as a fifth source...", flush=True)
     n_before = len(merged_out)
-    merged_out, place_conflicts = merge_wsdc_source(merged_out, wsdc_index, wsdc_names)
+    merged_out, place_conflicts = merge_wsdc_source(merged_out, wsdc_index, wsdc_names, wsdc_finals)
     conflicts_out.extend(place_conflicts)
     n_both = sum(1 for r in merged_out if r["result_from_wsdc"] and r["result_from_other_source"])
     n_wsdc_only = sum(1 for r in merged_out if r["result_from_wsdc"] and not r["result_from_other_source"])
@@ -291,15 +366,24 @@ def main():
     print("  place conflicts (dropped, WSDC vs scraped both numeric and disagree): %d"
           % len(place_conflicts), flush=True)
 
-    # `division` is left as the abbreviation here (or blank) -- Modelling/
-    # route_competitions.py's routing lookup compares on it, so translating
-    # any sooner would break that; merged_results.csv is an intermediate
-    # file, not a final output. merge_conflicts.csv IS a final, terminal
-    # output (nothing downstream reads it), so it gets the human-readable
-    # translation now, same as the original single-file version did.
+    # `division` itself is left as the abbreviation here (or blank) --
+    # Modelling/route_competitions.py's routing lookup compares on it, so
+    # translating IT any sooner would break that; merged_results.csv is
+    # still an intermediate file, not a final output. `wsdc_division`
+    # (DECISIONS.md [63]) is a separate, human-readable column added
+    # alongside it instead of replacing it, using the exact same
+    # abbreviation -> full-name lookup route_competitions.py's own
+    # output already uses (`load_division_names()`, constants.py) --
+    # blank wherever `division` itself is blank (an unrecognized
+    # division has no WSDC name to translate to).
+    for r in merged_out:
+        r["wsdc_division"] = division_names.get(r["division"], r["division"])
+
     fieldnames = ["event_edition_id", "wsdc_event_id", "wsdc_event_date", "event",
-                  "raw_division", "division", "round", "role", "place", "points",
-                  "identity", "raw_name", "judge_marks", "source", "source_url",
+                  "raw_division", "division", "wsdc_division", "round", "role",
+                  "total_competitors", "place", "wsdc_result", "callback", "points",
+                  "identity", "raw_name", "partner_identity", "partner_name",
+                  "judge_marks", "source", "source_url",
                   "result_from_wsdc", "result_from_other_source"]
     os.makedirs(DEST, exist_ok=True)
     with open(MERGED_OUT, "w", newline="", encoding="utf-8") as f:

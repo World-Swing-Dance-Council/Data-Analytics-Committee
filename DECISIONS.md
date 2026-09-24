@@ -2126,3 +2126,791 @@ that could be gitignored -- fine for a single-analyst repo today, but
 worth a second look (e.g. defaulting this constant to `None` in the
 committed version, with each analyst setting their own locally) before
 this repo ever has more than one person editing `config.py`.
+
+**[53]** 2026-09-18 — **`eepro_clean.py`'s `event_year` now falls back to a
+4-digit year in the event's own heading when the URL slug has none --
+fixes all 515 blank-`event_year` rows in the corpus, all one event.**
+Todd asked why all the blank rows had a real, visible year ("Palm
+Springs Swing and Hustle Dance Classic - 2019") and whether it could be
+recovered. Root cause: `event_year` was computed from `slug =
+fn.split("_")[0]` (e.g. `"bigapple2026"` -> `2026`) BEFORE the event name
+was even extracted from the page, with no fallback -- this one event's
+slug, `"palmspringsdanceclassic"`, simply carries no year at all (unlike
+every other cached eepro event), so the regex had nothing to match.
+Verified live first: confirmed all 515 blanks share this one slug/event,
+and confirmed the event heading (already correctly extracted into the
+`event` column via the existing `<h2><center>` regex) reads "...  -
+2019" plainly. Fixed by reordering -- extract `event` first, then try
+the slug for a year, falling back to a bare `\b(20\d\d)\b` match in the
+event name only when the slug has none, so nothing about the (working)
+common case changes. Re-ran eepro_clean.py: row count unchanged
+(137,056), 0 blank `event_year` rows remain, all 515 now read `2019`.
+Re-ran the full pipeline: identical crosswalk match count (601/710) --
+this specific event was verified directly to now be crosswalk-matched
+with high confidence (`recall=0.908`) to WSDC's own "Palm Springs Swing
+Dance Classic" (event_id 51, August 2019) -- and identical downstream
+merge/routing numbers throughout (623,445 merged rows, same
+403,501/54,922/143,244/21,778 split, 203 conflicts). `readme.ipynb` and
+`Analysis/Todd's Scratch/sql workspace.ipynb` re-executed.
+
+**[54]** 2026-09-18 — **`dc_clean.py` fixed two bugs in `process_contest()`
+that were dropping tied couples and fragmenting advancing couples into
+disconnected individual rows.** Todd spotted this by comparing
+`dc_results.csv` against the live danceconvention.net results page for
+"All American Jack & Jill" at event 6270420: the prelims round showed
+tied-rank ranges on the site (`"21 - 22"`, `"24 - 26"`, `"27 - 28"`,
+`"30 - 38"`) that our data had collapsed to one couple per rank, plus a
+pile of `leaders`/`followers` rows at `place=1` for couples that were
+never actually uncoupled. Verified both against the raw JSON before
+touching any code. Bug 1: `seen_couple_ranks` deduped on bare `rank`,
+which is correct for skipping a couple's own second (mirrored) entry but
+also silently dropped every OTHER couple that happened to tie at the
+same rank -- confirmed live: this contest's rank 30 has 9 distinct
+couples, and only the first one encountered was being emitted; the
+other 8 (16 raw entries) were discarded entirely, not merged, just
+gone. Bug 2: the `carried_forward` loop always emitted `ROLE_WORD[role]`
+(an individual leader/follower row), never a `couple` row, even though
+`partner` is known for every carried-forward entry (it's inherited
+unchanged from that competitor's own elimination round) -- every
+finalist carried into an earlier round's output was needlessly split
+into two disconnected `place=1` rows instead of one. Fixed by replacing
+the rank-only dedup with a couple-identity key, `(elim, rank,
+frozenset({name, partner}))`, used in both loops, and by giving
+`carried_forward` the same partner-pairing logic `own_round` already
+had (still emitting `place=1` per `[51]`, just as one `couple` row
+instead of two individual ones). Verified live: re-ran `dc_clean.py` and
+confirmed this exact contest's prelims now shows 2/3/2/9 couples at
+ranks 21/24/27/30 respectively, matching the live site exactly, with the
+16 finalists appearing as 16 `couple` rows (zero `leaders`/`followers`
+rows for this contest, down from 32). Corpus-wide, `dc_results.csv` went
+from 82,680 to 70,959 rows (net decrease -- the carried-forward
+collapse from 2 rows/couple to 1 removed more rows than the tie-dedup
+fix restored). Re-ran the full downstream pipeline: crosswalk match
+count unchanged (601/710); `normalized_results.csv` 480,514 -> 486,686;
+`merged_results.csv` 623,445 -> 629,611; conflicts 203 -> 207; routing
+403,557/54,930/149,236/21,888 (all four still sum to 629,611). Not yet
+committed/pushed to git -- Todd has not asked for that since the last
+push (`1d28987`).
+
+**[55]** 2026-09-18 — **`sd_clean.py` now tags fixed-pair final rows
+`role="couple"` instead of leaving `role` blank.** Todd noticed
+`sd_results.csv` had 37,178 blank-`role` rows and asked specifically
+about the ones where `competitors` is a paired "X and Y" value (e.g.
+"Tommy Hoarau and Lucie Pierau"). Root cause: `role` is only ever set
+two ways in this file -- the page-level "switch" division check in
+`main()`, or `resolve_roles()` cross-referencing non-final rows against
+a matching final's leader/follower split -- and NEITHER path ever
+touches a final row itself, so every final row with a fixed-partner
+"X and Y" `competitors` value (23,902 of them, both genuinely-partnered
+divisions like Strictly and Jack&Jill's randomly-paired final round)
+was landing at `role=""`, indistinguishable from the OTHER kind of blank
+in this column: a genuinely unresolvable prelim/semi row where no one
+from that table reached finals (13,276 of them, confirmed single-name,
+left alone here). Fixed in `main()`'s row-append loop: when a row's own
+`role` is still unset and its `competitors` contains `" and "` (the
+exact separator `parse_table`'s is_final/2-name branch always uses),
+set `role="couple"`; a page-level `role="switch"` is checked first and
+never overridden, since a partnered switch final can also render as
+"X and Y" and "switch" is more specific. Verified live: both of Todd's
+named examples now read `role=couple`; corpus-wide breakdown went from
+`leader=70613, follower=63822, ''=37178, switch=1914` to `leader=70613,
+follower=63822, couple=23902, ''=13276, switch=1914` -- leader/follower/
+switch counts untouched, the 13,276 remaining blanks confirmed all
+single-name (0 have `" and "` in `competitors`), row count unchanged
+(173,527). Re-ran the full downstream pipeline: identical numbers
+throughout to `[54]`'s run (601/710 crosswalk match, 629,611 merged
+rows, same 403,557/54,930/149,236/21,888 routing split) -- this is a
+pure label addition on a field normalize/merge/route never keyed off of.
+
+**[56]** 2026-09-18 — **`sd_clean.py`'s `resolve_roles()` now falls back
+to matching `competitors` TEXT against a division's final when no
+wsdc_id overlap exists at all, recovering 10,101 more resolved rows.**
+Todd asked why My Swing 2026's "Newcomer Jack&Jill prelim" stayed
+unresolved despite a real final existing for that division right there
+on the site -- traced it to that final's own rows carrying zero
+`wsdc_ids` (`'|'` on every one of its 12 couples), so the existing
+id-only cross-reference had nothing to intersect against regardless of
+what the prelim table held (only 2 of its 83 rows even had an id, and
+neither matched anyone in the final). Todd's direction: add a name-based
+fallback, reasoning that same-name collisions are naturally rare within
+one division's field, and that this specifically matters for newcomer
+divisions -- a wsdc_id is only issued after a dancer's first WSDC point,
+so an entire newcomer field can go through scoring.dance without a
+single row of its own ever linking one, even with a perfectly good final
+to compare against. Implemented as a strict fallback, not a replacement:
+the existing id-based path runs first and unchanged; only when a
+prelim/semi table's id-overlap is 0/0 does it fall back to intersecting
+that table's `competitors` names (casefolded) against name sets built
+from the final's own "leader and follower" position split (the same
+position convention `split_couple()`/`sd_slots()` already rely on
+downstream for every source, not something new here). Mirrors the
+id path's own safety net: if a table's names match BOTH the final's
+leader and follower names, it's rejected as ambiguous rather than
+guessed, so a same-name collision fails safe. Verified live: My Swing
+2026's prelim now resolves correctly (Quy Tran/Tania Surjanto/Stefanus
+Lie/Catra Diningrat -- all confirmed leaders in that division's own
+final -- all four now read `role=leader`). Corpus-wide: blank-role rows
+dropped from 13,276 to 3,175 (10,101 recovered: leader +5,098, follower
++5,003); only 6 rows hit the new ambiguous-by-name rejection, all from
+"Role Rotation" bachata divisions where the same dancer legitimately
+appears as both leader and follower across different final couples
+(these divisions aren't named "switch," so they don't get the existing
+switch-detection skip -- a separate, pre-existing gap, not touched
+here). Re-ran the full downstream pipeline: identical numbers throughout
+to `[55]`'s run (601/710 crosswalk match, 629,611 merged rows, same
+403,557/54,930/149,236/21,888 routing split) -- like `[55]`, `role` here
+feeds descriptive/analytical correctness, not a join key beyond what
+wsdc_id crosswalking already resolves independently.
+
+**[57]** 2026-09-18 — **`sd_clean.py`'s `parse_table()` now fills a
+final round's genuinely-blank partner-name cell with a `"(name not
+provided)"` placeholder instead of silently dropping the slot.** Todd
+noticed "Boogie By the Bay" / "Strictly Intermediate final" had two rows
+(5th, 10th) missing a follower name, with `role` consequently blank even
+though the rest of the division was fully resolved -- and asked for a
+more robust fix, reasoning a real competitor was clearly there, just
+unnamed. Confirmed live: the raw page has `<td class=""></td>` for the
+partner, positioned right after the leader's name cell and before any
+judge (TITLE-bearing) cell begins -- a real, structurally-present slot
+the source page itself just never filled in (bib #, judge marks,
+wsdc_id, and placement for the row are all otherwise normal). Previously
+`parse_table()` only ever captured a cell as a name when its text was
+non-empty, so this slot was silently invisible -- the row looked solo,
+and `competitors` being a single name meant `role` fell through to
+blank exactly like every other unresolved case, indistinguishable from
+a row that was genuinely never paired.
+
+First pass at a fix (matching ANY blank cell in the name-cell region)
+overreached badly: some divisions on this site are inherently solo
+(e.g. "Line Dance" formats) but the page's results-table template still
+renders an empty 2nd-name column on literally EVERY row regardless --
+verified live, "SwingTime Denver 2024" / "Line Dance High Jack&Jill
+final" has all 12 of its rows with that same blank `<td class=""></td>`,
+which is a template artifact, not 12 missing partners. Fixed by scoping
+per TABLE, not per row: a blank slot only gets filled with the
+placeholder if some OTHER row in that same table has a genuine 2-name
+pair (real evidence the division IS a couple format); if no row in the
+whole table ever has 2 real names, every blank slot is dropped exactly
+as before (solo row, unchanged behavior). Verified live: this collapsed
+the naive-fix's 157 flagged rows down to 25, all now spot-checked as
+genuine (divisions where most rows have two real names and only a
+couple are missing one -- e.g. "SwingCouver 2025" Pro-Am J&J finals,
+several "Boogie By the Bay" Strictly finals); the false-positive
+clusters (Line Dance, several Bachata/SILC/"Top Cat" solo-format
+finals) correctly dropped back out. The two originally-reported rows
+now read `'Bobby Leitmann and (name not provided)'` /
+`'Jared Smythe and (name not provided)'`, both `role=couple` (the
+placeholder's `" and "` satisfies `[55]`'s couple-detection directly, no
+separate change needed there). Not applied to `eepro_clean.py`'s
+similar-looking 260 blank-name rows (a different root cause -- a raw
+`&nbsp;` where eepro's own event-listing table renders no name cell
+content at all for that placement, not a paired-format partner slot) --
+flagged to Todd as a related but separate question, not addressed here.
+Re-ran the full downstream pipeline: `normalized_results.csv` 486,686 ->
+486,711 (+25, one new leader+follower slot pair per placeholder row);
+`merged_results.csv` 629,611 -> 629,636 (+25); routing
+403,558/54,930/149,259/21,889 (still sums to 629,636); crosswalk match
+unchanged (601/710).
+
+**[58]** 2026-09-18 — **`sd_clean.py` no longer writes `table_index` to
+`sd_results.csv`.** Todd asked whether it was used anywhere later in the
+pipeline; a repo-wide grep confirmed it isn't -- `normalize_sources.py`'s
+`sd_slots()` reads `role`/`competitors`/`place`/`wsdc_ids`/`judge_marks`
+only, and neither `merge_wsdc.py` nor `route_competitions.py` reference
+it at all. Its only real job is telling apart a prelim/semi round's two
+same-page, unlabeled tables long enough for `resolve_roles()` (`[41]`,
+`[56]`) to resolve `role` -- once that's done, within `sd_clean.py`
+itself, it's dead weight in the output. Kept on each row dict through
+`resolve_roles()` (still needed there) and dropped only at the final
+CSV write, via `fieldnames` + `extrasaction="ignore"` rather than
+stripping it from every row by hand. Verified live: `sd_results.csv`'s
+header no longer has the column, row count unchanged (173,527). Re-ran
+the full downstream pipeline: numbers identical to `[57]`'s run
+throughout (486,711 normalized rows, 629,636 merged rows, same
+403,558/54,930/149,259/21,889 routing split, 601/710 crosswalk match) --
+confirms the grep's finding that nothing downstream ever touched it.
+`schemas.md` updated to drop the `table_index` row and refresh
+`competitors`/`role`'s descriptions for `[55]`-`[57]` (couple role,
+name-based resolve_roles() fallback, missing-partner placeholder),
+which had drifted out of date across those three entries.
+
+**[59]** 2026-09-18 — **A shared `callback` column (Y/A1/A2/A3/N,
+blank for finals) now runs end to end: `wdr_results.csv`'s existing
+column renamed, and added fresh to `eepro_results.csv`,
+`dc_results.csv`, and `sd_results.csv`, then threaded through
+`normalized_results.csv` -> `merged_results.csv` -> all four
+`Modelling/*.csv` files.** Todd's own shorthand for it, and the
+vocabulary this repo now uses everywhere: `Y` = proceed to the next
+round, `A1`/`A2`/... = alternate (promotes only if a `Y` no-shows),
+`N` = eliminated, blank = a final round (no "next round" to advance out
+of, so the concept doesn't apply). Todd initially asked for the column
+to be named `result`; mid-implementation he reversed that ("Actually
+keep this column name (or change back) to 'callback'"), so everything
+below and the column itself are named `callback` throughout, not
+`result` -- worth noting since `wsdc_placements.csv` (a different file,
+untouched here) already has its OWN, unrelated `result` column (WSDC's
+final numeric placement or `"F"`), which would have collided in meaning
+with a same-named column elsewhere in the pipeline had the original name
+stuck.
+
+Per-source derivation, each verified live against the raw cache before
+shipping:
+  - **worlddanceregistry**: simple rename of the existing `callback`
+    cell (type 2) -- already `Y`/`A1`/`A2`/blank; `S<n>` (WDR's own
+    internal elimination-order number for the non-advancing group)
+    collapsed to a plain `N`, since only "did they advance" is part of
+    the shared vocabulary, not WDR's own numbering.
+  - **eepro**: derived from two columns only "Count"-header (Y/N/Alt
+    callback-style) tables carry, confirmed present on all 3,408 of
+    them -- `Promote` (`X` for every advancing row, outright `Y` or
+    alternate alike) and `Alt` (`ALT1`/`ALT2`/... narrowing an `X` row
+    down to which alternate, blank for an outright `Y`). Verified `Alt`
+    is never populated without `Promote=X` across the whole corpus.
+    Finals ("Place"-header) and Pro-Am/Average-scored ("Competitor"-
+    header) tables carry no such column at all -- blank.
+  - **danceconvention**: no per-round scores exist here at all (this
+    source's whole model, per the module docstring), so this can only
+    ever be a plain advanced-or-not flag, not the real vocabulary --
+    `N` for `own_round` (this competitor's real elimination round),
+    `Y` for `carried_forward` (advanced past this round, mirroring
+    `[51]`'s `place=1` logic), blank for the final (`round_idx == 0`).
+  - **scoring.dance**: the page itself color-codes each prelim/semi row
+    by outcome via the row's own `<tr class="...">` -- confirmed live:
+    `class="callback"` (green, `Y`), `class="alternate"` (yellow,
+    numbered `A1`/`A2`/... by the order alternate-classed rows appear
+    in the table, which is already score-sorted), no class at all
+    (grey/white, `N`). Finals gated on `is_final` rather than trusted
+    from class alone, since one page ("All Mediterranean Semi & Final
+    prelim," a genuine prelim round whose DIVISION TEXT happens to
+    contain the word "final") would otherwise have leaked 12
+    `callback`/3 `alternate` rows into a should-be-blank final -- a
+    separate, pre-existing `is_final` mis-detection bug for that one
+    division, flagged below, not fixed here.
+
+`normalize_sources.py`'s four `*_slots()` functions each grew a 6th
+tuple element (`callback`), passed straight through untouched --
+couple-splitting duplicates it onto both the leader and follower slot,
+same as every other shared field. `merge_wsdc.py` passes it through
+unchanged for every scraped-source row and leaves it blank for a
+brand-new WSDC-only row (WSDC's placement records carry no per-round
+advancement concept, only a final standing). `route_competitions.py`'s
+`OUTPUT_COLUMNS` grew the same column for all four terminal files.
+
+Verified live end to end: corpus-wide per-source counts --
+`wdr_results.csv` `Y=1758, N=1420, A1=132, A2=131, blank=1383`;
+`eepro_results.csv` `N=52414, Y=48795, blank=31563, A1=2061, A2=2032,
+A3=190, A4=1`; `dc_results.csv` `N=32761, Y=21720, blank=16478`;
+`sd_results.csv` `Y=71079, N=67752, blank=24587, A1=4343, A2=3670,
+A3=2096` (matches the raw `<tr class>` census exactly: `callback`=71091,
+`alternate`=10112, minus the 15 rows on the one mislabeled-final page).
+Full pipeline re-run: identical row counts throughout to `[58]`'s run
+(486,711 normalized, 629,636 merged, same 403,558/54,930/149,259/21,889
+routing split, 601/710 crosswalk match) -- confirms `callback` is purely
+descriptive here, never a join/routing key. `schemas.md` updated for all
+five affected tables (`wdr_results.csv`'s rename, the three new columns,
+and the four `Modelling/*.csv` files).
+
+**Worth flagging, not acted on without being asked**: verifying eepro's
+"Promote"/"Alt" columns surfaced a separate, apparently pre-existing bug
+in `place` itself (not `callback`) for "Count"-header tables' NON-
+promoted rows. The page's own tiebreaker text reads "lowest sum used as
+tiebreaker, Y=1, ALT1=2.1, ..., N=3" -- i.e. a LOWER Sum is better,
+confirmed by the promoted group's own leading Count column running in
+ascending-Sum order (1..9). But `rank_by_sum` (this file's existing
+standard-rank computation for these rows, `[43]`/`[44]`) sorts
+`reverse=True` (descending), which assigns `place=1` to the WORST
+performer in the non-promoted group instead of the best -- verified live
+on MADjam 2019's "Strictly Swing Sophisticated Prelims": "Pascal Emond
+and Valérie Pamphile," the table's single worst Sum (21, dead last, not
+promoted), currently gets `place=1`. Not yet quantified corpus-wide or
+fixed -- a real, possibly wide-reaching correctness issue, but a
+separate one from this entry's actual ask.
+
+**[60]** 2026-09-18 — **Fixed the `[59]`-discovered `place` inversion in
+`eepro_clean.py` for "Count"-header (Y/N/Alt callback) tables: the
+site's own leading Count number is now trusted directly for every
+promoted row, instead of a Sum-based recomputation sorted backwards.**
+Root cause confirmed: `rank_by_sum` sorted by Sum `reverse=True`
+(descending, best-Sum-last) and was applied uniformly to EVERY row in
+the table, promoted or not -- but for this table type, a LOWER Sum is
+the better result (`Y`=1 point per judge, `N`=3, per the page's own
+footer text: "lowest sum used as tiebreaker ... Y=1, ALT1=2.1, ALT2=2.2,
+ALT3=2.3, N=3"), so the sort had it backwards for the whole table, not
+just the non-promoted portion. Verified live before touching code:
+MADjam 2019's "Strictly Swing Sophisticated Prelims" had its single
+WORST performer ("Pascal Emond and Valérie Pamphile," Sum=21, not
+promoted) at `place=1`, and its best ("Christopher Lo and Bella
+Viramontes," Sum=7, Count=1 on the page) at `place=15`.
+
+The fix isn't simply flipping the sort direction, though -- checked
+first, and the site's own Count column turns out NOT to be a pure
+Sum-based standard rank either. Verified against the whole corpus (3,408
+Count-header tables, 105,493 rows): the Count cell is populated with an
+integer if and only if `Promote="X"` (0 mismatches in a 200-file sample,
+10 in the full corpus -- handled defensively, not specially). 2,899 of
+3,408 tables already show a clean standard (gapped) rank straight off
+the page (e.g. `1,1,1,1,1,1,7,8,8,...,8,18,...`), confirming the
+computed-rank APPROACH is generally right -- but the rest have some
+same-Sum rows broken into distinct consecutive numbers by something the
+page's own footer text names explicitly ("all ties broken by head
+judge") and this scrape has no access to. So instead of recomputing
+place for the promoted group at all, the fix trusts the page's own
+Count number for every row where `Promote="X"` (exactly mirroring how
+`is_avg_table`'s existing `rank_by_avg` logic already trusts the site's
+explicit `Place` for ITS own top group, `[44]`) -- a standard (gapped)
+rank by Sum, ASCENDING this time, is still computed, but only for the
+rows the page gives no Count number at all (the non-promoted group),
+continuing the numbering from the last explicit Count value rather than
+restarting at 1.
+
+Verified live: MADjam 2019's table now reads Christopher Lo at `place=1`
+through Patrick Plagens at `place=9` (exactly matching the page's own
+Count column), then Gerry Morris at `place=10` through Pascal Emond at
+`place=18` (ascending by Sum, continuing after 9); Wild Wild Westie
+2026's heavily-tied "Wild Wild J&J Prelims" (`1×15, 7, 8×9, 10, 11×10,
+18×10, ...` for the promoted group, `A1`/`A2`/`A3` landing at exactly
+`place=41/42/43`) reproduces the page's own numbering exactly too. This
+bug affected `place` for essentially every Count-header row in the
+corpus -- up to 105,493 of eepro's 137,056 rows (~77%), though the
+NEW-vs-OLD delta wasn't quantified row-by-row (the pre-fix file wasn't
+kept) -- only non-final rounds, since Count-header tables are always
+prelim/semi/quarter, never finals. Re-ran the full downstream pipeline:
+identical numbers throughout to `[59]`'s run (601/710 crosswalk match,
+486,711 normalized, 629,636 merged, same 403,558/54,930/149,259/21,889
+routing split) -- confirms this only ever touched non-final `place`
+values, which the crosswalk/identity/WSDC-join logic doesn't key on.
+`readme.ipynb` and all three `Analysis/Todd's Scratch` notebooks
+re-executed clean.
+
+**[61]** 2026-09-18 — **New `total_competitors` column: how many
+individuals of THIS ROLE competed in this exact round (e.g. 50 leaders
+vs 62 followers if the field's uneven, per Todd's explicit direction --
+not a couple count), added in `normalize_sources.py` and carried through
+`merge_wsdc.py` to all four `Modelling/*.csv` files.** Todd asked where
+in the pipeline this belonged; the answer settled on `normalize_sources.py`
+specifically because it's the first (and only) point where all four
+sources already share one common `round`/`role` grouping, so the
+counting logic is written once, not four times per-source. Computed as
+a plain `Counter` over `(source, event_edition_id, raw_division, round,
+role)` -- three choices worth spelling out: (1) grouped by `raw_division`
+(the untouched, as-scraped text), not the normalized `division`
+abbreviation, since `division` is blank for any WSDC-unrecognized
+division and would otherwise lump entirely unrelated divisions sharing
+that blank together; (2) grouped WITHIN one source (`source` is part of
+the key), computed BEFORE `merge_wsdc.py`'s cross-source merge -- that
+stage's own docstring states prelim/semi rows are never deduplicated
+across sources, so counting after the merge could double a field two
+platforms both scraped; (3) danceconvention's carried-forward rows
+naturally fall out of this correctly with no special-casing needed --
+a prelim round's count already includes everyone who danced at least
+that far, exactly the intent. Verified live: "All Star SwingJam 2022"'s
+"all american jack and jill" prelim (the event from `[54]`'s couple-tie
+investigation) now reads `total_competitors=38` for both leaders and
+followers -- matches by hand: 16 carried-forward finalists + 22 more
+couples eliminated in the prelim itself (4 singles at places 17-20, plus
+the tied groups at 21/24/27/30 totaling 18 couples) = 38. Re-ran the
+full downstream pipeline: identical numbers throughout to `[60]`'s run
+(486,711 normalized, 629,636 merged, same 403,558/54,930/149,259/21,889
+routing split) -- a pure additive column, never a join key. Blank only
+for a brand-new WSDC-only row (no scraped round to count at all) --
+verified live, exactly the 123,582 `result_from_other_source=False` rows
+in `wsdc_event_pointed_leveled_competitions.csv` and none with a real
+scraped source. `readme.ipynb` and all three `Analysis/Todd's Scratch`
+notebooks re-executed clean.
+
+**[62]** 2026-09-18 — **New `wsdc_result` column in `merged_results.csv`:
+WSDC's own raw `result` value (wsdc_placements.csv's own column, e.g. a
+number or `"F"`), verbatim, wherever this row matched a WSDC finals
+record.** Todd asked specifically for `merged_results.csv` (not the
+final `Modelling/*.csv` files, so not propagated further -- easy to add
+if wanted). Distinct from `place` on purpose: `merge_wsdc.py`'s existing
+place-specificity rule (module docstring, "WSDC as a fifth source")
+means `place` shows whichever side is more specific -- an `"F"` (WSDC:
+finalist, no rank given) vs `11` (a scraped source's real number) slot
+ends up showing `11` in `place`, silently dropping the fact that WSDC
+itself only ever recorded "F" for that person. `wsdc_result` is the only
+column that always shows literally what WSDC recorded, independent of
+what `place` ends up resolving to. Set in both places `merge_wsdc_source()`
+already touches a row: the matched (non-conflict) branch now also sets
+`r["wsdc_result"] = wsdc_row["result"]`, and a brand-new WSDC-only
+appended row copies its own `place` value into `wsdc_result` too (the two
+happen to be identical there, since `place` for those rows comes
+straight from WSDC with nothing to reconcile against). Blank for a row
+with no WSDC match, same as `points`. Verified live: 197,100 of 629,636
+merged rows are non-blank; 24,294 rows show the exact "F vs numeric"
+case the column exists for (e.g. Arizona Dance Classic 2024, Novice
+follower, `place=6/7/8` from a scraped source with `wsdc_result=F`).
+Row count unchanged (629,636) -- purely additive, no downstream
+re-run needed (nothing past `merge_wsdc.py` reads this column yet).
+`schemas.md` updated for `merged_results.csv`.
+
+**[63]** 2026-09-18 — **New `wsdc_division` column in `merged_results.csv`:
+`division`'s WSDC abbreviation (`ADV`, `NOV`, ...) translated to its full
+name (`"Advanced"`, `"Novice"`, ...), added ALONGSIDE `division` rather
+than replacing it.** Todd asked for `division` itself to become the full
+name; not done that way on purpose -- `merge_wsdc.py`'s own existing
+comment already documented why not: `division` stays the abbreviation
+through both this file and `normalized_results.csv` specifically because
+`route_competitions.py`'s routing lookup, and every join/slot key before
+it, compares on the abbreviation, so translating it this early would
+break that. Added a new column instead, using the exact same
+`load_division_names()` lookup (`constants.py`) `route_competitions.py`
+already uses for its own `wsdc_division` output column and
+`merge_conflicts.csv` already uses for `wsdc_division` there too --
+`division_names` was already being loaded in `merge_wsdc.py`'s `main()`
+for that second use, just not applied to `merged_results.csv` itself
+until now. Verified live: all 12 recognized abbreviations translate
+correctly (`ADV`->`Advanced`, `NOV`->`Novice`, `INT`->`Intermediate`,
+... `TCH`->`Teacher`), blank `division` stays blank `wsdc_division`
+(157,423 rows). Confirmed no interaction with `route_competitions.py`,
+which builds its own `wsdc_division` output column straight from
+`division` (the abbreviation) and re-translates it independently at
+write time, never reading this new column at all -- re-ran the full
+downstream pipeline to confirm: identical 403,558/54,930/149,259/21,889
+routing split. Row count unchanged (629,636) -- purely additive.
+`schemas.md` updated for `merged_results.csv`.
+
+**[64]** 2026-09-18 — **`eepro_clean.py`'s `place` fallback (for
+"Count"-header rows the page gives no Count number at all) now sorts by
+Sum in whichever direction that specific table's own point scale says
+is better, instead of assuming "lower is better" for every table.**
+Todd pointed out eepro's `Alt` column carries more precise alternate
+data than what "just infer alternates from Sum ties" would give -- while
+verifying that (already correctly handled since `[59]`, confirmed
+against Todd's own pasted example: "DC Swing eXperience 2024"'s "Jack &
+Jill Leader Advanced Prelims", where two competitors tied at the exact
+same Sum, 24.5, get correctly split into `Y` and `A1` straight from
+their own `Alt` cells), the SAME table's `place` values turned out
+wrong. Root cause: that table's own header legend reads "Y=10,
+ALT1=4.5, ALT2=4.3, ALT3=4.2, N=0" -- a HIGHER Sum wins here -- but
+`[60]`'s fallback-rank fix (verified only against MADjam 2019's
+"Strictly Swing Sophisticated Prelims", legend "Y=1, ALT1=2.1, ..., N=3",
+where a LOWER Sum wins) assumed the low-is-better direction universally.
+Checked the whole corpus before fixing: all 3,408 Count-header tables
+have a parseable "Y=.../N=..." legend, and there are exactly two
+conventions in real use -- `Y=10,N=0` (3,036 tables, 89%) and `Y=1,N=3`
+(the other 372, 11%) -- meaning `[60]`'s fix had the fallback ranking
+backwards for the 89% majority. The misleading part: BOTH conventions
+share the exact same "lowest sum used as tiebreaker" boilerplate phrase
+in the page's own text regardless of which one actually applies, so that
+phrase can't be used to tell them apart -- only the real `Y=`/`N=`
+numbers can. Fixed by parsing each table's own legend (`re.search(r"Y=
+([\d.]+).*?N=([\d.]+)", ...)`, done once per table in `parse_tables()`,
+comparing the two numbers directly) and sorting the fallback group
+`reverse=` that result instead of a hardcoded ascending sort. Verified
+live: "Jack & Jill Leader Advanced Prelims"'s non-promoted group now
+reads Brittney Bush (Sum=24.2, the best of that group, closest to the
+callback line) at `place=27` (right after the promoted group's last
+Count, 26) through Michael Blackburn (Sum=0, all `N`s, the true worst)
+at `place=41` -- exactly reversed from before this fix, and MADjam
+2019's own already-correct example (a `Y=1,N=3` table) re-verified
+unchanged. Row count unchanged (137,056). Re-ran the full downstream
+pipeline: identical numbers throughout (601/710 crosswalk match,
+486,711 normalized, 629,636 merged, same 403,558/54,930/149,259/21,889
+routing split) -- like `[60]`, this only ever touches non-final `place`
+values on rows the page gives no Count number for, which
+crosswalk/identity/routing logic doesn't key on. The true scope of rows
+whose `place` actually changed from `[60]`'s output wasn't quantified
+(the pre-fix file wasn't kept) -- likely substantial, given 89% of
+tables were affected, but bounded to each table's own non-promoted
+group only (the promoted group was already correct in both versions,
+since it's always trusted directly from the page's own Count number).
+
+**[65]** 2026-09-18 — **New `partner_name` / `partner_identity` columns in
+`merged_results.csv`: whoever a competitor danced with for that row,
+captured at the SOURCE (`normalize_sources.py`), with a WSDC-placement
+fallback in `merge_wsdc.py` for rows with no scraped source at all.**
+Todd asked for this after using the Flask app's own Partner column
+(same-turn feature, place-based join reconstructed after the fact) --
+before building it this way, worked through a plan first (see the
+in-conversation writeup) that identified why reconstruction-after-the-
+fact has real blind spots a source-level capture doesn't: a shared
+`place` value can't disambiguate which leader pairs with which follower
+when MULTIPLE couples tie there, and danceconvention's carried-forward
+rows (`[51]`/`[54]`) share `place=1` for EVERY competitor who advanced
+past a round, meaning basically none of those could ever resolve via a
+place-based join even though `dc_clean.py` already knows the real
+pairing internally.
+
+Implementation: `split_couple()` (`Crosswalks/dancer_identity.py`,
+unchanged) is the ONE place across all four sources' own `*_slots()`
+functions where the raw `"X and Y"` pairing text is still intact, right
+before it gets discarded after splitting into two rows -- extended each
+`*_slots()` function's return tuple with a 7th element,
+`partner_raw_name`, set on BOTH resulting slots whenever `split_couple()`
+succeeds (blank otherwise -- most commonly a Jack & Jill prelim/semi
+round, which randomly re-draws partners each heat with no fixed pairing
+to capture on any source, confirmed genuinely absent, not a gap). One
+exception found live: danceconvention's switch-division rows never
+called `split_couple()` in the first place (`[48]` -- DC's own
+`competitorRole` field is unreliable for these, so there was never a
+real leader/follower fact to preserve, and by extension no partner fact
+either) -- `partner_raw_name` is unconditionally blank there, a genuine
+per-source asymmetry, not an oversight. `main()` resolves
+`partner_identity` through the exact same `resolve_identity()` /
+`dancer_aliases.csv` machinery `identity` itself already uses.
+
+Guarded against asserting someone partnered themselves, two different
+ways: `partner_of()` skips setting a partner at all when the two split
+names are textually identical (DECISIONS.md [50]'s "Henry Phan and Henry
+Phan" duplicate-data-entry shape, or two different people who both
+happen to carry the source's own identical redaction placeholder, e.g.
+`"******* *******"` on both sides -- can't tell those two cases apart
+from text alone, so both are left blank). A SECOND, rarer case turned up
+only once this was actually run against the full corpus: `identity` and
+`partner_identity` matching even though the raw NAMES were textually
+different -- not a bug in this file, but a pre-existing
+`dancer_aliases.csv` resolution collision (two genuinely different
+people's names both resolving to the same wscid), just never visible
+before there was a `partner` column to expose it. Found live: 5
+couple-pairs (10 rows), e.g. "Raven McCoy" and "Heber Jairo Lopez
+Zalba," both real, clearly different people, both resolving to wscid
+23313. Added a second guard comparing the RESOLVED identities (not just
+the raw text) and blanking both sides when they match, `redacted`
+excepted (that placeholder is shared by design across many different
+real people, so `redacted == redacted` isn't a collision at all). The
+underlying alias-resolution bug itself is flagged here, not
+investigated or fixed -- out of scope for this entry.
+
+For rows with NO scraped source at all (`merge_wsdc.py`'s WSDC-only
+rows), `wsdc_finals` -- the SAME unambiguous-only
+`(event_id, event_date, division_abbr, role, place) -> {wscid}` index
+`load_wsdc_finals_index()` already built for the identity-conflict
+tiebreak, now also passed into `merge_wsdc_source()` -- backfills
+`partner_identity`/`partner_name` by matching the OPPOSITE role at the
+same place; applied both to brand-new WSDC-only rows and to any matched
+row whose scraped source came up with no partner of its own. Verified
+against the whole `wsdc_placements.csv` corpus BEFORE implementing: of
+119,491 WCS finals rows, 116,703 (97.7%) have exactly one opposite-role
+person at that same slot; 2,466 (2.1%) have no one on the other side at
+all (an asymmetric field); 322 (0.3%) are a genuine tie (multiple
+candidates, can't tell which pairs with which) -- both of the latter
+left blank, same "don't guess" principle as everywhere else in this
+pipeline. Verified live post-implementation: of the actual 143,132
+WSDC-only rows in `merged_results.csv`, 89,661 have a genuinely numeric
+place and 87,510 of THOSE (97.6%) got a partner, matching the
+simulation almost exactly; the other 53,471 WSDC-only rows have a
+non-numeric result (`"F"`, finalist-no-rank) and none got a partner --
+correctly so, there's no specific place to match an opposite-role person
+against when the result itself isn't a number.
+
+Corpus-wide: 287,281 of 629,636 merged rows (45.6%) now carry partner
+info, in line with the plan's own ~45% estimate. Zero rows remain
+self-referential by identity (guard verified against the whole corpus
+post-fix). Re-ran the full downstream pipeline: identical numbers
+throughout (486,711 normalized, 629,636 merged, same
+403,558/54,930/149,259/21,889 routing split) -- purely additive, never a
+join key. Scoped to `merged_results.csv` only, per Todd's own request
+(mirrors `[62]`'s `wsdc_result` scoping) -- not propagated to the four
+`Modelling/*.csv` files; easy to add if wanted. The Flask app's own
+`find_partner()` (same-turn feature) becomes redundant once this ships --
+it can read `partner_name`/`partner_identity` straight off the row
+instead of its own per-request join, and will be MORE correct doing so
+(covering danceconvention's carried-forward rows it currently can't) --
+not switched over in this entry, since the app reads from
+`merged_results.csv` directly and Todd hasn't asked for that follow-up
+yet.
+
+**[66]** 2026-09-18 — **Added "Swing In Bloom 2026" (WDR uuid
+`1bfd3bb1-4262-11f0-9a29-0aa72bbce9ea`) to `known_uuids.txt` and scraped
+it -- Todd noticed it showing up as a WSDC-only row (no scraped source)
+and asked why the danceconvention scrape had missed it.** It hadn't:
+`dc_event_editions.csv` has zero events matching "bloom" -- this event
+was never on danceconvention.net at all, it ran on
+worlddanceregistry.com, a different platform entirely, confirmed by the
+URL Todd sent. The real gap was in WDR coverage specifically, and it's
+structural, not a scraping bug: `wdr_discover.py`'s own module docstring
+already documents why -- WDR "has no sitemap, no directory listing and
+no search," so discovery is the union of four imperfect channels
+(Wayback Machine CDX, Common Crawl -- already measured and documented as
+finding "close to zero" for this domain -- a local-cache grep of the
+other three sources' own scraped HTML for stray WDR links, and a manual
+`known_uuids.txt` escape hatch). None of the first three has any way to
+find a brand-new event's UUID before something/someone has archived or
+linked to it publicly -- confirmed live running `wdr_discover.py` after
+adding the UUID: wayback/commoncrawl/local_cache contributed 0 new
+candidates between them, only the manual channel found it. Scraped
+(`wdr_scrape.py harvest`), cleaned (`wdr_results.csv` 4,824 -> 5,490
+rows), and ran the full downstream pipeline: crosswalk match 601/710 ->
+602/711 (the new event itself matched to WSDC), normalized 486,711 ->
+487,523, merged 629,636 -> 630,357, routing
+403,898/54,989/149,581/21,889. Verified live: wscid 8870's two rows for
+this event that were previously WSDC-only placeholders (partner known
+only via the `[65]` WSDC-placement fallback) now show real scraped data
+from `worlddanceregistry` -- including a whole "Goose - Final" division
+that wasn't represented AT ALL before, since it isn't a WSDC ladder
+division and so had no WSDC placement record, fallback or otherwise, to
+stand in for it.
+
+**[67]** 2026-09-23 — **New `Analysis/Todd's Scratch/load_wsdc_clone_backup.py`:
+converts "wsdc clone backup.sql" (a 224MB Navicat/mysqldump export of
+WSDC's own live MySQL database -- 32 tables, `dancers`/`placements`/
+`competitions`/`events`/`tiers`/..., 406,024 rows, sitting on the WSDC
+shared drive) into a native DuckDB file, ATTACHed into "sql
+workspace.ipynb" as a `wsdc_clone` schema (e.g. `wsdc_clone.placements`)
+for Todd to explore.** This is WSDC's own authoritative source data --
+richer and more direct than the public-site scrape `wsdc_dancers.csv`/
+`wsdc_placements.csv` are built from (e.g. `placements` already carries
+`leader_id`/`follower_id`/`leader_points`/`follower_points` directly, no
+reconstruction needed).
+
+`brew install mysql` (the first approach, Todd's own initial choice) hit
+a real blocker: this machine's Command Line Tools are too outdated for
+Homebrew's mysql formula, needing a `sudo` action outside what's
+reasonable to do unilaterally. Todd's direction once that came up:
+parse the dump directly instead, no MySQL server at all.
+
+DuckDB can't read the dump's raw SQL text as-is -- confirmed live,
+its parser rejects MySQL's backtick-quoted identifiers outright
+(`CREATE TABLE ...(\`id\` int...)` is a syntax error) and doesn't apply
+MySQL's backslash string escaping the same way. Rather than regex-edit
+the dump's SQL text into DuckDB-compatible SQL text (real risk of
+subtly corrupting an escaped string, e.g. `'Jack & Jill O\'Rama'`, a
+real value found live in the `audits` table), `load_wsdc_clone_backup.py`
+parses each `CREATE TABLE`/`INSERT` statement itself with a proper
+character-by-character tokenizer (not regex-splitting), converting every
+MySQL literal into a real Python value (`None`/`str`/`int`/`float`/
+`bytes`) and inserting via DuckDB's own parameter binding -- the same
+mechanism DuckDB's driver already uses correctly for `?` placeholders,
+so there's nothing to re-escape by hand at all. One MySQL-specific gap
+found live and handled: MySQL's "zero date" placeholder (`0000-00-00`,
+historically valid there with no strict-mode validation) isn't a valid
+date under standard SQL -- DuckDB rejected it outright on the first
+run ("date field value out of range") -- converted to `NULL`, which is
+what it actually means. MySQL type -> DuckDB type mapping documented in
+the script itself (unsigned ints get DuckDB's own native `UINTEGER`/
+`UBIGINT`/etc rather than widening everything to `BIGINT`; `tinyint` is
+NOT assumed to mean boolean, kept as a plain integer, since this dump
+has at least one column using tinyint values above 1).
+
+Verified live before trusting it: parsed row counts for all 32 tables
+matched the raw file's own `grep -c "^INSERT INTO"` counts exactly (e.g.
+121,495 for `placements`, 28,574 for `dancers`, 147,043 for
+`geonames_cities`) -- zero rows silently dropped or malformed. Spot-
+checked the escaping-sensitive "O'Rama" audit row: round-tripped with
+the apostrophe intact. Output written to
+`config.dest_dir("wsdc_clone_backup")/wsdc_clone_backup.duckdb` --
+outside the git repo entirely (same as every other derived-data output
+in this pipeline), so no `.gitignore` change needed. "sql
+workspace.ipynb"'s load cell now `ATTACH`es this file read-only under
+its own `wsdc_clone` schema (not merged into the notebook's existing
+bare-name tables) specifically so `wsdc_clone.dancers`/
+`wsdc_clone.placements` stay unambiguous against the notebook's own,
+differently-sourced `wsdc_dancers`/`wsdc_placements` CSV tables. Unlike
+every CSV table in this notebook (loaded all-`VARCHAR` on purpose, per
+the notebook's own docstring), `wsdc_clone`'s tables keep their real
+converted types. One-time/manual: re-run `load_wsdc_clone_backup.py` by
+hand if the backup file itself is ever replaced on the shared drive --
+not wired into the regular scrape/clean pipeline, since it's a
+manually-provided external file, not something this repo scrapes
+itself.
+
+**[68]** 2026-09-23 — **New `Analysis/Todd's Scratch/extract_scoring_software.py`:
+scans all 530 files in the "WSDC Results Form" shared-drive folder
+(526 .xlsx + 4 .numbers, "2023 Events".."2026 Events") for each event's
+own "Scoring Software:" field, matches each file to a `wsdc_event_id`
+via its own "Event Name:" field (against `wsdc_event_editions.csv` --
+the same event_id space `merged_results.csv` already uses), and writes
+`scoring_software.csv` (`wsdc_event_id`, `scoring_software` -- Todd's
+own requested two columns, one row per confidently-matched file) plus
+`scoring_software_unmatched.csv` (filename/extracted fields/reason, for
+everything NOT confidently resolved -- logged rather than guessed,
+same discipline as everywhere else in this pipeline).**
+
+Two structural findings before any matching logic: (1) the label's ROW
+position isn't fixed -- confirmed live across a same-day sample spanning
+all four years, at least two real template variants exist (one with an
+extra title row, pushing "Scoring Software:" from row 6 to row 8) -- so
+this searches every cell for the label text rather than reading a fixed
+cell. (2) one real file ("Swing In Bloom wsdc-surcharge-report (22).xlsx")
+has a numeric-typed cell literally containing the text "(None)", which
+`openpyxl` refuses outright ("could not read worksheets... invalid
+XML") -- switched to `python_calamine`, which reads it fine; the 4
+native Apple Numbers files needed `numbers_parser` instead, same
+label-search logic applied to both.
+
+Matching a form's own free-text event name to `wsdc_event_editions.csv`
+turned out to be the harder half of this, and went through three real
+iterations, each triggered by a confirmed live failure, not
+speculation:
+  - **v1** (plain `difflib.SequenceMatcher.ratio()`, year-filtered by
+    the file's own folder): wrong on short/abbreviated names -- "MADjam"
+    scored below threshold against its own registry name, "MADjam (Mid
+    Atlantic Dance Jam)," because ratio penalizes the length mismatch
+    even though it's an exact substring. Worse, sometimes confidently
+    WRONG: "Global Grand Prix Swing Dance Championships 2023" matched
+    "Liberty Swing Dance Championships" over the real answer, "Global
+    Grand Prix - West Coast Swing Reunion," because the two irrelevant
+    events happen to share a longer literal run of characters
+    ("Swing Dance Championships") than the real match shares with its
+    own distinctive brand name.
+  - **v2** (added substring containment, word-set Jaccard overlap, and
+    a shared-leading-word-prefix bonus, keeping the max of all four):
+    fixed the above, but surfaced a NEW failure mode verified live:
+    short strings give plain ratio a lot of undeserved credit from
+    coincidental character overlap -- "Flowstate" vs "Westy Nantes"
+    (two unrelated events) scored 0.57 on ratio alone, clearing the
+    0.55 pass threshold. Fixed by only trusting ratio when both strings
+    are >=12 characters.
+  - **v3** (three more confirmed live cases): a leading "The " defeated
+    substring containment even when everything after it matched exactly
+    ("The Waterloo Ontario Open" vs the registry's own "Waterloo Ontario
+    Open West Coast Swing Championships") -- stripped as a normalization
+    step. Acronym periods split single letters into separate tokens
+    ("C.A.S.H. Bash" -> "c a s h bash," not "cash bash") -- periods now
+    stripped before the generic non-alphanumeric-to-space step. A
+    country abbreviation with no textual relationship to its expansion
+    ("The NZ Open" vs "New Zealand Open") needed an explicit, narrowly-
+    scoped exception -- `ABBREVIATIONS = {"nz": "new zealand"}`, one
+    entry, added only after confirming this exact case, not a
+    speculative dictionary. Also added a word-level superset signal
+    (every word of the shorter name appears somewhere in the longer
+    one, just not contiguously) for cases like "BTO Open" vs the
+    registry's "By-Town Open (BTO)," where the abbreviation sits at the
+    end in parentheses rather than contiguous with the rest.
+
+Verified live before trusting the final run: re-audited every match
+scoring below 0.75 by hand after each iteration (down to a single case
+by v3, "Asia WCS Open 2025" -> "Asia West Coast Swing Open," confirmed
+correct -- it's the only "Asia"-named event in `wsdc_event_editions.csv`
+for 2025 at all). Final tally: 449 of 530 files matched (84.7%), 81
+unmatched and logged -- 67 of those are ALL from 2023 specifically
+(confirmed: 100% of the "no Scoring Software: label found" cases),
+meaning that field was added to the WSDC form template starting in
+2024 and genuinely doesn't exist on the 2023 version, not a parsing
+gap; the remaining 14 are genuine name-matching misses (8 too
+ambiguous to call, e.g. "Capital Swing Convention" (0.92) vs "Swing In
+Capital" (0.92) -- a true tie between two real, plausible events -- 5
+below threshold, 1 file with no "Event Name:" label at all). The same
+`wsdc_event_id` legitimately repeats across multiple rows in the output
+(187 distinct event_ids across 449 rows) -- a recurring event gets one
+row per year/edition matched, and 42 of those ids show more than one
+distinct `scoring_software` value across editions, which is real,
+expected data (an event switching software providers between years),
+not a bug. Output: `config.dest_dir("wsdc_scoring_software")/
+scoring_software.csv` and `.../scoring_software_unmatched.csv`, outside
+the git repo like every other derived output in this pipeline.
+One-time/manual, like `[67]`: re-run by hand if the shared-drive folder
+gets new files.
+
+**[68a]** 2026-09-23 — **`find_label_value()` fix: stops instead of
+misreading the NEXT field's label as this field's value, when the real
+value is genuinely blank.** Found while summarizing `[68]`'s own output
+for Todd: two "ColoradoCountryClassic2026" files (identical form,
+submitted twice) have a genuinely empty "Scoring Software:" cell (a
+paper-scored event, no software used at all), immediately followed on
+the same row by the next field, "Paper/Tablet:" -- the old
+"first non-empty cell to the right" logic kept scanning past the blank
+value cell and returned the literal text "Paper/Tablet:" as if it were
+the scoring software used. Fixed: scanning now stops and returns `None`
+the moment it hits another cell that itself looks like a label (ends
+with `:`), rather than continuing past it. Verified live: both files
+correctly move from `scoring_software.csv` (wrongly showing
+`"Paper/Tablet:"`) to `scoring_software_unmatched.csv` (reason: "no
+'Scoring Software:' label found," accurate -- there genuinely isn't one
+filled in). One real, legitimate `"-"` value (Sea Dance Fest 2024,
+literally entered as their answer, presumably meaning "none/paper") is
+unaffected -- it's followed by more blank cells, not another label, so
+the original "first non-empty cell" logic still correctly reaches and
+returns it. Final count: 447 matched (down 2 from `[68]`'s 449), 83
+unmatched (up 2) -- outputs regenerated.

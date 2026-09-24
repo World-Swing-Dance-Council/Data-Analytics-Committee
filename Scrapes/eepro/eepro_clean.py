@@ -62,6 +62,7 @@ def parse_tables(html, event, url, rej):
     chunks = re.split(r"(<td colspan\s*=\s*['\"]?\d+['\"]?>)", html)
     for i in range(1, len(chunks) - 1, 2):
         body = chunks[i + 1]
+        full_head = strip_tags(body.split("</td>")[0]).replace("&amp;", "&")
         head = strip_tags(body.split("<br>")[0].split("</td>")[0])
         head = head.replace("&amp;", "&")
         m = re.match(r"(.+?)\s*-\s*\d+\s+competed", head)
@@ -81,6 +82,18 @@ def parse_tables(html, event, url, rej):
             if head:
                 rej[(event, head[:80], "unrecognized division header", url)] += 1
             continue
+        # "Count"-header (Y/N/Alt callback) tables state their own point
+        # scale right here in the header cell -- confirmed NOT universal
+        # across the corpus (DECISIONS.md [64]): e.g. "Y=10, ALT1=4.5,
+        # ALT2=4.3, ALT3=4.2, N=0" (a HIGHER sum wins, 3,036 of 3,408
+        # tables) vs "Y=1, ALT1=2.1, ALT2=2.2, ALT3=2.3, N=3" (a LOWER
+        # sum wins, the other 372) -- both share the exact same "lowest
+        # sum used as tiebreaker" boilerplate phrase regardless of which
+        # one actually applies here, so that phrase can't be used to
+        # tell them apart; only the real Y=/N= numbers can.
+        ynm = re.search(r"Y=([\d.]+).*?N=([\d.]+)", full_head)
+        higher_is_better = float(ynm.group(1)) > float(ynm.group(2)) if ynm else None
+
         rows = re.findall(r"<tr>(.*?)</tr>", body, re.S)
         parsed = []
         for r in rows:
@@ -88,7 +101,7 @@ def parse_tables(html, event, url, rej):
                      re.findall(r"<td[^>]*>(.*?)</td>", r, re.S)]
             if cells:
                 parsed.append(cells)
-        yield division, parsed
+        yield division, higher_is_better, parsed
 
 
 def main():
@@ -100,15 +113,21 @@ def main():
     rej = Counter()
     for fn in files:
         slug = fn.split("_")[0]
-        year_m = re.search(r"(\d{4})$", slug)
-        year = year_m.group(1) if year_m else ""
         text = open(os.path.join(CACHE, fn), encoding="utf-8",
                     errors="replace").read()
         em = re.search(r"<H2><center>(.*?)</center></H2>", text, re.S | re.I)
         event = strip_tags(em.group(1)) if em else slug
+        # slug first (the common case, e.g. "bigapple2026" -> 2026) -- a
+        # handful of slugs carry no year at all (e.g.
+        # "palmspringsdanceclassic", 515 rows), so fall back to a 4-digit
+        # year in the event's own heading, which is usually right there
+        # anyway (e.g. "Palm Springs Swing and Hustle Dance Classic -
+        # 2019").
+        year_m = re.search(r"(\d{4})$", slug) or re.search(r"\b(20\d\d)\b", event)
+        year = year_m.group(1) if year_m else ""
         url = "https://eepro.com/results/%s/%s" % (slug, fn.split("_", 1)[1])
 
-        for division, rows in parse_tables(text, event, url, rej):
+        for division, higher_is_better, rows in parse_tables(text, event, url, rej):
             if not rows:
                 rej[(event, division, "empty table", url)] += 1
                 continue
@@ -142,6 +161,14 @@ def main():
             sum_idx = next((i for i, c in enumerate(low) if c.strip() == "sum"), None)
             avg_idx = next((i for i, c in enumerate(low) if c.strip() == "avg"), None)
             site_place_idx = next((i for i, c in enumerate(low) if c.strip() == "place"), None)
+            # "Count"-header tables only (verified against the whole
+            # corpus: every one of the 3,408 of them has both) -- Promote
+            # holds "X" for every advancing row (outright Y or alternate
+            # alike); Alt then narrows an "X" row down to which alternate
+            # rank it is ("ALT1"/"ALT2"/...), blank for an outright Y.
+            # DECISIONS.md [59].
+            promote_idx = next((i for i, c in enumerate(low) if c.strip() == "promote"), None)
+            alt_idx = next((i for i, c in enumerate(low) if c.strip() == "alt"), None)
 
             table_rows = []
             for cells in rows:
@@ -175,31 +202,61 @@ def main():
                 site_place = None
                 if site_place_idx is not None and site_place_idx < len(cells):
                     site_place = cells[site_place_idx].strip() or None
+                promoted = (promote_idx is not None and promote_idx < len(cells)
+                            and cells[promote_idx].strip().upper() == "X")
+                alt_val = None
+                if alt_idx is not None and alt_idx < len(cells):
+                    alt_val = cells[alt_idx].strip().upper() or None
                 table_rows.append({
                     "name": name, "marks": marks, "lead": cells[0].strip(),
                     "sum_val": sum_val, "avg_val": avg_val, "site_place": site_place,
+                    "promoted": promoted, "alt_val": alt_val,
                 })
 
-            # Standard competition rank (RANK(), gaps -- 1,2,2,4, not dense
-            # rank's 1,2,2,3) by Sum for "Count"-header tables --
-            # DECISIONS.md [43]/[44]: that leading cell is ALREADY a
-            # genuine, tie-aware rank in this same gapped convention for
-            # callback-qualifying rows straight from the page (e.g. four
-            # Y-Y-Y competitors all correctly sharing "1", next distinct
-            # rank "5"), but is left BLANK for every eliminated competitor
-            # below the callback line, where this file fell back to plain
-            # row order -- the same row-order-masks-ties bug found on
-            # worlddanceregistry and scoring.dance. Recomputed uniformly
-            # here (not just backfilled) so `place` means the same thing
-            # everywhere in the merged output, matching the convention the
-            # site itself already uses up top rather than mixing it with
-            # something else below.
+            # "Count"-header tables: the leading Count cell is trusted
+            # AS-IS for every promoted row (Promote="X") rather than
+            # recomputed -- DECISIONS.md [60]. It already reflects the
+            # site's real tie handling, which this scrape can't always
+            # reproduce from Sum alone: the page's own footer text reads
+            # "lowest sum used as tiebreaker ... all ties broken by head
+            # judge," and verified against the whole corpus, 2,899 of
+            # 3,408 Count-header tables already show a clean standard
+            # (gapped) rank straight off the page (e.g.
+            # "1,1,1,1,1,1,7,8,8,...,8,18,..."); the rest have some
+            # same-Sum rows broken into distinct consecutive numbers by
+            # something beyond Sum (the head-judge override the footer
+            # text describes), which a Sum-only recomputation could never
+            # reproduce. A standard (gapped) rank by Sum is still computed
+            # for the rows the page gives NO Count number at all --
+            # everyone below the callback line -- continuing the
+            # numbering after the last explicit Count value, in whichever
+            # direction THIS table's own point scale says is better
+            # (`higher_is_better`, parsed from this same header cell's
+            # "Y=.../N=..." legend -- DECISIONS.md [64]). NOT universal:
+            # confirmed live, 3,036 of 3,408 Count-header tables use
+            # "Y=10, ALT1=4.5, ALT2=4.3, ALT3=4.2, N=0" (a HIGHER sum
+            # wins), the other 372 use "Y=1, ALT1=2.1, ALT2=2.2,
+            # ALT3=2.3, N=3" (a LOWER sum wins) -- a previous version of
+            # this code assumed lower-is-better UNIVERSALLY (`[60]`,
+            # verified only against one lower-is-better table), backwards
+            # for the 89% majority: confirmed live, "DC Swing eXperience
+            # 2024"'s "Jack & Jill Leader Advanced Prelims" (a
+            # higher-is-better table) had its single BEST non-promoted
+            # competitor ("Brittney Bush," sum=24.2, the closest of
+            # anyone to the callback line) at `place=41`, dead last of
+            # the non-promoted group, instead of `place=27`, right after
+            # the promoted group.
             rank_by_sum = {}
+            explicit_max = 0
             if is_count_table:
+                explicit_leads = [int(r["lead"]) for r in table_rows
+                                   if r["promoted"] and r["lead"].isdigit()]
+                explicit_max = max(explicit_leads, default=0)
                 sorted_sums = sorted((r["sum_val"] for r in table_rows
-                                       if r["sum_val"] is not None), reverse=True)
+                                       if r["sum_val"] is not None and not r["promoted"]),
+                                      reverse=bool(higher_is_better))
                 for i, score in enumerate(sorted_sums):
-                    rank_by_sum.setdefault(score, i + 1)
+                    rank_by_sum.setdefault(score, explicit_max + i + 1)
 
             # "Competitor"-header (Avg-scored) tables: trust the site's own
             # explicit Place for the top group as-is (it's more precise
@@ -224,7 +281,9 @@ def main():
             place_ctr = 0
             for r in table_rows:
                 place_ctr += 1
-                if is_count_table and r["sum_val"] is not None and rank_by_sum:
+                if is_count_table and r["promoted"] and r["lead"].isdigit():
+                    place = int(r["lead"])
+                elif is_count_table and r["sum_val"] is not None and rank_by_sum:
                     place = rank_by_sum[r["sum_val"]]
                 elif is_avg_table and r["site_place"]:
                     place = int(r["site_place"])
@@ -234,12 +293,25 @@ def main():
                     # place: leading cell if numeric (finals), else running order
                     pm = re.match(r"^(\d+)(st|nd|rd|th)?$", r["lead"])
                     place = int(pm.group(1)) if pm else place_ctr
+                if is_count_table:
+                    if r["alt_val"]:
+                        m = re.match(r"^ALT(\d+)$", r["alt_val"])
+                        callback = "A%s" % m.group(1) if m else r["alt_val"]
+                    else:
+                        callback = "Y" if r["promoted"] else "N"
+                else:
+                    # finals ("Place"-header) and Pro-Am/Average-scored
+                    # ("Competitor"-header) tables carry no advancement
+                    # signal at all -- there's no "next round" to advance
+                    # out of (DECISIONS.md [59]).
+                    callback = ""
                 rows_out.append({
                     "event": event,
                     "event_year": year,
                     "division": division,
                     "place": place,
                     "competitors": r["name"],
+                    "callback": callback,
                     "judge_marks": json.dumps(r["marks"]) if r["marks"] else "",
                     "source_url": url,
                 })
@@ -252,7 +324,7 @@ def main():
             w.writerow([ev, div, why, u, c])
 
     fieldnames = ["event", "event_year", "division", "place", "competitors",
-                  "judge_marks", "source_url"]
+                  "callback", "judge_marks", "source_url"]
     with open(OUT, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=fieldnames)
         w.writeheader()

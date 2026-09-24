@@ -80,6 +80,23 @@ EDITIONS_OUT = os.path.join(DEST, "sd_event_editions.csv")
 MARK_MAP = {"yes": "Y", "no": "N", "alt1": "A1", "alt2": "A2", "alt3": "A3",
             "y": "Y", "n": "N", "a1": "A1", "a2": "A2", "a3": "A3"}
 
+# Stands in for a competitor whose name cell the source page itself left
+# empty -- confirmed live (DECISIONS.md [57]): Boogie By the Bay 2025's
+# "Strictly Intermediate final" has <td class=""></td> for the partner in
+# 2 of its 10 rows, with everything else about the row (bib #, judge
+# marks, wsdc_id, placement) present and real. A distinct, greppable
+# marker rather than silently dropping the slot (which made these rows
+# look solo and left `role` unresolved) or leaving it blank (which reads
+# as "no one was here" instead of "someone was, unnamed").
+MISSING_NAME = "(name not provided)"
+
+# Internal-only placeholder for a blank name-slot cell, used while a
+# table's rows are still being collected -- only resolved to MISSING_NAME
+# (a real missing partner) or dropped (a solo-format table whose template
+# always renders an empty 2nd column) once every row in the table has
+# been seen. See parse_table()'s `saw_real_pair` check.
+BLANK_SLOT = object()
+
 
 def strip_tags(html_str):
     return html_lib.unescape(re.sub(r"<[^>]+>", "", html_str))
@@ -124,16 +141,46 @@ def parse_table(thead_html, tbody_html, is_final, event=None, division=None, url
         for th in re.findall(r"<th[^>]*TITLE=\"([^\"]+)\"[^>]*>", thead_html):
             judges.append(re.sub(r"\s*\(Chiefjudge\)\s*", "", th).strip())
 
-    block_rows = []  # collected first, so a prelim/semi table can be dense-
-    # ranked off the WHOLE table's Sum-of-marks column before place is set
+    raw_rows = []  # (names, wsdcs, marks, place, sum_score, callback) per
+    # row, names possibly containing BLANK_SLOT -- finalized into
+    # block_rows below, once every row in this table has been seen
+    # (DECISIONS.md [57])
+    alt_num = 0  # numbers "alternate"-classed rows in the order they
+    # appear -- verified live (DECISIONS.md [59]): a table's rows are
+    # already in score order, so the first "alternate" row really is the
+    # 1st alternate, the next the 2nd, etc.
     for cls, cells in parse_rows(tbody_html):
         if "is_scratched" in cls or not cells:
             continue
+        cls_norm = cls.strip()
+        # The page itself color-codes each row by outcome (green/yellow/
+        # grey via these classes) -- confirmed live: "callback" (Y),
+        # "alternate" (numbered by appearance order), or no class at all
+        # (N). Finals never carry a meaningful class here (there's no
+        # "next round" to advance out of) -- one stray mislabeled-as-final
+        # page aside (DECISIONS.md [59]), gated on `is_final` rather than
+        # trusted from class alone.
+        if is_final:
+            callback = ""
+        elif cls_norm == "callback":
+            callback = "Y"
+        elif cls_norm == "alternate":
+            alt_num += 1
+            callback = "A%d" % alt_num
+        else:
+            callback = "N"
         names, wsdcs, marks, place, sum_score = [], [], {}, None, None
+        seen_title = False  # name cells always precede the first
+        # TITLE-bearing (judge) cell in a row -- verified live across the
+        # whole page structure -- so this cleanly scopes the blank-name
+        # handling below to the name-cell region only, and never to the
+        # unrelated trailing empty action cell every row also has (after
+        # the placement cell, well past any TITLE cell).
         for cell in cells:
             title = cell_title(cell)
             text = cell_text(cell)
             if title:
+                seen_title = True
                 if text:
                     marks[title.replace(" (Chiefjudge)", "").strip()] = \
                         MARK_MAP.get(text.lower(), text)
@@ -156,11 +203,47 @@ def parse_table(thead_html, tbody_html, is_final, event=None, division=None, url
             if text and not re.match(r"^[\d.\-]+$", text):
                 names.append(text)
                 wsdcs.append(cell_wsdc(cell) or "")
-        names = [n for n in names if n]
-        if not names:
+            elif not text and not seen_title and names:
+                # a blank name-slot cell, but only once this row has
+                # already captured a real name -- i.e. a candidate partner
+                # slot, not the row's only (possibly just-not-yet-reached)
+                # name cell. Whether it's really a missing partner (vs.
+                # e.g. a solo-format division whose page template still
+                # renders an empty second column for every row) can't be
+                # told from this one row alone -- resolved once every row
+                # in the table has been seen, below.
+                names.append(BLANK_SLOT)
+                wsdcs.append("")
+        if not any(n and n is not BLANK_SLOT for n in names):
             if rej is not None:
                 rej[(event, division, "row with no usable competitor-name cell", url)] += 1
             continue
+        raw_rows.append((names, wsdcs, marks, place, sum_score, callback))
+
+    # A blank slot only means "a real partner whose name wasn't entered"
+    # if SOME row in this same table proves it's actually a paired
+    # format -- i.e. has a genuine 2nd name. Verified live (DECISIONS.md
+    # [57]): "Line Dance" final tables render an empty 2nd-name column on
+    # EVERY row (a solo format; the site's table template isn't format-
+    # specific), vs. Boogie By the Bay 2025's "Strictly Intermediate
+    # final", where 8 of 10 rows have a real partner and only 2 are
+    # blank -- real evidence a name was left out. Only the latter shape
+    # gets MISSING_NAME; the former is left exactly as it always was
+    # (solo row, blank slot silently dropped).
+    saw_real_pair = any(
+        sum(1 for n in names if n and n is not BLANK_SLOT) >= 2
+        for names, _, _, _, _, _ in raw_rows
+    )
+
+    block_rows = []  # collected first, so a prelim/semi table can be dense-
+    # ranked off the WHOLE table's Sum-of-marks column before place is set
+    for names, wsdcs, marks, place, sum_score, callback in raw_rows:
+        if saw_real_pair:
+            names = [MISSING_NAME if n is BLANK_SLOT else n for n in names]
+        else:
+            names, wsdcs = zip(*[(n, w) for n, w in zip(names, wsdcs) if n is not BLANK_SLOT]) \
+                if any(n is not BLANK_SLOT for n in names) else ([], [])
+            names, wsdcs = list(names), list(wsdcs)
         if is_final and len(names) >= 2:
             competitors = "%s and %s" % (names[0], names[1])
             wsdc_ids = "|".join(wsdcs[:2])
@@ -170,6 +253,7 @@ def parse_table(thead_html, tbody_html, is_final, event=None, division=None, url
         block_rows.append({
             "competitors": competitors, "wsdc_ids": wsdc_ids,
             "marks": marks, "place": place, "sum_score": sum_score,
+            "callback": callback,
         })
 
     # Standard competition rank (RANK(), gaps -- 1,2,2,4, not dense rank's
@@ -197,6 +281,7 @@ def parse_table(thead_html, tbody_html, is_final, event=None, division=None, url
             "place": place,
             "competitors": r["competitors"],
             "wsdc_ids": r["wsdc_ids"],
+            "callback": r["callback"],
             "judge_marks": json.dumps(r["marks"]) if r["marks"] else "",
         }
 
@@ -236,9 +321,24 @@ def resolve_roles(rows_out, rej):
     reached finals) is left with role="" exactly as before -- not a
     regression, just genuinely unresolvable without a final to compare
     against.
+
+    Falls back to matching on `competitors` text when a group has NO
+    wsdc_id overlap with its final at all (Todd's direction, DECISIONS.md
+    [56]) -- common for newcomer divisions specifically, since a wsdc_id
+    is only issued after a dancer's first WSDC point, so an entire
+    newcomer field can go through scoring.dance with none of its own
+    rows ever linking one, even when a real final with real names to
+    compare against exists right there on the site. Same tied-overlap
+    guard as the id path: if a table's names match BOTH the final's
+    leader names and its follower names, it's rejected as ambiguous
+    rather than guessed at, so a same-name collision (small odds in a
+    single division's field, but not zero) fails safe instead of
+    silently mislabeling a whole table.
     """
     finals_leader = defaultdict(set)
     finals_follower = defaultdict(set)
+    finals_leader_names = defaultdict(set)
+    finals_follower_names = defaultdict(set)
     for r in rows_out:
         if "final" not in r["division"].lower() or r["role"] == "switch":
             continue
@@ -264,6 +364,17 @@ def resolve_roles(rows_out, rej):
             finals_leader[key].add(parts[0])
         if len(parts) >= 2 and parts[1] and not same_person:
             finals_follower[key].add(parts[1])
+        # competitors is always "<leader> and <follower>" for a paired
+        # final row (parse_table's is_final/2-name branch, same position
+        # convention split_couple()/sd_slots() rely on downstream) --
+        # same same-person guard as above, by name instead of id, so a
+        # duplicated-name row can't poison both name sets either.
+        name_parts = r["competitors"].split(" and ", 1)
+        if len(name_parts) == 2:
+            lname, fname = name_parts[0].strip().casefold(), name_parts[1].strip().casefold()
+            if lname and fname and lname != fname:
+                finals_leader_names[key].add(lname)
+                finals_follower_names[key].add(fname)
 
     groups = defaultdict(list)
     for r in rows_out:
@@ -287,6 +398,16 @@ def resolve_roles(rows_out, rej):
             rej[(event, root, "prelim/semi table role ambiguous (tied leader/follower overlap)", urls)] += 1
             continue
         role = "leader" if lov else ("follower" if fov else None)
+        if not role:
+            lname_set = finals_leader_names.get((event, root), set())
+            fname_set = finals_follower_names.get((event, root), set())
+            names = {r["competitors"].strip().casefold() for r in group_rows}
+            lnov, fnov = len(names & lname_set), len(names & fname_set)
+            if lnov and fnov:
+                urls = "|".join(sorted({r["source_url"] for r in group_rows}))
+                rej[(event, root, "prelim/semi table role ambiguous by name (tied leader/follower overlap)", urls)] += 1
+                continue
+            role = "leader" if lnov else ("follower" if fnov else None)
         if role:
             for r in group_rows:
                 r["role"] = role
@@ -346,9 +467,20 @@ def main():
             for row in parse_table(thead_m.group(0) if thead_m else "",
                                     tbody_m.group(0), is_final,
                                     event=event, division=division, url=url, rej=rej):
+                # "X and Y"-format competitors is a fixed pair for this row
+                # (currently only ever produced by parse_table's is_final,
+                # 2-name branch) -- role otherwise stays unset for these
+                # (resolve_roles() only fills in non-final rows), even
+                # though they're just as much a genuine role as
+                # leader/follower/switch. Don't override "switch": a
+                # partnered switch final can also render as "X and Y", and
+                # that's more specific than "couple".
+                row_role = role
+                if not row_role and " and " in row["competitors"]:
+                    row_role = "couple"
                 rows_out.append(dict(row, event=event, event_date=event_date,
                                       division=division, table_index=t_idx,
-                                      role=role, source_url=url))
+                                      role=row_role, source_url=url))
 
     resolve_roles(rows_out, rej)
 
@@ -359,10 +491,17 @@ def main():
         for (ev, div, why, u), c in sorted(rej.items()):
             w.writerow([ev, div, why, u, c])
 
-    fieldnames = ["event", "event_date", "division", "table_index", "place",
-                  "competitors", "wsdc_ids", "judge_marks", "role", "source_url"]
+    # `table_index` stays on each row dict through resolve_roles() above
+    # (it's how a prelim/semi page's two same-page tables get told apart --
+    # see resolve_roles()'s docstring), but nothing downstream of this
+    # file ever reads it back out of the CSV once `role` is resolved, so
+    # it's dropped from the output here rather than carried as dead
+    # provenance (extrasaction="ignore" lets DictWriter skip it without
+    # touching every row dict by hand).
+    fieldnames = ["event", "event_date", "division", "place", "competitors",
+                  "wsdc_ids", "callback", "judge_marks", "role", "source_url"]
     with open(OUT, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=fieldnames)
+        w = csv.DictWriter(f, fieldnames=fieldnames, extrasaction="ignore")
         w.writeheader()
         w.writerows(rows_out)
 

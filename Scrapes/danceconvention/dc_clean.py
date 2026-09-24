@@ -15,6 +15,13 @@ separate per-round PDF scoresheet does, on a different endpoint), so
 judge_marks ships empty for every row rather than partially/incorrectly
 filled in. See ../../DECISIONS.md for why that PDF layer was not built.
 
+`callback` (DECISIONS.md [59]) is a plain advanced-or-not flag derived
+from the own_round/carried_forward split above -- "Y" if this row was
+carried forward (they advanced out of this round), "N" if it's their own
+elimination round, blank for the final (no "next round" to advance out
+of). Never the real Y/A1/A2/A3/N vocabulary the other three sources get
+from actual judge marks -- there are none here to derive it from.
+
 How rounds map to a field, verified by hand on a couple of events:
   - A contest's `rounds` list is ordered LAST round first (final, semi,
     prelims). Each non-final round's `rankings` hold only the competitors
@@ -165,27 +172,46 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
         own_round = [s for s in standing if s[0] == round_idx]
         carried_forward = [s for s in standing if s[0] < round_idx]
 
-        seen_couple_ranks = set()
+        # Keyed on (elim, rank, frozenset({name, partner})), i.e. couple
+        # IDENTITY, not just rank -- a couple's own two mirror entries
+        # (one recorded from each partner's side) share this key and the
+        # second is correctly skipped, but two DIFFERENT couples who
+        # genuinely tie at the same rank have different name-sets and are
+        # NOT confused with each other. A previous version of this code
+        # deduped on bare `rank`, which silently dropped every couple
+        # beyond the first whenever more than one couple tied (verified
+        # live: event 6270420 "All American Jack & Jill" prelims has a
+        # real 9-couple tie at rank 30 that was collapsing to 1 row).
+        # See DECISIONS.md [54].
+        # No per-round scores exist here at all (module docstring), so this
+        # can never be the real Y/A1/A2/A3/N vocabulary the other three
+        # sources' `callback` gets from actual judge marks -- only ever a
+        # plain advanced-or-not flag. Blank for the final (round_idx == 0):
+        # there's no "next round" to advance out of, same convention the
+        # other three sources use for their own finals. DECISIONS.md [59].
+        own_callback = "" if round_idx == 0 else "N"
+        seen_couples = set()
         for elim, role, name, rank, partner in own_round:
             if is_switch:
                 rows_out.append({
                     "event": event_name, "event_date": event_date,
                     "division": base_div, "round": label,
                     "role": "switch", "place": rank, "competitors": name,
+                    "callback": own_callback,
                     "judge_marks": "", "source_url": url,
                 })
             elif partner:
-                if rank in seen_couple_ranks:
-                    continue  # defensive: role is consistent per round in
-                    # practice (verified against the whole cache), so a
-                    # rank should never be offered twice here
-                seen_couple_ranks.add(rank)
+                couple_key = (elim, rank, frozenset((name, partner)))
+                if couple_key in seen_couples:
+                    continue
+                seen_couples.add(couple_key)
                 leader = name if role == "LEADER" else partner
                 follower = partner if role == "LEADER" else name
                 rows_out.append({
                     "event": event_name, "event_date": event_date,
                     "division": base_div, "round": label, "role": "couple",
                     "place": rank, "competitors": "%s and %s" % (leader, follower),
+                    "callback": own_callback,
                     "judge_marks": "", "source_url": url,
                 })
             else:
@@ -193,6 +219,7 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
                     "event": event_name, "event_date": event_date,
                     "division": base_div, "round": label,
                     "role": ROLE_WORD[role], "place": rank, "competitors": name,
+                    "callback": own_callback,
                     "judge_marks": "", "source_url": url,
                 })
 
@@ -203,13 +230,41 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
             # real per-round rank for them here, only for whoever was
             # eliminated in the round itself. Every competitor who advanced
             # past this round is equally tied for 1st in it.
-            rows_out.append({
-                "event": event_name, "event_date": event_date,
-                "division": base_div, "round": label,
-                "role": "switch" if is_switch else ROLE_WORD[role],
-                "place": 1, "competitors": name,
-                "judge_marks": "", "source_url": url,
-            })
+            #
+            # Their partner IS known (it's carried over from their own
+            # elimination round), so pair them into one "couple" row here
+            # too instead of emitting two disconnected individual rows
+            # (DECISIONS.md [54]).
+            if is_switch:
+                rows_out.append({
+                    "event": event_name, "event_date": event_date,
+                    "division": base_div, "round": label,
+                    "role": "switch", "place": 1, "competitors": name,
+                    "callback": "Y",
+                    "judge_marks": "", "source_url": url,
+                })
+            elif partner:
+                couple_key = (elim, rank, frozenset((name, partner)))
+                if couple_key in seen_couples:
+                    continue
+                seen_couples.add(couple_key)
+                leader = name if role == "LEADER" else partner
+                follower = partner if role == "LEADER" else name
+                rows_out.append({
+                    "event": event_name, "event_date": event_date,
+                    "division": base_div, "round": label, "role": "couple",
+                    "place": 1, "competitors": "%s and %s" % (leader, follower),
+                    "callback": "Y",
+                    "judge_marks": "", "source_url": url,
+                })
+            else:
+                rows_out.append({
+                    "event": event_name, "event_date": event_date,
+                    "division": base_div, "round": label,
+                    "role": ROLE_WORD[role], "place": 1, "competitors": name,
+                    "callback": "Y",
+                    "judge_marks": "", "source_url": url,
+                })
 
 
 def main():
@@ -251,7 +306,7 @@ def main():
             w.writerow([ev, div, why, u, c])
 
     fieldnames = ["event", "event_date", "division", "round", "role", "place",
-                  "competitors", "judge_marks", "source_url"]
+                  "competitors", "callback", "judge_marks", "source_url"]
     with open(OUT, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=fieldnames)
         w.writeheader()

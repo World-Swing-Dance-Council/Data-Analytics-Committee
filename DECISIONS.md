@@ -3007,3 +3007,53 @@ via `jupyter nbconvert --execute` with zero errors and zero unexpected
 smoke-tested live: looking up wscid 8870 (Todd Coulthard) against the
 new `03_primary/merge/merged_results.csv` path returned all 51 results
 correctly.
+
+**[70]** 2026-09-24 — **`[69]`'s "group code by source" decision reversed:
+CODE now mirrors the 5-layer convention directly too, not just DATA.**
+Todd's own correction after seeing the resulting tree: `sources/<name>/`
+still put a scrape script and its clean script side by side in one
+folder, which defeated the point of separating "raw" from "intermediate"
+on the code side the same way `[69]` already did on the data side. Fixed
+by creating this repo's own flat `01_raw/` and `02_intermediate/` code
+folders (siblings of the existing `03_primary/`/`05_model_input/`) and
+moving every `*_scrape.py`/`wdr_discover.py`/sidecar file into `01_raw/`,
+every `*_clean.py` into `02_intermediate/`, with the source-prefixed
+filename (`eepro_`, `dc_`, `sd_`, `wdr_`, `wsdc_`) doing the
+disambiguation within each now-flat folder instead of a subfolder --
+verified no filename collisions before moving (`sources/` had none, so
+neither does the flat layout). `extract_scoring_software.py` and
+`load_wsdc_clone_backup.py` land in `02_intermediate/` alongside the
+`*_clean.py` scripts, not `01_raw/` -- consistent with `[69]`'s decision
+that these 2 external sources have no `01_raw/` presence at all (read
+live from the shared drive, write straight to `02_intermediate/`).
+`sources/` removed entirely.
+
+Every moved file is now 1 level deep from repo root instead of 2, so
+every `sys.path.insert` count for the `config` import dropped from two
+`".."` to one; the two doc-comment `../../DECISIONS.md` references (in
+`wdr_discover.py` and `wdr_clean.py`/`dc_clean.py`) became `../`.
+`wdr_discover.py`'s own comment about `known_uuids.txt` living "in this
+folder, not raw/" was reworded -- both scripts now sit in this repo's
+own `01_raw/` code folder, the same name as (but a different location
+from) the DATA root's `01_raw/worlddanceregistry/`, so the old wording
+no longer disambiguated anything.
+
+One real slip during this move, caught immediately, not shipped: the
+first attempt ran every `mv` before the target `01_raw/`/`02_intermediate/`
+code folders existed (they'd never been created, since code never
+mirrored the data layers before `[69]`), so all 15 `mv`s failed --
+but the `rm -rf sources` at the end of that same script ran anyway
+(bash's `set -e` didn't stop it) and deleted the originals, which had
+never actually moved. No data lost: every file was already committed in
+`[69]`'s own commit, so `git checkout -- sources/` restored them intact
+before retrying the move correctly, this time as individually-checked
+`mv` commands rather than one unguarded script.
+
+Verified live: `py_compile` on all 13 moved `.py` files; the config
+import resolves to the real repo-root `config.py` from the new 1-level
+depth; all 5 `*_clean.py` scripts and both external-source scripts
+re-run from their new locations and reproduce the exact same numbers as
+`[69]`'s own verification (137,056/70,959/173,527/5,490/198,939 rows;
+447/83 scoring-software match; all 32 `wsdc_clone` tables); `sql
+workspace.ipynb` re-executed clean. No DATA-side path changed at all --
+this was a pure code-location move, `dest_dir()` calls untouched.

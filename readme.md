@@ -35,9 +35,9 @@ numbers behind every entry.
 
 ## Pipeline stages
 
-1. `sources/<source>/*_scrape.py` — raw pages/JSON, cached to `01_raw/<source>/`
-2. `sources/<source>/*_clean.py` — `01_raw/<source>/` → `02_intermediate/<source>/` (`<source>_results.csv`, `<source>_event_editions.csv`)
-3. `sources/wsdc_results_forms/extract_scoring_software.py` and `sources/wsdc_mysql_backup/load_wsdc_clone_backup.py` — read live from the WSDC shared drive each run (no local raw copy), write straight to `02_intermediate/wsdc_results_forms/` and `02_intermediate/wsdc_mysql_backup/`
+1. `01_raw/<source>_scrape.py` — raw pages/JSON, cached to the data root's `01_raw/<source>/`
+2. `02_intermediate/<source>_clean.py` — data root's `01_raw/<source>/` → `02_intermediate/<source>/` (`<source>_results.csv`, `<source>_event_editions.csv`)
+3. `02_intermediate/extract_scoring_software.py` and `02_intermediate/load_wsdc_clone_backup.py` — read live from the WSDC shared drive each run (no local raw copy), write straight to the data root's `02_intermediate/wsdc_results_forms/` and `02_intermediate/wsdc_mysql_backup/`
 4. `03_primary/crosswalks/event_crosswalk.py` — match scraped events to WSDC editions
 5. `03_primary/crosswalks/dancer_identity.py` — resolve scraped names to WSDC dancer ids
 6. `03_primary/merge/normalize_sources.py` — normalize all 4 scraped sources into one common schema
@@ -47,9 +47,13 @@ numbers behind every entry.
 
 ## Data sources
 
-Each scraped source has its own `_scrape.py` (discovery + raw caching, writing
-to `01_raw/<source>/`) and `_clean.py` (`01_raw/<source>/` -> tidy
-`02_intermediate/<source>/_results.csv`) under `sources/<source>/`.
+Each scraped source has its own `<source>_scrape.py` (discovery + raw
+caching, writing to the data root's `01_raw/<source>/`) under this repo's
+own `01_raw/` folder, and `<source>_clean.py` (data root's `01_raw/<source>/`
+-> tidy `02_intermediate/<source>/_results.csv`) under this repo's own
+`02_intermediate/` folder — code is grouped by pipeline layer, one flat
+folder per stage, with the source-prefixed filename doing the
+disambiguation within it.
 
 ### eepro.com
 - Discovery: per-year index page (`/results/<year>/`); no sitemap. History
@@ -133,20 +137,20 @@ to `01_raw/<source>/`) and `_clean.py` (`01_raw/<source>/` -> tidy
   table — see "Merge, clean and model" below.
 
 ### WSDC results-form spreadsheets (shared drive)
-- `sources/wsdc_results_forms/extract_scoring_software.py` scans every file
+- `02_intermediate/extract_scoring_software.py` scans every file
   in the WSDC shared drive's "WSDC Results Form" folder (530 files, mostly
   `.xlsx` plus a few native Apple Numbers files) for each event's
   "Scoring Software:" field, and matches it to a `wsdc_event_id` against
   `wsdc_event_editions.csv` ([67]/[68]/[68a]).
 - Reads the shared drive live on every run — no local raw copy is kept, per
   Todd's direction (external, manually-maintained sources are not
-  snapshotted into this repo's own `01_raw/`).
+  snapshotted into the data root's own `01_raw/`).
 - Writes `scoring_software.csv` (confidently matched) and
   `scoring_software_unmatched.csv` (logged, not guessed) to
-  `02_intermediate/wsdc_results_forms/`.
+  the data root's `02_intermediate/wsdc_results_forms/`.
 
 ### WSDC MySQL backup (shared drive)
-- `sources/wsdc_mysql_backup/load_wsdc_clone_backup.py` converts WSDC's own
+- `02_intermediate/load_wsdc_clone_backup.py` converts WSDC's own
   database backup ("wsdc clone backup.sql" on the shared drive — 32 tables,
   ~406k rows) into a native DuckDB file, parsing the dump's own SQL text
   directly rather than requiring a local MySQL server ([67]).
@@ -264,18 +268,18 @@ Cutting across all of it:
 Per-source scrape + clean (any order, independent of each other):
 
 ```
-py sources/eepro/eepro_scrape.py               && py sources/eepro/eepro_clean.py
-py sources/danceconvention/dc_scrape.py        && py sources/danceconvention/dc_clean.py
-py sources/scoringdance/sd_scrape.py           && py sources/scoringdance/sd_clean.py
-py sources/worlddanceregistry/wdr_discover.py  && py sources/worlddanceregistry/wdr_scrape.py && py sources/worlddanceregistry/wdr_clean.py
-py sources/wsdc_registry/wsdc_scrape.py        && py sources/wsdc_registry/wsdc_clean.py
+py 01_raw/eepro_scrape.py               && py 02_intermediate/eepro_clean.py
+py 01_raw/dc_scrape.py                  && py 02_intermediate/dc_clean.py
+py 01_raw/sd_scrape.py                  && py 02_intermediate/sd_clean.py
+py 01_raw/wdr_discover.py && py 01_raw/wdr_scrape.py && py 02_intermediate/wdr_clean.py
+py 01_raw/wsdc_scrape.py                && py 02_intermediate/wsdc_clean.py
 ```
 
 The 2 external sources read live from the shared drive, no scrape step:
 
 ```
-py sources/wsdc_results_forms/extract_scoring_software.py
-py sources/wsdc_mysql_backup/load_wsdc_clone_backup.py
+py 02_intermediate/extract_scoring_software.py
+py 02_intermediate/load_wsdc_clone_backup.py
 ```
 
 Then, in order (each depends on the previous stage's output):

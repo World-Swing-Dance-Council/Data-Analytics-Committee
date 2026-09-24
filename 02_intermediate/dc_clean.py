@@ -13,7 +13,7 @@ Reads every cached event under "01_raw/danceconvention"
 No judge marks are extracted here -- this page never carries them (only a
 separate per-round PDF scoresheet does, on a different endpoint), so
 judge_marks ships empty for every row rather than partially/incorrectly
-filled in. See ../../DECISIONS.md for why that PDF layer was not built.
+filled in. See ../DECISIONS.md for why that PDF layer was not built.
 
 `callback` (DECISIONS.md [59]) is a plain advanced-or-not flag derived
 from the own_round/carried_forward split above -- "Y" if this row was
@@ -71,7 +71,7 @@ import re
 import sys
 from collections import Counter, OrderedDict
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import config  # noqa: E402
 
 CACHE = config.dest_dir("01_raw", "danceconvention")

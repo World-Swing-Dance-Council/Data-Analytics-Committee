@@ -40,9 +40,9 @@ Divisions are normalized to WSDC's own controlled vocabulary of
 RECOGNIZED divisions -- NEW/NOV/INT/ADV/ALS/CHMP (the point ladder) plus
 MSTR/SPH (Masters/Sophisticated -- real WSDC divisions, confirmed
 directly by Todd they do NOT count toward the point ladder, but they ARE
-real, WSDC-joinable divisions, routed to their own output bucket
-downstream rather than excluded outright; see 05_model_input/route_competitions.py,
-DECISIONS.md [39]/[49]) -- by keyword search: unlike event names, division
+real, WSDC-joinable divisions, given their own competition_bucket value
+downstream rather than excluded outright; see calculated_fields.py,
+DECISIONS.md [39]/[49]/[72]) -- by keyword search: unlike event names, division
 strings are NOT free-form branding, they're built from a small fixed set
 of level words every platform uses somewhere in the string, so this needed
 far less
@@ -105,9 +105,9 @@ SUPERMAJORITY_MIN_VOTES = 5
 # "MSTR"/"SPH" in wsdc_placements.csv, real nonzero points on WSDC's own
 # site -- confirmed directly by Todd they do NOT count toward the point
 # ladder, but they ARE still genuine WSDC divisions worth recognizing and
-# WSDC-joining, just routed to a separate output bucket downstream --
-# wsdc_event_pointed_OTHER_competitions vs ...LEVELED_competitions in
-# Modelling/route_competitions.py, DECISIONS.md [39]/[49]). Recognition
+# WSDC-joining, just given a separate competition_bucket value downstream
+# -- "wsdc_pointed_other" vs "wsdc_pointed_leveled" in
+# calculated_fields.py, DECISIONS.md [39]/[49]/[72]). Recognition
 # (does this text correspond to a real WSDC division abbreviation) and
 # pointedness (does that abbreviation sit on the point ladder) are
 # deliberately two separate questions now -- WSDC_POINTED_DIVISIONS in

@@ -42,8 +42,9 @@ Every divisionType is captured, not just RANDOM_PARTNER (Jack & Jill) --
 per Todd's direction (DECISIONS.md [38]), this page's own OPEN_COUPLE
 (Strictly), PROAM_*, RANDOM_COUPLE, PERM_COUPLE, SWITCH_JNJ and TEAM
 contests are all real results too; scoping to WCS-pointed J&J happens
-downstream (extract_level()/EXCLUSION_TERMS, and ultimately
-`wsdc_pointed_competition` in 05_model_input/route_competitions.py), not here.
+downstream (extract_level()/EXCLUSION_TERMS, and ultimately the
+"wsdc_pointed_*" competition_bucket values in
+03_primary/merge/calculated_fields.py), not here.
 
 A ranking entry carries `partnerName` whenever its pairing for THAT round
 is a stable, meaningful fact -- always true for RANDOM_PARTNER's own final

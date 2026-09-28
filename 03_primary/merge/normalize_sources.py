@@ -38,13 +38,13 @@ doesn't map to a WSDC division WSDC actually uses (All American, Strictly
 Open, Switch, ...) isn't a lesser version of the same field, it's a
 different kind of division entirely, so it's left blank rather than
 backfilled with raw text. `division` is translated to WSDC's own full
-name ("Advanced," "Masters," ...) only at the very final write step
-(05_model_input/route_competitions.py), since every join key, slot key and
-routing lookup downstream compares on the abbreviation. `is_recognized`
-(bool(division)) is only a text-match candidate signal, used downstream to
-gate which rows attempt a WSDC join -- which of the four final files a
-competition lands in is decided later, from confirmed WSDC evidence only,
-never from this flag.
+name ("Advanced," "Masters," ...) only in `wsdc_division`, a separate
+column merge_wsdc.py adds alongside it (DECISIONS.md [63]), since every
+join key, slot key and competition_bucket lookup downstream compares on
+the abbreviation. `is_recognized` (bool(division)) is only a text-match
+candidate signal, used downstream to gate which rows attempt a WSDC join
+-- a competition's competition_bucket value is decided later, from
+confirmed WSDC evidence only, never from this flag.
 
 `judge_marks`: each source's own judge_marks JSON blob, passed through
 verbatim when the source has it (eepro, scoring.dance, worlddanceregistry)

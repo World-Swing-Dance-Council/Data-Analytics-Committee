@@ -53,9 +53,10 @@ No WCS filter here: scoring.dance also hosts non-WCS events (bachata,
 zouk, ...), and this used to drop an entire event if fewer than 10% of its
 rows linked a WSDC registry id (data-wsdc) -- removed per Todd's direction
 (DECISIONS.md [38]): capture everything at this stage, let the crosswalk
-and `wsdc_pointed_competition` (05_model_input/route_competitions.py) do the actual
-WCS-vs-other-style split downstream, on stronger evidence (a real WSDC
-placement) than an event-level link-density heuristic ever had access to.
+and the "wsdc_pointed_*" competition_bucket values
+(03_primary/merge/calculated_fields.py) do the actual WCS-vs-other-style
+split downstream, on stronger evidence (a real WSDC placement) than an
+event-level link-density heuristic ever had access to.
 
 Usage: py sd_clean.py
 """

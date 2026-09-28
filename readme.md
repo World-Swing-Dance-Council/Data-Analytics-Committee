@@ -43,7 +43,7 @@ numbers behind every entry.
 6. `03_primary/crosswalks/dancer_identity.py` — resolve scraped names to WSDC dancer ids
 7. `03_primary/merge/normalize_sources.py` — normalize all 4 scraped sources into one common schema
 8. `03_primary/merge/merge_wsdc.py` — resolve cross-source conflicts, merge in WSDC as a 5th source
-9. `05_model_input/route_competitions.py` — route into the 4 final competition files
+9. `03_primary/merge/calculated_fields.py` — add `competition_bucket`, the pipeline's final output, `competitions.csv`
 
 
 ## Data sources
@@ -203,7 +203,7 @@ guessed.
 ## Merge, clean and model
 
 What used to be one 800-line file (`Modelling/merge_sources.py`) is now
-three, each a genuinely separate concern ([49]):
+four, each a genuinely separate concern ([49], [72]):
 
 - **`03_primary/merge/normalize_sources.py`** — normalizes all four
   scraped sources into one common per-competitor-per-round schema
@@ -221,27 +221,28 @@ three, each a genuinely separate concern ([49]):
     four — its own placement records are merged in, both flagging overlap
     with scraped rows and adding brand-new rows for placements no scraper
     ever captured (including whole events with zero scraped coverage).
-  - Writes `merged_results.csv` (not yet routed) and `merge_conflicts.csv`
-    (finals slots two sources disagreed on with no WSDC record to settle
-    it, or WSDC and a scraped source both gave a specific, *different*
-    numeric place).
-- **`05_model_input/route_competitions.py`** — routes each competition into
-  ONE of four final files, by CONFIRMED WSDC placement evidence, never by
-  division-text guessing alone ([39]):
-  - `wsdc_event_pointed_leveled_competitions.csv` — WSDC-matched event,
-    confirmed placement, one of the six point-ladder divisions
-    (Newcomer → Champion).
-  - `wsdc_event_pointed_other_competitions.csv` — same, but for WSDC's
-    real, non-laddered divisions (Masters, Sophisticated, Invitational,
-    Juniors, Professional, Teacher).
-  - `wsdc_event_other_competitions.csv` — WSDC-matched event, but no
-    WSDC placement evidence for THIS competition (Strictly, Routine,
-    Pro-Am, ...). Scraped data only, no join attempted.
-  - `non_wsdc_event_competitions.csv` — the event itself never matched a
-    WSDC edition at all. Scraped data only.
+  - Writes `merged_results.csv` (not yet carrying `competition_bucket`)
+    and `merge_conflicts.csv` (finals slots two sources disagreed on with
+    no WSDC record to settle it, or WSDC and a scraped source both gave a
+    specific, *different* numeric place).
+- **`03_primary/merge/calculated_fields.py`** — adds ONE computed column,
+  `competition_bucket`, by CONFIRMED WSDC placement evidence, never by
+  division-text guessing alone ([39]/[72]); every other column passes
+  through `merged_results.csv` unchanged. Writes `competitions.csv`, the
+  pipeline's final output. Values:
+  - `wsdc_pointed_leveled` — WSDC-matched event, confirmed placement, one
+    of the six point-ladder divisions (Newcomer → Champion).
+  - `wsdc_pointed_other` — same, but for WSDC's real, non-laddered
+    divisions (Masters, Sophisticated, Invitational, Juniors,
+    Professional, Teacher).
+  - `wsdc_event_other` — WSDC-matched event, but no WSDC placement
+    evidence for THIS competition (Strictly, Routine, Pro-Am, ...).
+    Scraped data only, no join attempted.
+  - `non_wsdc_event` — the event itself never matched a WSDC edition at
+    all. Scraped data only.
 
 `03_primary/merge/constants.py` holds the handful of things genuinely
-shared between more than one of these three files (the WSDC division-set
+shared between more than one of these files (the WSDC division-set
 constants, and small loader helpers like `read_csv`/`load_wsdc_index`) —
 deliberately not duplicated across them, and deliberately not holding
 anything that's really just one file's own concern.
@@ -292,7 +293,7 @@ py 03_primary/crosswalks/event_crosswalk.py
 py 03_primary/crosswalks/dancer_identity.py
 py 03_primary/merge/normalize_sources.py
 py 03_primary/merge/merge_wsdc.py
-py 05_model_input/route_competitions.py
+py 03_primary/merge/calculated_fields.py
 ```
 
 ## Where else to look

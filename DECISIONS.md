@@ -3094,3 +3094,87 @@ local copy reproduce the exact same numbers as `[69]`'s own verification
 (447 matched/83 unmatched; all 32 `wsdc_clone` tables, same row counts
 per table). `sql workspace.ipynb` re-executed clean against the
 regenerated `.duckdb` file.
+
+**[72]** 2026-09-25 — **`05_model_input/route_competitions.py` replaced
+by `03_primary/merge/calculated_fields.py`: `competition_bucket` is now
+ONE computed column on the merge table, not a reason to split it into
+four separate files.** Todd's own correction after seeing the finished
+tree: a competition's WSDC-evidence category is a per-row fact about
+`merged_results.csv`, the same kind of thing `wsdc_division` (`[63]`)
+already is -- fragmenting the table into four files to express it broke
+the "03_primary is the joined, enriched business-entity table" idea `[69]`
+set up in the first place, and forced every downstream consumer to know
+which of four files to open rather than just filtering one table.
+
+What changed, concretely:
+  - New `03_primary/merge/calculated_fields.py`: reads `merged_results.csv`
+    plus `wsdc_placements.csv`, computes `competition_bucket` with the
+    EXACT same evidence `route_competitions.py` used (`wsdc_index` built
+    from confirmed WSDC placements, independent of which rows happened to
+    join or end up WSDC-only, so a prelim row or an unresolved identity
+    still gets the right bucket by way of any other record in the same
+    (WSDC event, division) competition that does), and writes
+    `competitions.csv` -- every `merged_results.csv` column unchanged,
+    plus that one new column. No column renaming: `route_competitions.py`
+    used to rename `event`->`event_name`, `identity`->`wsdc_id`,
+    `raw_name`->`competitor_name`, `source`->`other_source`,
+    `source_url`->`other_source_url` for its four "final" files; that
+    renaming served no purpose once there's only one output table, so
+    `competitions.csv` keeps `merged_results.csv`'s own native names
+    throughout. It also no longer re-translates `division` to a full
+    name at write time -- `merged_results.csv` already carries that as
+    `wsdc_division` (`[63]`, added by `merge_wsdc.py`), so
+    `load_division_names()` isn't called here at all, removing a
+    redundant computation `route_competitions.py` used to duplicate.
+  - `competition_bucket` values renamed to be self-explanatory out of
+    context (previously the four FILENAMES carried that meaning, so the
+    internal values could be terse): `"leveled"` -> `"wsdc_pointed_leveled"`,
+    `"other"` -> `"wsdc_pointed_other"`, plus `"wsdc_event_other"` and
+    `"non_wsdc_event"` unchanged. Matches naming `competitor 8870
+    history.ipynb` had already independently invented for this exact
+    concept (see below) -- picked over `[72]`'s own draft internal names
+    specifically to match that existing precedent.
+  - `05_model_input/` removed entirely, both code (`route_competitions.py`)
+    and data (the four `wsdc_event_pointed_leveled_competitions.csv`
+    etc. files) -- nothing else used that layer, and Todd confirmed nothing
+    should replace it there; `04_feature/` remains the only intentionally-
+    empty reserved layer.
+  - Every doc-comment cross-reference to `05_model_input/route_competitions.py`
+    across `constants.py`, `merge_wsdc.py`, `normalize_sources.py`,
+    `dancer_identity.py`, `dc_clean.py`, `sd_clean.py` updated to point at
+    `calculated_fields.py`/`competition_bucket` instead (`DECISIONS.md`
+    entries themselves are append-only and were left untouched).
+  - `readme.md`/`schemas.md` updated: the old `## 05_model_input/` schema
+    section is now a `### competitions.csv` subsection under
+    `## 03_primary/merge/`, documented as "same as `merged_results.csv`
+    plus `competition_bucket`" rather than re-listing every column.
+  - Four notebooks updated: `readme.ipynb`'s final cell now does
+    `competitions["competition_bucket"].value_counts()` instead of
+    looping over 4 files; `sql workspace.ipynb`'s `CSV_FILES` swaps the
+    four routed files for one `competitions.csv` entry; `competitor 8870
+    history.ipynb` (which had already independently invented a
+    `competition_bucket` column by concatenating the four files and
+    tagging each with its own bucket name -- exactly the gap this
+    decision closes) now reads `competitions.csv` directly, no
+    concatenation needed; `merged table summaries.ipynb` filters
+    `competitions.csv` by `competition_bucket` into the same three
+    `leveled`/`other_pointed`/`wsdc_event_other` DataFrames its charts
+    already expected, and its `_grouped()` helper's column references
+    updated to `merged_results.csv`'s native names (`wsdc_event_date`,
+    `source`, not the old `event_date`/`other_source`).
+    `wsdc_lookup_app.py` untouched -- it already read `merged_results.csv`
+    directly, never the routed files, so nothing about it needed to
+    change.
+
+Verified live: `calculated_fields.py` reproduces the exact routing
+`route_competitions.py` used to produce, as row COUNTS now grouped by
+`competition_bucket` instead of split across files -- 403,898
+`wsdc_pointed_leveled`, 54,989 `wsdc_pointed_other`, 149,581
+`wsdc_event_other`, 21,889 `non_wsdc_event` (identical to every prior
+verification of this same split, back to `[69]`). Full pipeline re-run
+end to end (crosswalk through `calculated_fields.py`) reproduces every
+number unchanged (602/711 crosswalk; 16,872 resolved/121 conflicts;
+487,523 normalized; 630,357 merged). All 4 notebooks re-executed clean
+via `jupyter nbconvert --execute`; `sql workspace.ipynb`'s new
+`competitions` table loads all 630,357 rows; `wsdc_lookup_app.py`
+smoke-tested live, still returns all 51 results for wscid 8870.

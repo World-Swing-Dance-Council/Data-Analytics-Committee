@@ -6,9 +6,9 @@ placement records as a genuine fifth source. Reads normalized_results.csv
 wsdc_dancers.csv, and writes:
 
   merged_results.csv   every row after cross-source conflict resolution
-                       and the WSDC merge -- NOT yet routed into the four
-                       final competition files (see 05_model_input/
-                       route_competitions.py for that last step).
+                       and the WSDC merge -- not yet carrying
+                       competition_bucket (see calculated_fields.py, this
+                       folder, for that last step).
   merge_conflicts.csv  finals slots where two sources name a DIFFERENT
                        dancer and WSDC has no placement record to settle
                        it, OR WSDC and a scraped source both gave a
@@ -89,8 +89,9 @@ else.
 `wsdc_division` (DECISIONS.md [63]): `division`'s own abbreviation
 (`ADV`, ...) translated to WSDC's full name (`"Advanced"`, ...), added
 alongside `division` rather than replacing it -- `division` itself stays
-the abbreviation here on purpose, since route_competitions.py's routing
-lookup compares on it, and translating it this early would break that.
+the abbreviation here on purpose, since calculated_fields.py's
+competition_bucket lookup compares on it, and translating it this early
+would break that.
 
 `partner_name` / `partner_identity` (DECISIONS.md [65]): normalize_sources.py
 already captures these from a scraped source's own pairing text where one
@@ -367,15 +368,13 @@ def main():
           % len(place_conflicts), flush=True)
 
     # `division` itself is left as the abbreviation here (or blank) --
-    # 05_model_input/route_competitions.py's routing lookup compares on it, so
+    # calculated_fields.py's competition_bucket lookup compares on it, so
     # translating IT any sooner would break that; merged_results.csv is
     # still an intermediate file, not a final output. `wsdc_division`
     # (DECISIONS.md [63]) is a separate, human-readable column added
-    # alongside it instead of replacing it, using the exact same
-    # abbreviation -> full-name lookup route_competitions.py's own
-    # output already uses (`load_division_names()`, constants.py) --
-    # blank wherever `division` itself is blank (an unrecognized
-    # division has no WSDC name to translate to).
+    # alongside it instead of replacing it, using `load_division_names()`
+    # (constants.py) -- blank wherever `division` itself is blank (an
+    # unrecognized division has no WSDC name to translate to).
     for r in merged_out:
         r["wsdc_division"] = division_names.get(r["division"], r["division"])
 

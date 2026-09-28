@@ -225,7 +225,7 @@ One row per (dancer, role, event) result — WSDC's own placement records, treat
 | `role` | `"leader"` or `"follower"` (lowercase — different casing convention from `dc_results.csv`'s `"leaders"`/`"followers"`). |
 | `dance_style` | e.g. `"West Coast Swing"` — this file also carries Lindy results (1,551 of 198,939), filtered out everywhere downstream since no scraped source in this pipeline could ever reach them. |
 | `division_abbr` | WSDC's own division code — `NEW`/`NOV`/`INT`/`ADV`/`ALS`/`CHMP` (point ladder) or `MSTR`/`SPH`/`INV`/`JRS`/`PRO`/`TCH` (real, tracked, non-laddered). This is the vocabulary every join key and routing decision downstream compares on. |
-| `division_name` | The human-readable version of `division_abbr` (e.g. `"Advanced"`) — used only to translate the abbreviation back to a readable name at final write time (`05_model_input/route_competitions.py`). |
+| `division_name` | The human-readable version of `division_abbr` (e.g. `"Advanced"`) — used only to translate the abbreviation into `wsdc_division`, at write time in `merge_wsdc.py`. |
 | `event_id` | WSDC's numeric event id — identifies the FRANCHISE (e.g. "Canadian Swing Championships"), recurs across years. |
 | `event_name` | Event name as WSDC has it. |
 | `event_location` | Free-text location string. |
@@ -331,7 +331,7 @@ One row per scraped event instance that found a confident WSDC match, via roster
 
 ### event_crosswalk_unmatched.csv
 
-One row per scraped event instance that did NOT find a confident WSDC match — kept, never dropped; these events still flow through to `non_wsdc_event_competitions.csv`.
+One row per scraped event instance that did NOT find a confident WSDC match — kept, never dropped; these events still flow through to `competitions.csv` with `competition_bucket="non_wsdc_event"`.
 
 | Column | Description |
 |---|---|
@@ -369,7 +369,7 @@ One row per scraped name where different evidence pointed at genuinely different
 
 ## 03_primary/merge/
 
-Stages 1 and 2 of the merge pipeline (`[49]` — split out of what used to be one file, `Modelling/merge_sources.py`). `constants.py` in this folder holds the small set of things genuinely shared between these files and `05_model_input/route_competitions.py` (the WSDC division-set constants, and loader helpers) — it writes no CSV of its own.
+Three stages of the merge pipeline (`[49]`/`[72]` — split out of what used to be one file, `Modelling/merge_sources.py`). `constants.py` in this folder holds the small set of things genuinely shared between them (the WSDC division-set constants, and loader helpers) — it writes no CSV of its own.
 
 ### normalized_results.csv
 
@@ -402,7 +402,7 @@ Stage 2 output (`merge_wsdc.py`): every row after cross-source identity-conflict
 | Column | Description |
 |---|---|
 | `event_edition_id`, `wsdc_event_id`, `wsdc_event_date`, `event`, `raw_division`, `division`, `round`, `role`, `identity`, `raw_name`, `judge_marks`, `source`, `source_url` | Same as `normalized_results.csv` (`is_recognized` is dropped here — nothing downstream needs it once the WSDC join has already run). |
-| `wsdc_division` (`[63]`) | `division`'s own WSDC abbreviation translated to its full name (e.g. `"ADV"` → `"Advanced"`), added alongside `division` rather than replacing it — `division` itself stays the abbreviation on purpose, since `route_competitions.py`'s routing lookup compares on it. Blank wherever `division` is blank (an unrecognized division has no WSDC name to translate to). |
+| `wsdc_division` (`[63]`) | `division`'s own WSDC abbreviation translated to its full name (e.g. `"ADV"` → `"Advanced"`), added alongside `division` rather than replacing it — `division` itself stays the abbreviation on purpose, since `calculated_fields.py`'s `competition_bucket` lookup compares on it. Blank wherever `division` is blank (an unrecognized division has no WSDC name to translate to). |
 | `partner_identity` / `partner_name` (`[65]`) | Same as `normalized_results.csv` when a scraped source captured one. For a row with NO scraped partner at all (most commonly a brand-new WSDC-only row) this file ALSO backfills both from WSDC's own placement records — matching `(wsdc_event_id, wsdc_event_date, division, OPPOSITE role, place)` against the same unambiguous-only WSDC finals index the identity-conflict tiebreak already uses. Still blank when that's not a single, confident answer either (an asymmetric field with no one on the opposite side at that exact place, a genuine tie, or a non-numeric `place` like `"F"` with no specific slot to match against). |
 | `total_competitors` (`[61]`) | Same as `normalized_results.csv`, passed through unchanged. Blank for a brand-new WSDC-only row appended by the 5th-source merge — no scraped round to count. |
 | `place` | The scraped place, UNLESS it was blank and WSDC supplied one (numeric or `"F"`) — a scraped row's own numeric place is never overwritten. |
@@ -432,37 +432,18 @@ Cases dropped from `merged_results.csv` rather than guessed: two sources disagre
 | `other_place` | *(place conflicts only)* The scraped source's numeric place. |
 | `other_source` / `other_source_url` | *(place conflicts only)* Which scraped source disagreed, and its URL. |
 
----
+### competitions.csv
 
-## 05_model_input/
-
-Stage 3 (`route_competitions.py`): each competition is routed into exactly ONE of four files, by confirmed WSDC evidence only — never by division-text guessing (`[39]`). All four files share the identical schema below; no column encodes which file a row came from (the filename already says that).
+Stage 3 output (`calculated_fields.py`, `[72]` — replaces the old `05_model_input/route_competitions.py`, which used to split this same table into four files by the same evidence below): every `merged_results.csv` column, unchanged, plus one computed column, `competition_bucket` — this is the pipeline's final output.
 
 | Column | Description |
 |---|---|
-| `event_edition_id` | See `normalized_results.csv`. |
-| `wsdc_event_id` | The matched WSDC edition's id, blank if unmatched (only possible in `non_wsdc_event_competitions.csv`). |
-| `event_date` | The matched WSDC edition's own date text. |
-| `event_name` | Event name. |
-| `raw_division` | The untouched, as-scraped division text — blank only for WSDC-only rows (a placement no scraper captured, so there's no scraped page to take text from). |
-| `wsdc_division` | WSDC's own full division name (e.g. `"Advanced"`), translated from the internal abbreviation at write time (`[42]`) — blank when the division doesn't map to a real WSDC one. Recognizing the text and confirming which file a row lands in are deliberately separate questions; text alone is never used to decide the file. |
-| `role` | `"leader"` / `"follower"` / `"switch"` (`[48]`), per-source convention. |
-| `round` | `"prelim"` / `"semi"` / `"final"`. |
-| `total_competitors` (`[61]`) | How many individuals of THIS ROLE competed in this exact round (e.g. `50` leaders vs `62` followers if uneven) — see `normalized_results.csv`'s own docs above for the exact grouping. Blank when WSDC is the only source (no scraped round to count). |
-| `place` | See each source's own `place` docs above for what this means per source — danceconvention's non-elimination-round rows are `1` for everyone who advanced (`[51]`), NOT a judged rank. |
-| `callback` (`[59]`) | This row's advancement signal (`"Y"`/`"A1"`/`"A2"`/.../`"N"`/blank), per-source convention — see each source's own `callback` docs above. Blank when WSDC is the only source (no per-round advancement concept in WSDC's own placement records). |
-| `points` | From WSDC only, blank otherwise. |
-| `wsdc_id` | A real wscid, or a provisional `"n:<slug>"`, or `"redacted"`. |
-| `competitor_name` | Raw competitor name. |
-| `result_from_wsdc` | Whether this row includes WSDC's own placement data. |
-| `result_from_other_source` | Whether this row includes a scraped source's data. |
-| `other_source` | Which scraped platform, blank when WSDC is the only source. |
-| `other_source_url` | That platform's URL for this result, blank when WSDC is the only source. |
-| `judge_marks` | Passed through from the scraped source, blank when WSDC is the only source or the source never carries marks (danceconvention, always). |
+| every column above | Same as `merged_results.csv`, byte-for-byte unchanged — no renaming, no translation redone. |
+| `competition_bucket` (`[39]`/`[72]`) | Which of four confirmed-WSDC-evidence categories this row's competition falls into — never decided by division-text guessing alone. See values below. Computed from `wsdc_index` (same source `merge_wsdc.py`'s own identity-conflict resolution uses) independently of which rows happened to join or end up WSDC-only, so a prelim row or an unresolved identity still gets the right bucket by way of any other record in the same (WSDC event, division) competition that does. |
 
-The four files, and what routes a competition into each one:
+`competition_bucket` values:
 
-- **`wsdc_event_pointed_leveled_competitions.csv`** — WSDC-matched event, WSDC has a confirmed placement for this competition, and it's one of the six point-ladder divisions (Newcomer → Champion). Can produce rows in `merge_conflicts.csv`.
-- **`wsdc_event_pointed_other_competitions.csv`** — same as above, but for WSDC's other real, tracked-but-not-laddered divisions (Masters, Sophisticated, Invitational, Juniors, Professional, Teacher). Same treatment, same conflicts file.
-- **`wsdc_event_other_competitions.csv`** — WSDC-matched event, but THIS competition has no WSDC placement evidence at all (Strictly, Routine, Pro-Am, Switch, ...). Scraped data only, no WSDC join attempted, never produces conflicts.
-- **`non_wsdc_event_competitions.csv`** — the event itself never crosswalk-matched to a WSDC edition at all. Scraped data only, same as above.
+- **`wsdc_pointed_leveled`** — WSDC-matched event, WSDC has a confirmed placement for this competition, and it's one of the six point-ladder divisions (Newcomer → Champion). Can have rows in `merge_conflicts.csv`.
+- **`wsdc_pointed_other`** — same as above, but for WSDC's other real, tracked-but-not-laddered divisions (Masters, Sophisticated, Invitational, Juniors, Professional, Teacher). Same treatment, same conflicts file.
+- **`wsdc_event_other`** — WSDC-matched event, but THIS competition has no WSDC placement evidence at all (Strictly, Routine, Pro-Am, Switch, ...). Scraped data only, no WSDC join attempted, never produces conflicts.
+- **`non_wsdc_event`** — the event itself never crosswalk-matched to a WSDC edition at all. Scraped data only, same as above.

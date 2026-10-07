@@ -20,7 +20,7 @@ import urllib.error
 import urllib.request
 import csv
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 import config  # noqa: E402
 
 UA = "data-analytics-committee-research/1.0 (contact: t2coulth@gmail.com)"

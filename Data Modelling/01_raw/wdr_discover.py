@@ -15,7 +15,7 @@ channels, each of which finds a different subset of event UUIDs:
      links between crawled sites, and nothing public links to these
      UUID-addressed S3 pages, so this channel is expected to contribute
      close to zero here. Kept anyway because it is cheap, harmless, and
-     costs nothing when it comes back empty -- see ../DECISIONS.md.
+     costs nothing when it comes back empty -- see ../../DECISIONS.md.
   3. Local-cache grep -- zero network cost. Event organizers sometimes
      cross-post results across platforms, so this greps the HTML already
      harvested by the eepro/danceconvention/scoringdance scrapers (under
@@ -45,7 +45,7 @@ import time
 import urllib.error
 import urllib.request
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 import config  # noqa: E402
 
 UA = "data-analytics-committee-research/1.0 (contact: t2coulth@gmail.com)"

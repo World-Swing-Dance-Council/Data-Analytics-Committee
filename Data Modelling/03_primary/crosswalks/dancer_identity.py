@@ -69,7 +69,7 @@ import sys
 import unicodedata
 from collections import Counter, defaultdict
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
 import config  # noqa: E402
 
 DATA_ROOT = config.data_root()

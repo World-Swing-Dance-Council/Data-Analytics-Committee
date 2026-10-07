@@ -33,7 +33,7 @@ import sys
 
 import duckdb
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 import config  # noqa: E402
 
 SOURCE = os.path.join(config.dest_dir("01_raw", "wsdc_mysql_backup"), "wsdc_clone_backup.sql")

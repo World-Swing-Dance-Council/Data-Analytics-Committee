@@ -69,7 +69,7 @@ import re
 import sys
 from collections import Counter, OrderedDict, defaultdict
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 import config  # noqa: E402
 
 CACHE = config.dest_dir("01_raw", "scoringdance")

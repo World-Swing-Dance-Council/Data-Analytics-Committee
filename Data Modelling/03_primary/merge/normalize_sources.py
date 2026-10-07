@@ -49,7 +49,7 @@ confirmed WSDC evidence only, never from this flag.
 `judge_marks`: each source's own judge_marks JSON blob, passed through
 verbatim when the source has it (eepro, scoring.dance, worlddanceregistry)
 and empty when it doesn't -- danceconvention never carries judge marks on
-the page it scrapes (see ../../DECISIONS.md entry [2]).
+the page it scrapes (see ../../../DECISIONS.md entry [2]).
 
 `total_competitors` (DECISIONS.md [61]): how many individuals of THIS
 ROLE competed in this exact round -- e.g. 50 leaders vs 62 followers if
@@ -83,7 +83,7 @@ import sys
 import unicodedata
 from collections import Counter
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
 import config  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "crosswalks"))

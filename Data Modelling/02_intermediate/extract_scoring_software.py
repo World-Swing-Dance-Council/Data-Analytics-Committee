@@ -48,7 +48,7 @@ import sys
 from numbers_parser import Document
 from python_calamine import CalamineWorkbook
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 import config  # noqa: E402
 
 FORMS_DIR = config.dest_dir("01_raw", "wsdc_results_forms")

@@ -59,7 +59,7 @@ of scope for that mission, not because it's not useful. Values are `Y`
 collapsed to a plain `N` here, `[59]`: the number is WDR's own internal
 stage/rank index for the eliminated group, not part of the Y/A1/A2/A3/N
 vocabulary the other three sources share), or blank (finals, where
-"advancement" isn't a meaningful concept). See ../DECISIONS.md.
+"advancement" isn't a meaningful concept). See ../../DECISIONS.md.
 
 Usage: py wdr_clean.py
 """
@@ -70,7 +70,7 @@ import re
 import sys
 from collections import Counter, OrderedDict
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 import config  # noqa: E402
 
 CACHE = config.dest_dir("01_raw", "worlddanceregistry")

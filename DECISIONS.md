@@ -3178,3 +3178,337 @@ number unchanged (602/711 crosswalk; 16,872 resolved/121 conflicts;
 via `jupyter nbconvert --execute`; `sql workspace.ipynb`'s new
 `competitions` table loads all 630,357 rows; `wsdc_lookup_app.py`
 smoke-tested live, still returns all 51 results for wscid 8870.
+
+**[73]** 2026-10-08 — **danceconvention divisions only get a WSDC
+`division` when DC's own `divisionType` is `RANDOM_PARTNER` (Jack &
+Jill), not from division-name text alone.** Found from a row Todd flagged:
+Shooba Dooba Swing 2024's "AM Intermediate" final was bucketed
+`wsdc_pointed_leveled` despite having no `wsdc_result` anywhere. Its
+`divisionType` is `PROAM_JNJ`. `extract_level()` exempted
+danceconvention from the J&J-marker text check on the stated grounds that
+"dc_clean.py already filters to divisionType == RANDOM_PARTNER" -- true
+when written, stale since `[38]` made `dc_clean.py` keep every
+divisionType. "am intermediate" carries no "pro", so `PRO_AM_RE` missed it
+too, and it normalized to `INT` -- sharing a `division` with the real
+Intermediate J&J at the same event, so it inherited that competition's
+`competition_bucket`, AND four dancers who made both finals had WSDC's
+placement (`F`, 1 point) attached to their Pro-Am row as well as their
+real J&J row (`merge_wsdc.py` keys on division code, not raw division),
+double-counting points.
+
+Across the whole DC cache, 10 non-`RANDOM_PARTNER` contest names were
+getting a division code: `PROAM_JNJ` "AM/Am Novice", "AM/Am
+Intermediate", "Jack'n'Jill Newcomer"; `OPEN_COUPLE` "WSDC SS Novice",
+"WSDC SS Intermediate", "Master's Choice"; `RANDOM_COUPLE` "Masters J&J".
+
+What changed:
+  - `dc_clean.py` writes a new `division_type` column (DC's
+    `divisionType`, verbatim) on every `dc_results.csv` row.
+  - `extract_level()` takes `division_type`; for danceconvention it
+    replaces the text J&J check with `division_type == "RANDOM_PARTNER"`
+    (exclusions still apply first). Both danceconvention call sites pass
+    it -- `normalize_sources.py`'s `dc_slots()` and `dancer_identity.py`'s
+    own slot extraction, so Pro-Am rows also stop feeding place-based
+    identity triangulation.
+  - `schemas.md` documents the new column.
+
+Verified live (re-ran `dc_clean.py` through `calculated_fields.py`):
+830 rows lost a division code (am novice 221, am intermediate 136,
+master's choice 58, wsdc ss intermediate 9, wsdc ss novice 6, plus the
+same-named-as-real-J&J contests) and moved to `wsdc_event_other`
+(`wsdc_pointed_leveled` -373, `wsdc_pointed_other` -64,
+`wsdc_event_other` +457). One more name resolves (16,872 -> 16,873,
+ekaterina kurganova -> 13811), none changed or lost. Crosswalk unchanged
+(602/711). WSDC placements attached to more than one scraped row: 48 -> 29
+(cross-division 36 -> 17); the remaining 29 are separate problems, not
+division-text ones (wrong-year crosswalk matches, and parallel
+CSDC/AANCE finals of the same competition), handled separately.
+
+**[74]** 2026-10-08 — **Every WSDC placement now attaches to at most one
+scraped competition: one-to-one event crosswalk per source, CSDC/AANCE
+parallel finals excluded, and a `merge_wsdc.py` backstop.** Follow-up to
+`[73]`, which left 29 WSDC placements (58 rows) attached to two scraped
+rows each. Two separate causes, neither about division text:
+
+  1. Two years of one event crosswalked to the same WSDC edition (12 of
+     the 29). `event_crosswalk.py` matches every scraped instance
+     independently against WSDC editions within year+/-1, so when WSDC
+     has no edition for a scraped year, that year's returning regulars
+     still clear the 0.5 recall floor against the NEXT year's edition. All
+     four pairs were danceconvention, the earlier year always the weaker
+     match: Australasian WCS & Zouk Champs 2016 (0.600) vs 2017 (0.960),
+     Shooba Dooba Swing 2017 (0.500) vs 2018 (0.708), Shakedown Swing 2017
+     (0.562) vs 2018 (0.906), The Australian Classic 2024 (0.686) vs 2025
+     (0.829). Worse than the double-attached points: `dancer_identity.py`
+     triangulated the wrong year's finalists onto real wscids by place --
+     "kjell schwab" (2016) and "lachlan mcinnes" (2017) were both 12897.
+     (`[23]` cited Shakedown Swing 2017 -> August 2018 as a correct "one
+     year off" match; it was only unchallenged because the 2018 instance
+     hadn't been scraped yet.)
+  2. Parallel finals for a different points body alongside WSDC's own (17
+     of the 29): eepro's Capital Swing 2026 "Jack & Jill <level> Finals
+     (CSDC)" next to "... (WSDC)" for Novice/Intermediate/Advanced, and
+     worlddanceregistry's Meet Me in St. Louis 2023 "Jack & Jill - AANCE
+     Final - Intermediate - Final" next to the plain Intermediate final.
+     Same dancers, different placings, same division code.
+
+What changed:
+  - `event_crosswalk.py`: new `one_to_one()` pass after matching -- per
+    (source, WSDC edition), only the highest-recall instance keeps the
+    match; the other goes to `event_crosswalk_unmatched.csv` with a
+    reason naming who took it. Not retried against its next-best
+    candidate (the true edition for its year is what's missing). Sharing
+    an edition ACROSS sources is still allowed (two platforms covering one
+    event).
+  - `dancer_identity.py`: "csdc" and "aance" added to `EXCLUSION_TERMS`.
+    Checked first against every source's live division names: they match
+    only the 9 CSDC eepro divisions and 2 AANCE worlddanceregistry ones
+    (the second being an AANCE Strictly, already blank).
+  - `merge_wsdc.py`: `wsdc_join_key()` factored out of
+    `merge_wsdc_source()`, plus a new `wsdc_displaced_rows()` backstop --
+    when one WSDC placement is claimed from more than one scraped
+    competition (source, event_edition_id, raw_division, role), only the
+    competition with the most WSDC matches overall keeps it; the rest stay
+    scraped-only. `main()` prints how many rows it displaced (0 live).
+    Deliberately scoped to CROSS-competition claims only: a first version
+    picked one owner row per key, which also swept up 149 rows where one
+    wscid appears TWICE in the same final and silently changed their
+    existing place-conflict handling (190 -> 2 conflicts). Those are a
+    separate, pre-existing identity problem (two scraped names resolving
+    to one wscid within one final), left as they were.
+
+Verified live (re-ran `event_crosswalk.py` through `calculated_fields.py`):
+crosswalk 602 -> 598/711 (exactly the four earlier-year instances);
+dancer_aliases 16,873 -> 16,898 resolved, conflicts 121 -> 97, 6 names
+moved off a wrong-year wscid (kjell schwab 12897 -> 7898, emma priest,
+ingrid van der aa, sergey bessonov, valeriya glukhova re-resolved; paul
+crane now unresolved); merge place conflicts 190 -> 151. WSDC placements
+attached to more than one scraped competition: 36 (pre-`[73]`) -> 0.
+`competition_bucket` vs. pre-`[73]`: `wsdc_pointed_leveled` -1,095,
+`wsdc_pointed_other` -101, `wsdc_event_other` +176, `non_wsdc_event` +973.
+
+**[75]** 2026-10-08 — **Manual division overrides: new
+`DIVISION_OVERRIDES` table, first entry BTO Open 2023's "pre-novice jack
+and jill (wsdc nc)" -> `NEW` (Newcomer).** Todd's correction: at WSDC 324
+April 2023 (danceconvention event 7252340, By-Town Ontario Open), the
+"pre-novice ... (wsdc nc)" contest IS WSDC's Newcomer division. The text
+rule read "novice" and assigned `NOV`, which was wrong two ways: the
+contest's 11-per-role final matched 0 of WSDC's Novice placements, and
+all 15 of WSDC's Newcomer placements there (5 leader / 10 follower) were
+left WSDC-only with nothing scraped to join to.
+
+No general rule fits ("pre-novice" isn't a WSDC term and "nc" isn't
+reliably Newcomer elsewhere), so this is a per-contest override rather
+than a new keyword:
+  - `dancer_identity.py`: `DIVISION_OVERRIDES`, keyed on (source,
+    native_event_id, raw division text as written by *_clean.py) -> WSDC
+    abbreviation, and `level_for(source, row)`, which checks it before
+    falling back to `extract_level()`. Every per-source slot function in
+    `dancer_identity.py` and `normalize_sources.py` (8 call sites) now goes
+    through `level_for()`, so identity triangulation and the merge always
+    agree. Overrides bypass `extract_level()`'s exclusion and J&J checks
+    deliberately -- they're the human answer.
+  - `schemas.md`: `division` notes the override precedence.
+
+Verified live (re-ran `dancer_identity.py` through `calculated_fields.py`):
+the contest now carries `NEW`; 13 of WSDC's 15 Newcomer placements at the
+event join to it (9 follower, 4 leader; 2 stay WSDC-only). Every row
+outside `wsdc:324:April 2023` is byte-identical to the previous run, and
+`dancer_aliases.csv` is unchanged.
+
+**[76]** 2026-10-08 — **Censored contests: new `CENSORED_CONTESTS` set,
+first entry Simply Adelaide West Coast Swing 2024's Novice J&J
+(danceconvention 8355090 -> WSDC 330 November 2024).** Todd's call:
+danceconvention's own page doesn't display these Novice finals properly,
+and the data is too irregular to use. Confirmed in the data: the scraped
+"final" (24 follower / 6 leader rows) holds only elimination standings
+(places 23-38), none of WSDC's 25 real Novice finalists (5 numbered
+couples + 15 `F` followers / 5 `F` leaders), and joined 0 WSDC placements.
+
+Different from a `[75]` override -- there is no correct division to
+assign; the rows themselves are unusable:
+  - `dancer_identity.py`: `CENSORED_CONTESTS`, same (source,
+    native_event_id, raw division) key as `DIVISION_OVERRIDES`, and
+    `drop_censored(source, rows)`, applied right after every results
+    `read_csv()` -- both of `dancer_identity.py`'s passes (placement
+    triangulation, plain name match) and `normalize_sources.py`. A
+    censored contest neither appears in `normalized_results.csv` nor votes
+    on anyone's wscid (its fake places could otherwise triangulate names
+    onto the wrong finalists).
+  - WSDC's own placements for the competition are untouched -- they still
+    arrive through `merge_wsdc.py` as WSDC-only rows, so the competition
+    stays in `competitions.csv` with WSDC's authoritative result.
+  - Not applied in `event_crosswalk.py`: the censored contest's
+    competitors really did attend, so they still count toward roster
+    recall.
+
+Verified live (re-ran `dancer_identity.py` through `calculated_fields.py`):
+exactly 30 danceconvention rows dropped (70,959 -> 70,929); the
+competition now shows WSDC's 25 placements only, all
+`wsdc_pointed_leveled`; every other row in `competitions.csv` identical
+to the previous run; `dancer_aliases.csv` unchanged.
+
+**[77]** 2026-10-08 — **`round` gains a fourth value, `"quarter"`, and
+worlddanceregistry's numbered prelim rounds are labeled by counting back
+from the final.** Todd's convention for how competitions name rounds: the
+first round is always "prelims", and "quarters"/"semis" are only used
+when the field needs them -- final; prelims -> finals; prelims -> semis ->
+finals; prelims -> quarters -> semis -> finals. Until now
+`normalize_sources.py` only knew prelim/semi/final, so every quarterfinal
+was silently labeled `prelim`.
+
+What changed:
+  - `round_bucket_from_text()` (eepro, scoringdance, worlddanceregistry's
+    final label) recognizes "quarter", checked before "final" so a "Quarter
+    Final" label can never read as the final itself.
+  - `dc_slots()` maps `dc_clean.py`'s existing positional `"quarters"`
+    label to `quarter` instead of collapsing it into `prelim`. All 4
+    danceconvention 4-round J&J contests were checked against DC's own
+    `roundName` ("Quarterfinals", "Quarters", "1/4 ") -- positional labels
+    were right in every case.
+  - worlddanceregistry never labels semis or quarters, only "Prelim Round
+    N" before "Final". New `wdr_prelim_rounds()`/`wdr_round()` apply the
+    convention: per contest (source_url + division text before " - Prelim
+    Round N"), the last numbered round is the semi when there are 2+, the
+    one before it the quarter when there are 3+, the rest stay prelim.
+    `main()` computes this per row before `wdr_slots()` runs, since one row
+    alone can't see how many rounds its contest had.
+  - Final-only guards: `dancer_identity.py`'s three text-based finals
+    checks now reject "quarter" as well as "semi"; `sd_clean.py`'s three
+    `"final" in division` checks go through a new `is_final_page()` that
+    rejects "quarter". Neither had a live case (scoring.dance writes
+    "quarter", not "quarterfinal"), so `sd_clean.py`'s output is
+    byte-identical -- they only stop a future "quarterfinal" label from
+    silently becoming a final.
+  - `schemas.md`'s `round` documents the four values and the convention.
+
+Verified live (re-ran `sd_clean.py`, then `dancer_identity.py` through
+`calculated_fields.py`): 6,493 rows moved off `prelim` -- danceconvention
+447 -> quarter, eepro 2,626 -> quarter, scoringdance 2,764 -> quarter,
+worlddanceregistry 559 -> semi and 97 -> quarter. Round totals now prelim
+291,295 / quarter 5,934 / semi 66,265 / final 266,773. No `final` row
+changed, so WSDC matching, place conflicts (151), `competition_bucket`
+counts and `dancer_aliases.csv` are all identical. The only other column
+that moved is `total_competitors` on 1,168 danceconvention rows -- a
+correction: DC's prelim and quarter rounds share one raw_division, so
+`[61]`'s field size was counting both rounds together (e.g. 197 = 129
+prelim + 68 quarter) until they became separate rounds.
+
+**[78]** 2026-10-08 — **scoring.dance prelim/semi/quarter tables take the
+clear-majority role when they overlap both sides of the final, instead of
+being rejected outright.** Found from a row Todd flagged: Bavarian Open
+2024 (WSDC 233 September 2024) Newcomer J&J prelim had 19 rows with no
+role. `resolve_roles()` (`[41]`/`[56]`) tags each unlabeled table by
+matching its competitors against the same division's final, and rejected
+any table matching BOTH final leaders and final followers. Here one dancer,
+Moritz Stender, entered both roles -- he's in both prelim tables and
+followed in the final -- so the leaders' table matched 10 final leaders
+and 1 final follower and was rejected; the followers' table (0 leader
+matches) resolved normally.
+
+Measured across the full scoring.dance corpus before changing anything:
+only 6 tables were rejected this way. Bavarian Open was the only lopsided
+one; the other 5 are "Role Rotation" J&J contests at Bachata events
+(4-5 vs 4-5 matches, 245 rows), where dancers swap roles by design and a
+blank role is the right answer.
+
+What changed: new `majority_role()` in `sd_clean.py`, used by both the
+wsdc_id and name paths of `resolve_roles()` -- one side only -> that side
+(unchanged); both sides -> the majority, but only when it has at least
+`MAJORITY_MIN_MATCHES` (3) matches and `MAJORITY_MIN_SHARE` (75%) of all
+matches; otherwise still rejected to `sd_rejections.csv` as before.
+
+Verified live (re-ran `sd_clean.py`, then `dancer_identity.py` through
+`calculated_fields.py`): exactly 19 `sd_results.csv` rows changed (Bavarian
+Open 2024 Newcomer prelim, blank -> `leader`), no other column or row
+moved; ambiguous-role rejections 6 -> 5 (the Role Rotation tables). In
+`competitions.csv` the same 19 rows changed and nothing else -- field sizes
+now 19 leaders / 28 followers; `dancer_aliases.csv`, WSDC matching and
+bucket counts unchanged.
+
+**[79]** 2026-10-08 — **"johnvitational" removed from `EXCLUSION_TERMS`:
+Liberty Swing's Champions J&J finals (2023-2026) now carry `CHMP`, joining
+their own prelims.** Todd flagged WSDC 96 (Liberty Swing Dance
+Championships) `CHMP` as missing finals for 2023-2026. The finals were
+never missing from the scrape -- all four are in `eepro_results.csv`
+(9-11 couples each, from `jjfinals.html` in 2023/2024,
+`jjchampionsfinals.html` in 2025, and the bottom of the combined
+`jjchampions.html` page in 2026). Liberty names that final "Jack & Jill
+Champions (Johnvitational) Finals", and "johnvitational" -- inherited from
+wcs_elo's `EXCLUSION_TERMS`, never discussed here -- blanked its
+`division`, while the same competition's "Jack & Jill Leader/Follower
+Champions Prelims" got `CHMP`. So any `division = 'CHMP'` query saw
+prelims with no final.
+
+"johnvitational" appears nowhere else in the corpus (only these 4
+finals). Removing the term lets the text rule read "Champions" -> `CHMP`;
+"invitational" stays excluded (and isn't a substring of "johnvitational").
+
+WSDC itself has NO `CHMP` placements at Liberty for 2023-2026 (every other
+division is there), so these finals stay scraped-only: no `wsdc_result`,
+no `points`, and the whole competition remains `wsdc_event_other`, same as
+the prelims already were.
+
+Verified live (re-ran `dancer_identity.py` through `calculated_fields.py`):
+exactly 78 `competitions.csv` rows changed (`division` blank -> `CHMP`, the
+four finals), nothing else; `dancer_aliases.csv`, WSDC matching and bucket
+counts unchanged.
+
+**[80]** 2026-10-08 — **A competition's first round is always `prelim`:
+`relabel_missing_prelims()` fixes sites that called a two-round
+competition's first round a "semi".** Todd flagged 7 competitions whose
+rounds read `[final, semi]` with no prelim -- by `[77]`'s convention
+(prelims always come first; semis/quarters only when needed) the "semi"
+is really the prelim. Checked against the source pages first: Capital
+Swing 2019 (eepro) Intermediate/Advanced have only "Semis" tables on a
+page that carries prelims for every other division; Palm Springs NYE 2018
+(eepro) leaders had only a "Semis" table while followers had prelims ->
+semis; Warsaw Halloween Swing 2019's own scoring.dance index lists a Novice
+semi and final, no prelim. In each case no earlier round exists to find.
+
+Todd's direction: a general rule, not per-contest overrides and not a new
+output column. `normalize_sources.py`'s new `relabel_missing_prelims()`
+runs over all normalized rows (before `total_competitors`): per (source,
+event_edition_id, division, role), `division` set, if no `prelim` exists
+the non-final rounds are relabeled counting back from the final (semi ->
+prelim; quarter, semi -> prelim, semi). Grouped by division code because
+eepro/scoringdance name every round's page differently; `raw_division`
+still carries the site's own wording. Every relabel is printed.
+Per-role on purpose -- Palm Springs leaders become prelim while its
+followers keep prelim -> semi.
+
+Verified live (re-ran `normalize_sources.py` through
+`calculated_fields.py`): the rule found exactly Todd's 7 competitions and
+nothing else -- 199 rows `semi` -> `prelim`; no other column changed; no
+`[final, semi]` competitions remain. WSDC matching, conflicts and bucket
+counts unchanged.
+
+**[81]** 2026-10-09 — **`extract_role()` ignores "Leader Tier N"/"Follower
+Tier N" phrases, so eepro's tiered WSDC finals split their couples.**
+Found by the new data quality notebook's check 7.4 ("couples kept as one
+person"). Some eepro events name their finals with WSDC tier metadata for
+both roles, e.g. "Jack & Jill Advanced Finals (WSDC) - Leader Tier 4,
+Follower Tier 4" or "... Finals - Leader Tier 5/Follower Tier 5".
+`extract_role()` took the first role word it found ("follower"), so the
+page was treated as single-role and every "A and B" couple on it became ONE
+follower row named after both people -- 19 WSDC finals (236 couple rows)
+across NEW..CHMP, MSTR and SPH, only 93 of them matching WSDC, and
+`dancer_identity.py` had tied 93 such couple strings to a wscid.
+
+Fix: `LEADER_TIER_RE` strips "(leader|follower)s? tier N" before the role
+check, so a tier-only mention no longer marks a page single-role and its
+couples split leader-first like any other final. Deliberately narrow:
+eepro's Pro-Am ("AM Follower PRO Leader") and Hi-Lo ("HI Leader LO
+Follower") pages also name both roles, but there the pairing IS the
+format and couple order isn't guaranteed leader-first, so they're left
+as they were (non-WSDC, `division` blank). Same function feeds both
+`dancer_identity.py`'s finals triangulation and `normalize_sources.py`.
+
+Verified live (re-ran `dancer_identity.py` through `calculated_fields.py`):
+the 236 couple rows became 236 leader + 236 follower rows, 438 of 472 now
+matching a WSDC placement (was 93 of 236), none left unsplit;
+`dancer_aliases.csv` lost exactly the 93 couple-string aliases and gained
+4 real names (16,898 -> 16,809); the WSDC-only rows those finals now
+absorb disappeared accordingly; every other change is those dancers' own
+rows at the same events picking up identities. Place conflicts (151) and
+displaced placements (0) unchanged.

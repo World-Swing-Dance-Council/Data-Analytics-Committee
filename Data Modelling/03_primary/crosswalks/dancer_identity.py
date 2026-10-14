@@ -161,13 +161,26 @@ JNJ_MARKERS = ["jack and jill", "j&j", "jack & jill", "jack&jill",
 # live corpus's switch divisions currently do, but this closes that gap
 # defensively rather than relying on it staying that way).
 EXCLUSION_TERMS = [
-    "junior", "invitational", "johnvitational",
+    # "johnvitational" removed (DECISIONS.md [79]): it's Liberty Swing's own
+    # name for its Champions J&J FINAL ("Jack & Jill Champions
+    # (Johnvitational) Finals", 2023-2026), fed by ordinary "Champions
+    # Prelims" -- excluding it orphaned the finals from their own prelims.
+    # "invitational" stays: "johnvitational" doesn't contain it.
+    "junior", "invitational",
     "lindy", "shag", "hustle", "country", "two-step", "two step",
     "zouk", "salsa", "bachata", "cha cha",
     "ctst", "c2st", "stage", "show", "vintage", "retro", "contemporary",
     "criss cross", "criss-cross", "routine", "rising star",
     "strictly", "classic", "showcase", "legends", "switch",
     "non_wsdc", "non-wsdc",
+    # Parallel finals placed for a DIFFERENT points body alongside the
+    # real WSDC final of the same division (DECISIONS.md [74]): eepro's
+    # Capital Swing 2026 "Jack & Jill Advanced Finals (CSDC)" next to
+    # "... (WSDC)", worlddanceregistry's Meet Me in St. Louis 2023
+    # "Jack & Jill - AANCE Final - Intermediate - Final" next to the plain
+    # Intermediate final. Same dancers, different placings -- left in, they
+    # share the WSDC final's division code and claim its WSDC results too.
+    "csdc", "aance",
 ]
 # "pro[\s-]*am" catches ProAm/Pro-Am/Pro Am; "\bpro\b.*\bam\b" separately
 # catches eepro's own "Pro Lead/Am Follow J&J ..." / "Pro Follow/Am Lead
@@ -212,29 +225,34 @@ def is_redacted(name):
     return bool(re.match(r"^[*\s]+$", str(name)))
 
 
-def extract_level(division, source=None):
+def extract_level(division, source=None, division_type=None):
     """WSDC division abbreviation for a recognized Jack & Jill division
     (point-ladder OR Masters/Sophisticated -- see LEVEL_KEYWORDS), or None.
     Beyond matching a level keyword: (1) not an excluded format/style
     (Pro-Am, Strictly, Routine, a non-WCS dance style, ...) -- checked
     first, unconditionally; (2) an explicit Jack & Jill marker (JNJ_MARKERS)
-    must be present -- UNLESS source == "danceconvention", whose own
-    dc_clean.py already filters to divisionType == RANDOM_PARTNER (Jack &
-    Jill) before any row reaches this file, so its bare level-only labels
-    ("novice", "wsdc newcomer", ...) are guaranteed J&J already and don't
-    need the text marker repeated (verified against live data: every one of
-    danceconvention's 802 marker-less rows is a bare level word or a
-    "wsdc <level>"/"non_wsdc <level>" prefix, never a competing format --
-    the other three sources carry no such structural guarantee, so for them
-    a bare "Advanced"-looking label with no J&J marker is left unresolved
-    rather than assumed). A division matching more than one level keyword
-    (e.g. "Advanced/All-Star") is an unratable mixture UNLESS it's
+    must be present -- UNLESS source == "danceconvention", which instead
+    requires its own structural divisionType (`division_type`, carried
+    through by dc_clean.py) to be RANDOM_PARTNER (Jack & Jill). DC's bare
+    level-only labels ("novice", "wsdc newcomer", ...) carry no text marker
+    at all, so the text test can't be used there; and since dc_clean.py
+    keeps every divisionType (DECISIONS.md [38]), the text alone also can't
+    tell a real J&J from a same-named Pro-Am ("AM Intermediate",
+    PROAM_JNJ) or couples contest ("WSDC SS Novice", OPEN_COUPLE) -- the
+    gap DECISIONS.md [73] closes. The other three sources carry no such
+    structural field, so for them a bare "Advanced"-looking label with no
+    J&J marker is left unresolved rather than assumed. A division matching
+    more than one level keyword (e.g. "Advanced/All-Star") is an unratable
+    mixture UNLESS it's
     specifically the All-Star/Champion equivalence WSDC treats as one
     division -- same rule wcs_elo's clean.py uses."""
     d = str(division).lower()
     if is_excluded_division(d):
         return None
-    if source != "danceconvention" and not any(m in d for m in JNJ_MARKERS):
+    if source == "danceconvention":
+        if division_type != "RANDOM_PARTNER":
+            return None
+    elif not any(m in d for m in JNJ_MARKERS):
         return None
     found = {abbr for kw, abbr in LEVEL_KEYWORDS if kw in d}
     if len(found) > 1:
@@ -242,8 +260,17 @@ def extract_level(division, source=None):
     return found.pop() if found else None
 
 
+LEADER_TIER_RE = re.compile(r"\b(?:leader|follower)s?\s+tier\s*\d+", re.I)
+
+
 def extract_role(division):
-    d = str(division).lower()
+    """"leader"/"follower" when the division name says the page holds only
+    one role, else None. "Leader Tier N"/"Follower Tier N" phrases are
+    stripped first: they're WSDC tier metadata on two-role pages (eepro's
+    "Jack & Jill Advanced Finals (WSDC) - Leader Tier 4, Follower Tier 4"),
+    not the page's role -- read as a role, every "A and B" couple on the
+    page became one "follower" (DECISIONS.md [81])."""
+    d = LEADER_TIER_RE.sub("", str(division)).lower()
     if "follower" in d:
         return "follower"
     if "leader" in d:
@@ -291,17 +318,72 @@ NATIVE_ID_FN = {
 }
 
 
+# Hand-verified corrections where a division's own text maps to the WRONG
+# WSDC division (or none) and no general rule can tell -- keyed on
+# (source, native_event_id, raw division text exactly as the source's
+# *_clean.py writes it) -> WSDC division abbreviation. Applied by
+# level_for(), so both this file's triangulation and normalize_sources.py
+# see the same answer. Each entry needs its own evidence and DECISIONS.md
+# reference.
+DIVISION_OVERRIDES = {
+    # By-Town Ontario Open (BTO Open) 2023 -> WSDC 324 April 2023. "pre-novice
+    # ... (wsdc nc)" is WSDC's NEWCOMER division (Todd's correction), not
+    # Novice: WSDC has 5 leader / 10 follower Newcomer placements here that
+    # matched nothing, while this 11-per-role final matched 0 of WSDC's
+    # Novice placements as NOV. DECISIONS.md [75].
+    ("danceconvention", "7252340", "pre-novice jack and jill (wsdc nc)"): "NEW",
+}
+
+
+# Contests whose scraped results are too irregular to use at all --
+# same (source, native_event_id, raw division) key as DIVISION_OVERRIDES.
+# Their rows are dropped by drop_censored() before identity triangulation
+# AND normalization, so they neither appear in normalized_results.csv nor
+# vote on anyone's wscid. WSDC's own placements for the same competition
+# are untouched: they still arrive in merge_wsdc.py as WSDC-only rows.
+CENSORED_CONTESTS = {
+    # Simply Adelaide West Coast Swing 2024 -> WSDC 330 November 2024.
+    # danceconvention's own page doesn't display the Novice finals properly
+    # (Todd's call): its "final" holds only elimination standings, places
+    # 23-38, none of WSDC's 25 actual Novice finalists, and joined 0 WSDC
+    # placements. DECISIONS.md [76].
+    ("danceconvention", "8355090", "novice jack and jill"),
+}
+
+
+def drop_censored(source, rows):
+    """`rows` minus any belonging to a CENSORED_CONTESTS entry."""
+    native_id_fn = NATIVE_ID_FN[source]
+    return [r for r in rows
+            if (source, native_id_fn(r.get("source_url", "") or ""), r["division"])
+            not in CENSORED_CONTESTS]
+
+
+def level_for(source, row):
+    """WSDC division abbreviation for one cleaned results row, or None:
+    a DIVISION_OVERRIDES entry when one matches, else extract_level() with
+    the source-specific inputs it needs."""
+    native_id = NATIVE_ID_FN[source](row.get("source_url", "") or "")
+    override = DIVISION_OVERRIDES.get((source, native_id, row["division"]))
+    if override:
+        return override
+    if source == "danceconvention":
+        return extract_level(row["division"], source="danceconvention",
+                             division_type=row["division_type"])
+    return extract_level(row["division"])
+
+
 # --------------------------------------------------- per-source finals rows
 
 def eepro_final_slots(row):
     division = row["division"]
-    if not re.search(r"\bfinals?\b", division, re.I) or re.search(r"\bsemi", division, re.I):
+    if not re.search(r"\bfinals?\b", division, re.I) or re.search(r"\b(semi|quarter)", division, re.I):
         return []
     try:
         place = int(row["place"])
     except (TypeError, ValueError):
         return []
-    level = extract_level(division)
+    level = level_for("eepro", row)
     if not level:
         return []
     role = extract_role(division)
@@ -320,7 +402,7 @@ def dc_final_slots(row):
         place = int(row["place"])
     except (TypeError, ValueError):
         return []
-    level = extract_level(row["division"], source="danceconvention")
+    level = level_for("danceconvention", row)
     if not level:
         return []
     role = row.get("role")
@@ -336,13 +418,13 @@ def dc_final_slots(row):
 
 def sd_final_slots(row):
     division = row["division"]
-    if not re.search(r"\bfinals?\b", division, re.I) or re.search(r"\bsemi", division, re.I):
+    if not re.search(r"\bfinals?\b", division, re.I) or re.search(r"\b(semi|quarter)", division, re.I):
         return []
     try:
         place = int(row["place"])
     except (TypeError, ValueError):
         return []
-    level = extract_level(division)
+    level = level_for("scoringdance", row)
     if not level:
         return []
     couple = split_couple(row["competitors"])
@@ -357,13 +439,13 @@ def sd_final_slots(row):
 def wdr_final_slots(row):
     division = row["division"]
     last = division.split(" - ")[-1]
-    if not re.search(r"\bfinals?\b", last, re.I) or re.search(r"\bsemi", division, re.I):
+    if not re.search(r"\bfinals?\b", last, re.I) or re.search(r"\b(semi|quarter)", division, re.I):
         return []
     try:
         place = int(row["place"])
     except (TypeError, ValueError):
         return []
-    level = extract_level(division)
+    level = level_for("worlddanceregistry", row)
     if not level:
         return []
     couple = split_couple(row["competitors"])
@@ -438,7 +520,7 @@ def main():
             evidence[name].append(note)
 
     for source, path in RESULTS.items():
-        rows = read_csv(path)
+        rows = drop_censored(source, read_csv(path))
         print("%s: %d rows" % (source, len(rows)), flush=True)
         native_id_fn = NATIVE_ID_FN[source]
         final_slots_fn = FINAL_SLOTS_FN[source]
@@ -483,7 +565,7 @@ def main():
     # method 3: plain name match for anything still unresolved
     resolved_names = set(votes)
     for source, path in RESULTS.items():
-        rows = read_csv(path)
+        rows = drop_censored(source, read_csv(path))
         for row in rows:
             couple = split_couple(row.get("competitors", ""))
             names = couple if couple else [norm_name(row.get("competitors", ""))]

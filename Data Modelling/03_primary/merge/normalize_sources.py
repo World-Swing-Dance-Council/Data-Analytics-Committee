@@ -81,14 +81,14 @@ import os
 import re
 import sys
 import unicodedata
-from collections import Counter
+from collections import Counter, defaultdict
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
 import config  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "crosswalks"))
 from dancer_identity import (  # noqa: E402
-    extract_level, extract_role, split_couple, norm_name, is_redacted, NATIVE_ID_FN)
+    level_for, drop_censored, extract_role, split_couple, norm_name, is_redacted, NATIVE_ID_FN)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from constants import read_csv  # noqa: E402
@@ -142,6 +142,14 @@ def load_aliases():
 # comparison against the Flask app's place-based approach it replaces).
 
 def round_bucket_from_text(text):
+    """prelim / quarter / semi / final from a division or round label.
+    Competitions name rounds counting back from the final: the first
+    round is always "prelims", and "quarters"/"semis" only appear when the
+    field is big enough to need them (DECISIONS.md [77]). "quarter" and
+    "semi" are checked BEFORE "final" so a "Quarter Final"/"Semi Final"
+    label is never mistaken for the final itself."""
+    if re.search(r"\bquarter", text, re.I):
+        return "quarter"
     if re.search(r"\bsemi", text, re.I):
         return "semi"
     if re.search(r"\bfinals?\b", text, re.I):
@@ -168,7 +176,7 @@ def eepro_slots(row):
         place = int(row["place"])
     except (TypeError, ValueError):
         place = None
-    level = extract_level(division)
+    level = level_for("eepro", row)
     callback = row.get("callback", "")
     # "Switch"/"Switchly"/"Switch It Up"/"Switch Role" divisions
     # (DECISIONS.md [48]): leader/follower swaps dynamically within the
@@ -194,12 +202,12 @@ def eepro_slots(row):
 
 def dc_slots(row):
     round_ = row.get("round", "")
-    bucket = "final" if round_ == "final" else ("semi" if round_ == "semis" else "prelim")
+    bucket = {"final": "final", "semis": "semi", "quarters": "quarter"}.get(round_, "prelim")
     try:
         place = int(row["place"])
     except (TypeError, ValueError):
         place = None
-    level = extract_level(row["division"], source="danceconvention")
+    level = level_for("danceconvention", row)
     role = row.get("role")
     callback = row.get("callback", "")
     # dc_clean.py already tags every row of a switch contest role="switch"
@@ -231,7 +239,7 @@ def sd_slots(row):
         place = int(row["place"])
     except (TypeError, ValueError):
         place = None
-    level = extract_level(division)
+    level = level_for("scoringdance", row)
     callback = row.get("callback", "")
     # sd_clean.py already tags every row (final or not) of a switch
     # division role="switch" (DECISIONS.md [48]) -- checked before the
@@ -255,16 +263,86 @@ def sd_slots(row):
     return [(bucket, level, role, place, row["competitors"], callback, None)]
 
 
+def relabel_missing_prelims(rows):
+    """The first round of a competition is always a prelim (DECISIONS.md
+    [77]/[80]), so a competition with no `prelim` at all had its first
+    round mislabeled by the site -- e.g. Capital Swing 2019's two-round
+    Intermediate/Advanced, where the first round's page says "Semis".
+    Per (source, event_edition_id, division, role), with `division` set:
+    when no prelim exists, the non-final rounds are relabeled counting
+    back from the final (semi -> prelim; quarter, semi -> prelim, semi).
+    Grouped by division code, not raw_division, because eepro/scoringdance
+    name every round's page differently. Prints each relabel."""
+    rounds = defaultdict(set)
+    for r in rows:
+        if r["division"] and r["round"] != "final":
+            rounds[(r["source"], r["event_edition_id"], r["division"], r["role"])].add(r["round"])
+    relabel = {}
+    for key, present in rounds.items():
+        if "prelim" in present:
+            continue
+        ordered = [x for x in ("quarter", "semi") if x in present]
+        target = ["prelim"] if len(ordered) == 1 else ["prelim", "semi"]
+        relabel[key] = dict(zip(ordered, target))
+    n = 0
+    for r in rows:
+        m = relabel.get((r["source"], r["event_edition_id"], r["division"], r["role"]))
+        if m and r["round"] in m:
+            r["round"] = m[r["round"]]
+            n += 1
+    print("relabeled %d rows in %d competition(s) with no prelim:" % (n, len(relabel)), flush=True)
+    for (source, ed, division, role), m in sorted(relabel.items()):
+        print("  %s %s %s %s: %s" % (source, ed, division, role,
+              ", ".join("%s -> %s" % kv for kv in m.items())), flush=True)
+
+
+WDR_PRELIM_ROUND_RE = re.compile(r" - Prelim Round (\d+)\b")
+
+
+def wdr_prelim_rounds(rows):
+    """(source_url, contest) -> how many "Prelim Round N" rounds that
+    contest ran, where contest is the division text before " - Prelim
+    Round N". worlddanceregistry never labels semis or quarters, only
+    numbered prelim rounds before the final -- see wdr_round()."""
+    out = {}
+    for r in rows:
+        m = WDR_PRELIM_ROUND_RE.search(r["division"])
+        if m:
+            key = (r.get("source_url", ""), r["division"][:m.start()])
+            out[key] = max(out.get(key, 0), int(m.group(1)))
+    return out
+
+
+def wdr_round(row, prelim_rounds):
+    """worlddanceregistry's round, counting back from the final the way
+    competitions name rounds (DECISIONS.md [77]): the LAST numbered prelim
+    round is the semi when there are 2+, the one before it the quarter
+    when there are 3+, and the rest stay prelim -- e.g. Prelim Round 1/2/3
+    -> prelim/quarter/semi. Anything else (the final, a single prelim
+    round) reads straight off the label."""
+    division = row["division"]
+    m = WDR_PRELIM_ROUND_RE.search(division)
+    if m:
+        n = prelim_rounds[(row.get("source_url", ""), division[:m.start()])]
+        rounds_from_end = n - int(m.group(1))
+        if rounds_from_end == 0 and n >= 2:
+            return "semi"
+        if rounds_from_end == 1 and n >= 3:
+            return "quarter"
+        return "prelim"
+    last = division.split(" - ")[-1]
+    return round_bucket_from_text(last if round_bucket_from_text(last) != "prelim"
+                                  else division)
+
+
 def wdr_slots(row):
     division = row["division"]
-    last = division.split(" - ")[-1]
-    bucket = round_bucket_from_text(last if round_bucket_from_text(last) != "prelim"
-                                     else division)
+    bucket = row["round_bucket"]  # set by main() via wdr_round()
     try:
         place = int(row["place"])
     except (TypeError, ValueError):
         place = None
-    level = extract_level(division)
+    level = level_for("worlddanceregistry", row)
     callback = row.get("callback", "")
     # See eepro_slots()/sd_slots() -- same "switch" convention (DECISIONS.md
     # [48]), checked before the couple-split below for the same reason.
@@ -306,8 +384,12 @@ def main():
 
     all_rows = []
     for source, path in RESULTS.items():
-        rows = read_csv(path)
+        rows = drop_censored(source, read_csv(path))
         print("%s: %d raw rows" % (source, len(rows)), flush=True)
+        if source == "worlddanceregistry":
+            prelim_rounds = wdr_prelim_rounds(rows)
+            for row in rows:
+                row["round_bucket"] = wdr_round(row, prelim_rounds)
         native_id_fn = NATIVE_ID_FN[source]
         slots_fn = SLOTS_FN[source]
         for row in rows:
@@ -349,6 +431,8 @@ def main():
                     "judge_marks": row.get("judge_marks", ""),
                     "source": source, "source_url": row.get("source_url", ""),
                 })
+
+    relabel_missing_prelims(all_rows)
 
     # How many individuals (this role only, e.g. 50 leaders vs 62
     # followers if uneven -- Todd's direction) competed in this exact

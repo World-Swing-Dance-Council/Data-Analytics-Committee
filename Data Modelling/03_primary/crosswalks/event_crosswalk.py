@@ -94,6 +94,13 @@ Steps:
      events within a country/region. The idea is sound in general, it just
      doesn't rescue small-market cases, which is why the word-overlap guard
      below is the one actually implemented.)
+  5. One-to-one per source (one_to_one(), DECISIONS.md [74]): when two
+     instances from the SAME source land on the same WSDC edition, only the
+     higher-recall one keeps it; the other is unmatched. This is what
+     ultimately decides the Shakedown Swing case above -- once the real
+     2018 instance was scraped (recall 0.906 against the August 2018
+     edition), the 2017 instance's 0.562 "one year off" match turned out to
+     be a WSDC edition that already belonged to a different year.
 
 Couple rows ("Name1 and Name2") are split into individual names before
 comparison, since the WSDC roster is per-individual.
@@ -294,6 +301,44 @@ def match_instance(row, rosters, wsdc_editions):
     return None
 
 
+def one_to_one(matched):
+    """Keep at most ONE scraped instance per (source, WSDC edition) -- the
+    highest-recall one -- and return (kept, displaced). match_instance()
+    scores each instance on its own against every WSDC edition within
+    year+/-1, so when WSDC has no edition for a scraped year, that
+    instance's regulars can still clear the floor against the NEXT year's
+    edition (e.g. Shakedown Swing 2017, recall 0.562, landed on WSDC's
+    August 2018 edition alongside Shakedown Swing 2018 itself, recall
+    0.906). Both instances then join the same WSDC placements downstream,
+    and dancer_identity.py triangulates the wrong year's names onto real
+    wscids. A displaced instance is left unmatched rather than retried
+    against its next-best candidate: the true edition for its year is
+    exactly what's missing from WSDC. Across sources, sharing an edition is
+    expected (two platforms covering the same event) and left alone.
+    DECISIONS.md [74]."""
+    best = {}
+    for m in matched:
+        key = (m["source"], m["matched_wsdc_event_id"], m["matched_wsdc_event_date"])
+        if key not in best or m["recall"] > best[key]["recall"]:
+            best[key] = m
+    kept, displaced = [], []
+    for m in matched:
+        key = (m["source"], m["matched_wsdc_event_id"], m["matched_wsdc_event_date"])
+        winner = best[key]
+        if m is winner:
+            kept.append(m)
+            continue
+        displaced.append({
+            "source": m["source"], "native_event_id": m["native_event_id"],
+            "scraped_event_name": m["scraped_event_name"], "scraped_date": m["scraped_date"],
+            "n_scraped_competitors": m["n_scraped_competitors"], "source_url": m["source_url"],
+            "reason": "best match WSDC %s (%s, recall %.3f) already taken by %s (recall %.3f)"
+                      % (m["matched_wsdc_event_id"], m["matched_wsdc_event_date"], m["recall"],
+                         winner["scraped_event_name"], winner["recall"]),
+        })
+    return kept, displaced
+
+
 def confidence_tier(method, recall):
     if method == "wsdc_id":
         return "id"
@@ -337,6 +382,14 @@ def main():
                 unmatched.append(dict(base,
                     reason="no WSDC edition within year+/-1 cleared recall >= %.2f"
                            % RECALL_FLOOR))
+
+    matched, displaced = one_to_one(matched)
+    unmatched.extend(displaced)
+    if displaced:
+        print("one-to-one: %d instance(s) lost a shared WSDC edition to a "
+              "higher-recall instance from the same source" % len(displaced), flush=True)
+        for d in displaced:
+            print("  %s %s -> %s" % (d["source"], d["scraped_event_name"], d["reason"]), flush=True)
 
     os.makedirs(DEST, exist_ok=True)
     with open(OUT, "w", newline="", encoding="utf-8") as f:

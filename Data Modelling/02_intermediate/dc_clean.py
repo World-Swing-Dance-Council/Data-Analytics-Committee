@@ -44,7 +44,12 @@ per Todd's direction (DECISIONS.md [38]), this page's own OPEN_COUPLE
 contests are all real results too; scoping to WCS-pointed J&J happens
 downstream (extract_level()/EXCLUSION_TERMS, and ultimately the
 "wsdc_pointed_*" competition_bucket values in
-03_primary/merge/calculated_fields.py), not here.
+03_primary/merge/calculated_fields.py), not here. Each row carries its
+contest's own `division_type` (DC's divisionType, verbatim) so that
+downstream scoping can key on the platform's structural J&J fact
+(RANDOM_PARTNER) rather than on division-name text alone -- the name
+alone can't tell "AM Intermediate" (PROAM_JNJ) from a real Intermediate
+J&J (DECISIONS.md [73]).
 
 A ranking entry carries `partnerName` whenever its pairing for THAT round
 is a stable, meaningful fact -- always true for RANDOM_PARTNER's own final
@@ -131,6 +136,7 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
     individual rule."""
     cname = contest.get("contestName", "")
     base_div = norm_division_name(cname)
+    div_type = contest.get("divisionType", "")
     # "Switch"/"Switchly"/"Switch Roles"/"Switch It Up" contests (DECISIONS.md
     # [48]): leader/follower swaps dynamically within the dance, so DC's own
     # `competitorRole` is meaningless for these -- confirmed live, EVERY
@@ -196,7 +202,7 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
             if is_switch:
                 rows_out.append({
                     "event": event_name, "event_date": event_date,
-                    "division": base_div, "round": label,
+                    "division": base_div, "division_type": div_type, "round": label,
                     "role": "switch", "place": rank, "competitors": name,
                     "callback": own_callback,
                     "judge_marks": "", "source_url": url,
@@ -210,7 +216,7 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
                 follower = partner if role == "LEADER" else name
                 rows_out.append({
                     "event": event_name, "event_date": event_date,
-                    "division": base_div, "round": label, "role": "couple",
+                    "division": base_div, "division_type": div_type, "round": label, "role": "couple",
                     "place": rank, "competitors": "%s and %s" % (leader, follower),
                     "callback": own_callback,
                     "judge_marks": "", "source_url": url,
@@ -218,7 +224,7 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
             else:
                 rows_out.append({
                     "event": event_name, "event_date": event_date,
-                    "division": base_div, "round": label,
+                    "division": base_div, "division_type": div_type, "round": label,
                     "role": ROLE_WORD[role], "place": rank, "competitors": name,
                     "callback": own_callback,
                     "judge_marks": "", "source_url": url,
@@ -239,7 +245,7 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
             if is_switch:
                 rows_out.append({
                     "event": event_name, "event_date": event_date,
-                    "division": base_div, "round": label,
+                    "division": base_div, "division_type": div_type, "round": label,
                     "role": "switch", "place": 1, "competitors": name,
                     "callback": "Y",
                     "judge_marks": "", "source_url": url,
@@ -253,7 +259,7 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
                 follower = partner if role == "LEADER" else name
                 rows_out.append({
                     "event": event_name, "event_date": event_date,
-                    "division": base_div, "round": label, "role": "couple",
+                    "division": base_div, "division_type": div_type, "round": label, "role": "couple",
                     "place": 1, "competitors": "%s and %s" % (leader, follower),
                     "callback": "Y",
                     "judge_marks": "", "source_url": url,
@@ -261,7 +267,7 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
             else:
                 rows_out.append({
                     "event": event_name, "event_date": event_date,
-                    "division": base_div, "round": label,
+                    "division": base_div, "division_type": div_type, "round": label,
                     "role": ROLE_WORD[role], "place": 1, "competitors": name,
                     "callback": "Y",
                     "judge_marks": "", "source_url": url,
@@ -306,7 +312,7 @@ def main():
         for (ev, div, why, u), c in sorted(rej.items()):
             w.writerow([ev, div, why, u, c])
 
-    fieldnames = ["event", "event_date", "division", "round", "role", "place",
+    fieldnames = ["event", "event_date", "division", "division_type", "round", "role", "place",
                   "competitors", "callback", "judge_marks", "source_url"]
     with open(OUT, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=fieldnames)

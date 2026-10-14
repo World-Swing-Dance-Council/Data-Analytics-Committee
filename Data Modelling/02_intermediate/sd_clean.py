@@ -287,11 +287,48 @@ def parse_table(thead_html, tbody_html, is_final, event=None, division=None, url
         }
 
 
+def is_final_page(division):
+    """True for a final's own results page. A "quarterfinal" page also
+    contains the word "final" but is an earlier round (DECISIONS.md [77])
+    -- not seen live yet (scoring.dance labels them "quarter"), guarded
+    so it can't silently become a final if it ever is."""
+    d = division.lower()
+    return "final" in d and "quarter" not in d
+
+
 def division_root(division):
     """Division text with the trailing round word stripped, so a
     prelim/semi page can be matched back to its own final (e.g. "Novice
     Jack&Jill semi" -> "Novice Jack&Jill", same root as "...final")."""
     return re.sub(r"\s*(prelim|semi|quarter|final)s?\s*$", "", division, flags=re.I).strip()
+
+
+MAJORITY_MIN_MATCHES = 3
+MAJORITY_MIN_SHARE = 0.75
+
+
+def majority_role(leader_overlap, follower_overlap):
+    """(role, ambiguous) for one prelim/semi/quarter table, from how many of
+    its competitors appear as a leader vs. a follower in the same
+    division's final. One side only -> that side. Both sides -> the
+    majority, but only when it's clear: at least MAJORITY_MIN_MATCHES
+    matches and MAJORITY_MIN_SHARE of all of them (DECISIONS.md [78]).
+    Found live: Bavarian Open 2024's Newcomer leaders' table matched 10
+    final leaders and 1 final follower -- one dancer entered both roles --
+    and the old any-overlap-on-both-sides rule left all 19 leaders
+    role-less. A genuine split (the "Role Rotation" contests, 4-5 vs 4-5,
+    where dancers swap roles by design) is still rejected as ambiguous
+    rather than guessed."""
+    if not leader_overlap and not follower_overlap:
+        return None, False
+    if not follower_overlap:
+        return "leader", False
+    if not leader_overlap:
+        return "follower", False
+    top = max(leader_overlap, follower_overlap)
+    if top >= MAJORITY_MIN_MATCHES and top >= MAJORITY_MIN_SHARE * (leader_overlap + follower_overlap):
+        return ("leader" if leader_overlap > follower_overlap else "follower"), False
+    return None, True
 
 
 def resolve_roles(rows_out, rej):
@@ -331,8 +368,8 @@ def resolve_roles(rows_out, rej):
     rows ever linking one, even when a real final with real names to
     compare against exists right there on the site. Same tied-overlap
     guard as the id path: if a table's names match BOTH the final's
-    leader names and its follower names, it's rejected as ambiguous
-    rather than guessed at, so a same-name collision (small odds in a
+    leader names and its follower names without a clear majority
+    (majority_role()), it's rejected as ambiguous rather than guessed at, so a same-name collision (small odds in a
     single division's field, but not zero) fails safe instead of
     silently mislabeling a whole table.
     """
@@ -341,7 +378,7 @@ def resolve_roles(rows_out, rej):
     finals_leader_names = defaultdict(set)
     finals_follower_names = defaultdict(set)
     for r in rows_out:
-        if "final" not in r["division"].lower() or r["role"] == "switch":
+        if not is_final_page(r["division"]) or r["role"] == "switch":
             continue
         key = (r["event"], division_root(r["division"]))
         # positional, NOT `[w for w in ... if w]` -- filtering blanks
@@ -379,7 +416,7 @@ def resolve_roles(rows_out, rej):
 
     groups = defaultdict(list)
     for r in rows_out:
-        if "final" in r["division"].lower() or r["role"] == "switch":
+        if is_final_page(r["division"]) or r["role"] == "switch":
             continue
         key = (r["event"], division_root(r["division"]), r["table_index"])
         groups[key].append(r)
@@ -391,24 +428,24 @@ def resolve_roles(rows_out, rej):
         for r in group_rows:
             wids.update(w for w in r["wsdc_ids"].split("|") if w)
         lov, fov = len(wids & lset), len(wids & fset)
-        if lov and fov:
+        role, ambiguous = majority_role(lov, fov)
+        if ambiguous:
             # this group can span more than one page (a division's prelim
             # AND semi round share a table_index group -- see the grouping
             # above), so there's no single url; list every distinct one.
             urls = "|".join(sorted({r["source_url"] for r in group_rows}))
             rej[(event, root, "prelim/semi table role ambiguous (tied leader/follower overlap)", urls)] += 1
             continue
-        role = "leader" if lov else ("follower" if fov else None)
         if not role:
             lname_set = finals_leader_names.get((event, root), set())
             fname_set = finals_follower_names.get((event, root), set())
             names = {r["competitors"].strip().casefold() for r in group_rows}
             lnov, fnov = len(names & lname_set), len(names & fname_set)
-            if lnov and fnov:
+            role, ambiguous = majority_role(lnov, fnov)
+            if ambiguous:
                 urls = "|".join(sorted({r["source_url"] for r in group_rows}))
                 rej[(event, root, "prelim/semi table role ambiguous by name (tied leader/follower overlap)", urls)] += 1
                 continue
-            role = "leader" if lnov else ("follower" if fnov else None)
         if role:
             for r in group_rows:
                 r["role"] = role
@@ -442,7 +479,7 @@ def main():
         else:
             rej[(event, division, "no date on page", url)] += 1
             event_date = ""
-        is_final = "final" in division.lower()
+        is_final = is_final_page(division)
         # "Switch"/"Switchly"/"Switch It Up"/"Switch Roles" divisions
         # (DECISIONS.md [48]): leader/follower swaps dynamically within the
         # dance, so there's no real leader/follower distinction to resolve

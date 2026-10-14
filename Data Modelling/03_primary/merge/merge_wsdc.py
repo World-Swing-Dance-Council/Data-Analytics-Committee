@@ -179,6 +179,63 @@ def wsdc_partner(wsdc_finals, wsdc_names, event_id, event_date, division_abbr, r
     return partner_id, wsdc_names.get(partner_id, "")
 
 
+def wsdc_join_key(r):
+    """This row's WSDC join key (see "WSDC as a fifth source" above), or
+    None when the row isn't eligible to join at all."""
+    eligible = (
+        r["round"] == "final"
+        and r["is_recognized"]
+        and r["role"]
+        and r["event_edition_id"].startswith("wsdc:")
+        and r["identity"] and not r["identity"].startswith("n:")
+        and r["identity"] != "redacted"
+    )
+    if not eligible:
+        return None
+    return (r["wsdc_event_id"], r["wsdc_event_date"], r["division"], r["role"], r["identity"])
+
+
+def wsdc_displaced_rows(merged_out, wsdc_index):
+    """Indices (into merged_out) of rows that must NOT take their WSDC
+    placement, because another scraped competition has the better claim
+    to it (DECISIONS.md [74]). The join key has no notion of WHICH scraped
+    competition a row came from, only its division code, so a dancer who
+    made two finals sharing one code at the same event (a real J&J final
+    next to a parallel or mislabeled one) would otherwise get WSDC's result
+    and points attached twice. When one placement is claimed from more than
+    one competition -- (source, event_edition_id, raw_division, role) --
+    only the competition that matched the most WSDC placements overall
+    (i.e. the one that is demonstrably WSDC's own) keeps it; ties keep the
+    first in input order. Claims from WITHIN one competition (the same
+    wscid twice in one final) are not this function's business and are
+    left to merge_wsdc_source()'s own place-conflict handling, unchanged.
+    Upstream fixes ([73]'s divisionType check, [74]'s CSDC/AANCE exclusions
+    and one-to-one event crosswalk) leave no live case for this to decide
+    -- it's a backstop, and main() reports how many rows it displaced."""
+    claims = defaultdict(list)
+    for i, r in enumerate(merged_out):
+        key = wsdc_join_key(r)
+        if key and key in wsdc_index:
+            claims[key].append(i)
+
+    def competition(i):
+        r = merged_out[i]
+        return (r["source"], r["event_edition_id"], r["raw_division"], r["role"])
+
+    comp_hits = defaultdict(int)
+    for idxs in claims.values():
+        for c in {competition(i) for i in idxs}:
+            comp_hits[c] += 1
+    displaced = set()
+    for idxs in claims.values():
+        comps = list(dict.fromkeys(competition(i) for i in idxs))
+        if len(comps) < 2:
+            continue
+        winner = max(comps, key=lambda c: comp_hits[c])
+        displaced.update(i for i in idxs if competition(i) != winner)
+    return displaced
+
+
 def merge_wsdc_source(merged_out, wsdc_index, wsdc_names, wsdc_finals):
     """Attach WSDC's own placement records as a fifth source. See the
     module docstring's "WSDC as a fifth source" section for the join-key
@@ -192,24 +249,14 @@ def merge_wsdc_source(merged_out, wsdc_index, wsdc_names, wsdc_finals):
     case, where the scraped number is unambiguously more specific), so
     these are dropped from merged_results.csv entirely and written to
     merge_conflicts.csv instead, same treatment as an identity conflict."""
+    displaced = wsdc_displaced_rows(merged_out, wsdc_index)
     consumed = set()
     out_rows = []
     place_conflicts = []
-    for r in merged_out:
+    for i, r in enumerate(merged_out):
         r = dict(r)
-        eligible = (
-            r["round"] == "final"
-            and r["is_recognized"]
-            and r["role"]
-            and r["event_edition_id"].startswith("wsdc:")
-            and r["identity"] and not r["identity"].startswith("n:")
-            and r["identity"] != "redacted"
-        )
-        key = None
-        wsdc_row = None
-        if eligible:
-            key = (r["wsdc_event_id"], r["wsdc_event_date"], r["division"], r["role"], r["identity"])
-            wsdc_row = wsdc_index.get(key)
+        key = wsdc_join_key(r)
+        wsdc_row = wsdc_index.get(key) if key and i not in displaced else None
         if wsdc_row:
             own_place = r["place"]
             own_has_place = own_place != ""
@@ -355,6 +402,7 @@ def main():
 
     print("merging in WSDC's own placement records as a fifth source...", flush=True)
     n_before = len(merged_out)
+    n_displaced = len(wsdc_displaced_rows(merged_out, wsdc_index))
     merged_out, place_conflicts = merge_wsdc_source(merged_out, wsdc_index, wsdc_names, wsdc_finals)
     conflicts_out.extend(place_conflicts)
     n_both = sum(1 for r in merged_out if r["result_from_wsdc"] and r["result_from_other_source"])
@@ -366,6 +414,8 @@ def main():
           % (n_both, n_wsdc_only, n_other_only), flush=True)
     print("  place conflicts (dropped, WSDC vs scraped both numeric and disagree): %d"
           % len(place_conflicts), flush=True)
+    print("  WSDC placements claimed by 2+ scraped competitions (kept on one, see wsdc_displaced_rows): %d rows displaced"
+          % n_displaced, flush=True)
 
     # `division` itself is left as the abbreviation here (or blank) --
     # calculated_fields.py's competition_bucket lookup compares on it, so

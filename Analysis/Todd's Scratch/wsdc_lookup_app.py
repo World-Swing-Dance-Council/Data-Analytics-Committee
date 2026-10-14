@@ -1,12 +1,12 @@
 """Small local Flask app: type a name or a WSDC id (with live, fuzzy
 suggestions as you type -- e.g. "Todd Coulthard (8870)") and get back
-that dancer's full result history from merged_results.csv, in the exact
+that dancer's full result history from merged_results, in the exact
 format/sort Todd wrote by hand in "sql workspace.ipynb"'s own query
 cell.
 
 Needs `pip install flask` (duckdb is already a dependency of this repo's
-other Analysis notebooks). Loads merged_results.csv into an in-memory
-DuckDB table, and wsdc_dancers.csv into a plain in-memory list for name
+other Analysis notebooks). Loads merged_results into an in-memory
+DuckDB table, and wsdc_dancers into a plain in-memory list for name
 search, ONCE at startup (not per-request -- 629k+ rows for the former, a
 few seconds to load, no reason to redo that on every lookup/keystroke),
 then just queries those same in-memory structures per request. Fine for
@@ -20,7 +20,6 @@ by default, and on this machine something else (a local dev-tooling
 "agent" process) was also holding 5001, so no single hardcoded port
 number is safe to assume free.
 """
-import csv
 import difflib
 import os
 import socket
@@ -31,30 +30,26 @@ from flask import Flask, jsonify, render_template_string, request
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 import config  # noqa: E402
-
-DATA_ROOT = config.data_root()
-MERGED_RESULTS = os.path.join(config.dest_dir("03_primary", "merge"), "merged_results.csv")
-WSDC_DANCERS = os.path.join(DATA_ROOT, "02_intermediate", "wsdc_registry", "wsdc_dancers.csv")
+import catalog  # noqa: E402
 
 app = Flask(__name__)
 
 CON = duckdb.connect()
 CON.execute(
-    "CREATE TABLE merged_results AS SELECT * FROM read_csv(?, all_varchar=true)",
-    [MERGED_RESULTS],
+    "CREATE TABLE merged_results AS SELECT * FROM read_parquet(?)",  # typed (DECISIONS.md [82])
+    [catalog.path("merged_results")],
 )
 
-# wsdc_dancers.csv, not merged_results' own `identity`/`raw_name` --
+# wsdc_dancers, not merged_results' own `identity`/`raw_name` --
 # that's the WSDC registry itself, real names paired with real numeric
 # ids (the same source merge_wsdc.py's own load_wsdc_names() uses), so
 # suggestions never surface a provisional "n:<slug>" identity or a
 # scraped name variant with no real id behind it.
 DANCERS = []
-with open(WSDC_DANCERS, newline="", encoding="utf-8") as f:
-    for r in csv.DictReader(f):
-        name = ("%s %s" % (r["first_name"], r["last_name"])).strip()
-        if name:
-            DANCERS.append({"wscid": r["wscid"], "name": name, "name_lower": name.lower()})
+for r in catalog.load("wsdc_dancers"):
+    name = ("%s %s" % (r["first_name"] or "", r["last_name"] or "")).strip()
+    if name:
+        DANCERS.append({"wscid": r["wscid"], "name": name, "name_lower": name.lower()})
 DANCERS_BY_ID = {d["wscid"]: d for d in DANCERS}
 
 
@@ -108,7 +103,7 @@ def search_dancers(q, limit=15):
 # though the pipeline itself already knows the real pairing.
 QUERY = """
     SELECT
-        wsdc_event_date AS Date,
+        strftime(wsdc_event_date, '%B %Y') AS Date,
         event AS Event,
         COALESCE(wsdc_division || ' - ' || round, raw_division) AS Competition,
         role AS Role,
@@ -121,7 +116,7 @@ QUERY = """
         source_url AS Website
     FROM merged_results
     WHERE identity = ?
-    ORDER BY try_strptime(wsdc_event_date, '%B %Y') DESC, 2, 3, 4
+    ORDER BY wsdc_event_date DESC, 2, 3, 4
     LIMIT 200
 """
 

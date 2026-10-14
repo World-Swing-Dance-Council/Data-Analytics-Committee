@@ -1,0 +1,307 @@
+"""
+The data catalog: every dataset this pipeline writes from 02_intermediate
+onward, where it lives, and the type of every column -- one source of truth,
+in the spirit of Kedro's catalog.yml (DECISIONS.md [82]).
+
+Kedro's layer convention, as applied here:
+  01_raw           exactly what the source gave us (HTML/JSON/SQL caches) --
+                   never typed, never edited.
+  02_intermediate  cleaned AND TYPED: every value is cast to its proper type
+                   here, once, by save() below. Nothing downstream casts again.
+  03_primary       built from typed 02 data; also saved typed.
+
+Each dataset is written twice: <name>.parquet, the real, typed output every
+script reads, and <name>.csv, a plain-text copy for eyeballing only (lists
+are pipe-joined, dates ISO, missing values blank). Never read the CSV copy
+in code -- it loses the types.
+
+Usage:
+    import catalog
+    catalog.save("eepro_results", rows)      # list of dicts; cast + validated
+    rows = catalog.load("eepro_results")     # list of dicts, typed values
+    df = catalog.load_df("competitions")     # pandas DataFrame
+
+save() casts each value to its column's declared type -- "" and None become
+null; "12" -> 12; "June 2024" or "2024-06-01" -> date(2024, 6, 1);
+"a|b" -> ["a", "b"]; "True" -> True -- and raises, naming the dataset,
+column and offending values, if anything can't be cast or a column is
+missing or unexpected. A bad value fails the stage that produced it.
+
+Identifiers (wscid, event ids, native ids) are deliberately STRING: they're
+labels, not quantities, and several mix numbers with text (identity can be a
+wscid, "n:<name>" or "redacted").
+"""
+import datetime
+import os
+import re
+
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.csv as pacsv
+import pyarrow.parquet as pq
+
+import config
+
+STR = pa.string()
+INT = pa.int64()
+FLOAT = pa.float64()
+BOOL = pa.bool_()
+DATE = pa.date32()
+LIST = pa.list_(pa.string())
+
+REJECTIONS = {"event": STR, "division": STR, "reason": STR, "source_url": STR, "count": INT}
+EDITIONS_BY_YEAR = {"native_event_id": STR, "event": STR, "event_year": INT, "n_rows": INT,
+                    "n_competitors": INT, "divisions": LIST, "competitor_names": LIST, "source_url": STR}
+EDITIONS_BY_DATE = {"native_event_id": STR, "event": STR, "event_date": DATE, "n_rows": INT,
+                    "n_competitors": INT, "divisions": LIST, "competitor_names": LIST, "source_url": STR}
+MERGED_RESULTS = {
+    "event_edition_id": STR, "wsdc_event_id": STR, "wsdc_event_date": DATE, "event": STR,
+    "raw_division": STR, "division": STR, "wsdc_division": STR, "round": STR, "role": STR,
+    "total_competitors": INT,
+    "place": STR,  # a number, or WSDC's "F" (finalist, unranked) when that's all that's known -- kept as text by choice
+    "wsdc_result": STR, "callback": STR, "points": INT, "identity": STR, "raw_name": STR,
+    "partner_identity": STR, "partner_name": STR, "judge_marks": STR, "source": STR, "source_url": STR,
+    "result_from_wsdc": BOOL, "result_from_other_source": BOOL,
+}
+
+# name -> (layer, folder, schema). The file is <layer>/<folder>/<name>.parquet (+ .csv copy).
+DATASETS = {
+    # ---- 02_intermediate: per-source cleaned results
+    "eepro_results": ("02_intermediate", "eepro", {
+        "event": STR, "event_year": INT, "division": STR, "place": INT, "competitors": STR,
+        "callback": STR, "judge_marks": STR, "source_url": STR}),
+    "eepro_event_editions": ("02_intermediate", "eepro", EDITIONS_BY_YEAR),
+    "eepro_rejections": ("02_intermediate", "eepro", REJECTIONS),
+
+    "dc_results": ("02_intermediate", "danceconvention", {
+        "event": STR, "event_date": DATE, "division": STR, "division_type": STR, "round": STR, "role": STR,
+        "place": INT, "competitors": STR, "callback": STR, "judge_marks": STR, "source_url": STR}),
+    "dc_event_editions": ("02_intermediate", "danceconvention", EDITIONS_BY_DATE),
+    "dc_rejections": ("02_intermediate", "danceconvention", REJECTIONS),
+
+    "sd_results": ("02_intermediate", "scoringdance", {
+        "event": STR, "event_date": DATE, "division": STR, "place": INT, "competitors": STR,
+        "wsdc_ids": LIST,  # positional: [leader id, follower id] for a couple row; a missing side is null
+        "callback": STR, "judge_marks": STR, "role": STR, "source_url": STR}),
+    "sd_event_editions": ("02_intermediate", "scoringdance", dict(EDITIONS_BY_DATE, wsdc_ids_seen=LIST)),
+    "sd_rejections": ("02_intermediate", "scoringdance", REJECTIONS),
+
+    "wdr_results": ("02_intermediate", "worlddanceregistry", {
+        "event": STR, "event_year": INT, "division": STR, "place": INT, "competitors": STR,
+        "callback": STR, "judge_marks": STR, "source_url": STR}),
+    "wdr_event_editions": ("02_intermediate", "worlddanceregistry", EDITIONS_BY_YEAR),
+    "wdr_rejections": ("02_intermediate", "worlddanceregistry", {
+        "event": STR, "round": STR, "reason": STR, "source_url": STR, "count": INT}),
+
+    "wsdc_dancers": ("02_intermediate", "wsdc_registry", {
+        "wscid": STR, "first_name": STR, "last_name": STR, "dominate_role": STR, "non_dominate_role": STR,
+        "dominate_required": STR, "dominate_allowed": STR, "dominate_role_highest_level": STR,
+        "non_dominate_role_highest_level": STR, "is_pro": BOOL, "recent_year": INT}),
+    "wsdc_placements": ("02_intermediate", "wsdc_registry", {
+        "wscid": STR, "role": STR, "dance_style": STR, "division_abbr": STR, "division_name": STR,
+        "event_id": STR, "event_name": STR, "event_location": STR,
+        "event_date": DATE,  # WSDC only gives a month ("June 2024") -- stored as the 1st of that month
+        "points": INT, "result": STR, "event_url": STR}),
+    "wsdc_event_editions": ("02_intermediate", "wsdc_registry", {
+        "event_id": STR, "event_name": STR, "event_date": DATE, "event_location": STR, "event_url": STR,
+        "n_placements": INT, "divisions_awarded": LIST}),
+    "wsdc_rejections": ("02_intermediate", "wsdc_registry", {
+        "wscid": STR, "dance_style": STR, "reason": STR, "source_url": STR, "count": INT}),
+
+    "scoring_software": ("02_intermediate", "wsdc_results_forms", {
+        "wsdc_event_id": STR, "scoring_software": STR}),
+    "scoring_software_unmatched": ("02_intermediate", "wsdc_results_forms", {
+        "filename": STR, "event_name": STR, "scoring_software": STR, "reason": STR}),
+
+    # ---- 03_primary: crosswalks
+    "event_crosswalk": ("03_primary", "crosswalks", {
+        "source": STR, "native_event_id": STR, "scraped_event_name": STR,
+        "scraped_date": STR,  # mixed precision by source: a full date (YYYY-MM-DD) or just a year
+        "matched_wsdc_event_id": STR, "matched_wsdc_event_name": STR, "matched_wsdc_event_date": DATE,
+        "match_method": STR, "recall": FLOAT, "confidence": STR, "n_scraped_competitors": INT,
+        "n_wsdc_roster": INT, "source_url": STR}),
+    "event_crosswalk_unmatched": ("03_primary", "crosswalks", {
+        "source": STR, "native_event_id": STR, "scraped_event_name": STR, "scraped_date": STR,
+        "n_scraped_competitors": INT, "source_url": STR, "reason": STR}),
+    "dancer_aliases": ("03_primary", "crosswalks", {
+        "scraped_name": STR, "wscid": STR, "method": STR, "n_votes": INT, "evidence": STR}),
+    "dancer_aliases_conflicts": ("03_primary", "crosswalks", {
+        "scraped_name": STR, "wscid_votes": STR, "evidence": STR}),
+
+    # ---- 03_primary: merge
+    "normalized_results": ("03_primary", "merge", {
+        "event_edition_id": STR, "wsdc_event_id": STR, "wsdc_event_date": DATE, "event": STR,
+        "raw_division": STR, "division": STR, "is_recognized": BOOL, "round": STR, "role": STR,
+        "total_competitors": INT, "place": INT, "callback": STR, "identity": STR, "raw_name": STR,
+        "partner_identity": STR, "partner_name": STR, "judge_marks": STR, "source": STR, "source_url": STR}),
+    "merged_results": ("03_primary", "merge", MERGED_RESULTS),
+    "merge_conflicts": ("03_primary", "merge", {
+        "conflict_type": STR, "event_edition_id": STR, "wsdc_event_id": STR, "event_date": DATE,
+        "raw_division": STR, "wsdc_division": STR, "role": STR, "place": INT, "identities": LIST,
+        "sources": LIST, "raw_names": LIST, "wsdc_id": STR, "competitor_name": STR, "wsdc_place": INT,
+        "other_place": INT, "other_source": STR, "other_source_url": STR}),
+    "competitions": ("03_primary", "merge", dict(MERGED_RESULTS, competition_bucket=STR)),
+}
+
+
+def schema(name):
+    return DATASETS[name][2]
+
+
+def path(name, fmt="parquet"):
+    """Full path to a dataset's file (fmt "parquet" or "csv"), creating its folder."""
+    layer, folder, _ = DATASETS[name]
+    return os.path.join(config.dest_dir(layer, folder), "%s.%s" % (name, fmt))
+
+
+def exists(name):
+    return os.path.exists(path(name))
+
+
+# ------------------------------------------------------------------ casting
+_INT_RE = re.compile(r"^-?\d+(\.0+)?$")
+_MONTH_YEAR_RE = re.compile(r"^([A-Za-z]+) (\d{4})$")
+
+
+def _is_blank(v):
+    return v is None or (isinstance(v, str) and v.strip() == "")
+
+
+def _to_int(v):
+    if isinstance(v, bool):
+        raise ValueError
+    if isinstance(v, int):
+        return v
+    if isinstance(v, float) and v.is_integer():
+        return int(v)
+    if isinstance(v, str) and _INT_RE.match(v.strip()):
+        return int(float(v.strip()))
+    raise ValueError
+
+
+def _to_float(v):
+    if isinstance(v, bool):
+        raise ValueError
+    return float(v)
+
+
+def _to_bool(v):
+    if isinstance(v, bool):
+        return v
+    s = str(v).strip().lower()
+    if s in ("true", "1", "yes"):
+        return True
+    if s in ("false", "0", "no"):
+        return False
+    raise ValueError
+
+
+def _to_date(v):
+    if isinstance(v, datetime.datetime):
+        return v.date()
+    if isinstance(v, datetime.date):
+        return v
+    s = str(v).strip()
+    m = _MONTH_YEAR_RE.match(s)
+    if m:
+        return datetime.datetime.strptime("1 %s %s" % m.groups(), "%d %B %Y").date()
+    return datetime.date.fromisoformat(s[:10])
+
+
+def _to_list(v):
+    items = v.split("|") if isinstance(v, str) else list(v)
+    return [None if _is_blank(x) else str(x) for x in items]
+
+
+_CASTS = {STR: str, INT: _to_int, FLOAT: _to_float, BOOL: _to_bool, DATE: _to_date, LIST: _to_list}
+
+
+def _fast_array(typ, values):
+    """Fast path: hand the whole column to pyarrow when its values already have the right Python
+    type (the usual case from 03_primary on). Returns None when that fails -- e.g. text that still
+    needs casting -- so the caller falls back to casting value by value."""
+    if typ == LIST:
+        return None
+    try:
+        arr = pa.array(values, type=typ)
+    except (pa.ArrowInvalid, pa.ArrowTypeError, TypeError, ValueError, OverflowError):
+        return None
+    if typ == STR:  # blank or whitespace-only text is null, same as the slow path
+        blank = pc.equal(pc.utf8_trim_whitespace(arr), "")
+        arr = pc.if_else(pc.fill_null(blank, False), pa.scalar(None, type=STR), arr)
+    return arr
+
+
+def _cast_column(name, col, typ, values):
+    fast = _fast_array(typ, values)
+    if fast is not None:
+        return fast
+    cast = _CASTS[typ]
+    out, bad = [], []
+    for i, v in enumerate(values):
+        if typ == LIST and (v is None or (isinstance(v, str) and v == "")):
+            out.append([])
+            continue
+        if _is_blank(v):
+            out.append(None)
+            continue
+        try:
+            out.append(cast(v))
+        except (ValueError, TypeError):
+            bad.append((i, v))
+            out.append(None)
+    if bad:
+        raise ValueError("%s.%s: %d value(s) can't be cast to %s, e.g. %s"
+                         % (name, col, len(bad), typ, ", ".join("row %d: %r" % b for b in bad[:5])))
+    return out
+
+
+# ------------------------------------------------------------------ save / load
+def to_table(name, rows):
+    """Cast a list of dicts to the dataset's declared schema, as a pyarrow Table. Raises on any
+    missing/unexpected column or uncastable value."""
+    sch = schema(name)
+    cols = list(sch)
+    if rows:
+        seen = set().union(*(r.keys() for r in rows))
+        missing, extra = [c for c in cols if c not in seen], sorted(seen - set(cols))
+        if missing or extra:
+            raise ValueError("%s: missing columns %s, unexpected columns %s" % (name, missing, extra))
+    arrays = []
+    for c in cols:
+        cast = _cast_column(name, c, sch[c], [r.get(c) for r in rows])
+        arrays.append(cast if isinstance(cast, pa.Array) else pa.array(cast, type=sch[c]))
+    return pa.Table.from_arrays(arrays, schema=pa.schema([(c, sch[c]) for c in cols]))
+
+
+def _csv_copy(table):
+    """The table with list columns pipe-joined (a missing item left blank), for the CSV copy --
+    CSV has no list type. Dates are written ISO and nulls blank by pyarrow itself."""
+    cols = []
+    for field, col in zip(table.schema, table.columns):
+        if field.type == LIST:
+            col = pa.array([None if v is None else "|".join("" if x is None else x for x in v)
+                            for v in col.to_pylist()], type=STR)
+        cols.append(col)
+    return pa.Table.from_arrays(cols, names=table.column_names)
+
+
+def save(name, rows):
+    """Cast, validate and write a dataset: <name>.parquet (typed) plus a <name>.csv copy for reading."""
+    table = to_table(name, rows)
+    pq.write_table(table, path(name))
+    pacsv.write_csv(_csv_copy(table), path(name, "csv"))
+    return path(name)
+
+
+def load(name):
+    """A dataset as a list of dicts with typed values (int, float, bool, datetime.date, list, None)."""
+    if not exists(name):
+        print("  missing %s -- skipping" % path(name), flush=True)
+        return []
+    return pq.read_table(path(name)).to_pylist()
+
+
+def load_df(name):
+    """A dataset as a pandas DataFrame."""
+    return pq.read_table(path(name)).to_pandas()

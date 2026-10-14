@@ -50,12 +50,12 @@ from python_calamine import CalamineWorkbook
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 import config  # noqa: E402
+import catalog  # noqa: E402
 
 FORMS_DIR = config.dest_dir("01_raw", "wsdc_results_forms")
-EDITIONS_PATH = os.path.join(config.data_root(), "02_intermediate", "wsdc_registry", "wsdc_event_editions.csv")
 OUT_DIR = config.dest_dir("02_intermediate", "wsdc_results_forms")
-OUT_MATCHED = os.path.join(OUT_DIR, "scoring_software.csv")
-OUT_UNMATCHED = os.path.join(OUT_DIR, "scoring_software_unmatched.csv")
+OUT_MATCHED = catalog.path("scoring_software")
+OUT_UNMATCHED = catalog.path("scoring_software_unmatched")
 
 INFO_SHEET = "Info Summary"
 NAME_LABELS = ("event name:", "event name")
@@ -140,12 +140,9 @@ def norm_name(s):
 
 def load_editions_by_year():
     by_year = {}
-    with open(EDITIONS_PATH, newline="", encoding="utf-8") as f:
-        for r in csv.DictReader(f):
-            m = re.search(r"\b(20\d\d)\b", r["event_date"])
-            if not m:
-                continue
-            by_year.setdefault(int(m.group(1)), []).append(r)
+    for r in catalog.load("wsdc_event_editions"):
+        if r["event_date"]:
+            by_year.setdefault(r["event_date"].year, []).append(r)
     return by_year
 
 
@@ -270,15 +267,8 @@ def main():
             continue
         matched.append({"wsdc_event_id": edition["event_id"], "scoring_software": scoring_software})
 
-    os.makedirs(OUT_DIR, exist_ok=True)
-    with open(OUT_MATCHED, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=["wsdc_event_id", "scoring_software"])
-        w.writeheader()
-        w.writerows(matched)
-    with open(OUT_UNMATCHED, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=["filename", "event_name", "scoring_software", "reason"])
-        w.writeheader()
-        w.writerows(unmatched)
+    catalog.save("scoring_software", matched)
+    catalog.save("scoring_software_unmatched", unmatched)
 
     print("matched: %d, unmatched: %d" % (len(matched), len(unmatched)), flush=True)
     print("wrote %s" % OUT_MATCHED)

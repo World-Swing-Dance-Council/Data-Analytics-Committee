@@ -25,7 +25,6 @@ resolution to a later step rather than reaching into another data source.
 
 Usage: py eepro_clean.py
 """
-import csv
 import html as html_lib
 import json
 import os
@@ -35,12 +34,13 @@ from collections import Counter, OrderedDict
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 import config  # noqa: E402
+import catalog  # noqa: E402
 
 CACHE = config.dest_dir("01_raw", "eepro")
 DEST = config.dest_dir("02_intermediate", "eepro")
-OUT = os.path.join(DEST, "eepro_results.csv")
-REJECTS = os.path.join(DEST, "eepro_rejections.csv")
-EDITIONS_OUT = os.path.join(DEST, "eepro_event_editions.csv")
+OUT = catalog.path("eepro_results")
+REJECTS = catalog.path("eepro_rejections")
+EDITIONS_OUT = catalog.path("eepro_event_editions")
 
 
 def strip_tags(h):
@@ -317,18 +317,11 @@ def main():
                 })
 
     os.makedirs(DEST, exist_ok=True)
-    with open(REJECTS, "w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(["event", "division", "reason", "source_url", "count"])
-        for (ev, div, why, u), c in sorted(rej.items()):
-            w.writerow([ev, div, why, u, c])
+    catalog.save("eepro_rejections", [
+        {"event": ev, "division": div, "reason": why, "source_url": u, "count": c}
+        for (ev, div, why, u), c in sorted(rej.items())])
 
-    fieldnames = ["event", "event_year", "division", "place", "competitors",
-                  "callback", "judge_marks", "source_url"]
-    with open(OUT, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=fieldnames)
-        w.writeheader()
-        w.writerows(rows_out)
+    catalog.save("eepro_results", rows_out)
 
     # one row per distinct event instance (native id = the URL slug)
     editions = OrderedDict()
@@ -358,16 +351,11 @@ def main():
             "event_year": ed["event_year"],
             "n_rows": ed["n_rows"],
             "n_competitors": len(ed["competitors"]),
-            "divisions": "|".join(sorted(ed["divisions"])),
-            "competitor_names": "|".join(sorted(ed["competitors"])),
+            "divisions": sorted(ed["divisions"]),
+            "competitor_names": sorted(ed["competitors"]),
             "source_url": ed["source_url"],
         })
-    with open(EDITIONS_OUT, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=[
-            "native_event_id", "event", "event_year", "n_rows",
-            "n_competitors", "divisions", "competitor_names", "source_url"])
-        w.writeheader()
-        w.writerows(editions_out)
+    catalog.save("eepro_event_editions", editions_out)
 
     dropped = sum(rej.values())
     print("rows kept: %d, tables rejected: %d" % (len(rows_out), dropped))

@@ -76,7 +76,6 @@ placement records for rows with no scraped partner at all.
 
 Usage: py normalize_sources.py
 """
-import csv
 import os
 import re
 import sys
@@ -85,28 +84,22 @@ from collections import Counter, defaultdict
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
 import config  # noqa: E402
+import catalog  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "crosswalks"))
 from dancer_identity import (  # noqa: E402
     level_for, drop_censored, extract_role, split_couple, norm_name, is_redacted, NATIVE_ID_FN)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from constants import read_csv  # noqa: E402
 
-DATA_ROOT = config.data_root()
-SCRAPES = os.path.join(DATA_ROOT, "02_intermediate")
-CROSSWALKS = config.dest_dir("03_primary", "crosswalks")
-DEST = config.dest_dir("03_primary", "merge")
-
+# source -> its catalog dataset of cleaned results
 RESULTS = {
-    "eepro": os.path.join(SCRAPES, "eepro", "eepro_results.csv"),
-    "danceconvention": os.path.join(SCRAPES, "danceconvention", "dc_results.csv"),
-    "scoringdance": os.path.join(SCRAPES, "scoringdance", "sd_results.csv"),
-    "worlddanceregistry": os.path.join(SCRAPES, "worlddanceregistry", "wdr_results.csv"),
+    "eepro": "eepro_results",
+    "danceconvention": "dc_results",
+    "scoringdance": "sd_results",
+    "worlddanceregistry": "wdr_results",
 }
-CROSSWALK_PATH = os.path.join(CROSSWALKS, "event_crosswalk.csv")
-ALIASES_PATH = os.path.join(CROSSWALKS, "dancer_aliases.csv")
-OUT = os.path.join(DEST, "normalized_results.csv")
+OUT = catalog.path("normalized_results")
 
 
 def slugify(name):
@@ -117,14 +110,14 @@ def slugify(name):
 def load_crosswalk():
     """(source, native_event_id) -> (wsdc_event_id, wsdc_event_date) or None"""
     out = {}
-    for r in read_csv(CROSSWALK_PATH):
+    for r in catalog.load("event_crosswalk"):
         out[(r["source"], r["native_event_id"])] = (
             r["matched_wsdc_event_id"], r["matched_wsdc_event_date"])
     return out
 
 
 def load_aliases():
-    return {r["scraped_name"]: r["wscid"] for r in read_csv(ALIASES_PATH)}
+    return {r["scraped_name"]: r["wscid"] for r in catalog.load("dancer_aliases")}
 
 
 # --------------------------------------------------------- per-source rows
@@ -172,10 +165,7 @@ def partner_of(name_a, name_b):
 def eepro_slots(row):
     division = row["division"]
     bucket = round_bucket_from_text(division)
-    try:
-        place = int(row["place"])
-    except (TypeError, ValueError):
-        place = None
+    place = row["place"]  # already an integer (or None) -- cast in 02_intermediate
     level = level_for("eepro", row)
     callback = row.get("callback", "")
     # "Switch"/"Switchly"/"Switch It Up"/"Switch Role" divisions
@@ -203,10 +193,7 @@ def eepro_slots(row):
 def dc_slots(row):
     round_ = row.get("round", "")
     bucket = {"final": "final", "semis": "semi", "quarters": "quarter"}.get(round_, "prelim")
-    try:
-        place = int(row["place"])
-    except (TypeError, ValueError):
-        place = None
+    place = row["place"]  # already an integer (or None) -- cast in 02_intermediate
     level = level_for("danceconvention", row)
     role = row.get("role")
     callback = row.get("callback", "")
@@ -235,10 +222,7 @@ def dc_slots(row):
 def sd_slots(row):
     division = row["division"]
     bucket = round_bucket_from_text(division)
-    try:
-        place = int(row["place"])
-    except (TypeError, ValueError):
-        place = None
+    place = row["place"]  # already an integer (or None) -- cast in 02_intermediate
     level = level_for("scoringdance", row)
     callback = row.get("callback", "")
     # sd_clean.py already tags every row (final or not) of a switch
@@ -338,10 +322,7 @@ def wdr_round(row, prelim_rounds):
 def wdr_slots(row):
     division = row["division"]
     bucket = row["round_bucket"]  # set by main() via wdr_round()
-    try:
-        place = int(row["place"])
-    except (TypeError, ValueError):
-        place = None
+    place = row["place"]  # already an integer (or None) -- cast in 02_intermediate
     level = level_for("worlddanceregistry", row)
     callback = row.get("callback", "")
     # See eepro_slots()/sd_slots() -- same "switch" convention (DECISIONS.md
@@ -383,8 +364,8 @@ def main():
     print("  %d crosswalked instances, %d resolved names" % (len(crosswalk), len(aliases)), flush=True)
 
     all_rows = []
-    for source, path in RESULTS.items():
-        rows = drop_censored(source, read_csv(path))
+    for source, dataset in RESULTS.items():
+        rows = drop_censored(source, catalog.load(dataset))
         print("%s: %d raw rows" % (source, len(rows)), flush=True)
         if source == "worlddanceregistry":
             prelim_rounds = wdr_prelim_rounds(rows)
@@ -396,11 +377,12 @@ def main():
             native_id = native_id_fn(row.get("source_url", "") or "")
             wsdc_key = crosswalk.get((source, native_id))
             if wsdc_key and wsdc_key[0]:
-                event_edition_id = "wsdc:%s:%s" % wsdc_key
                 wsdc_event_id, wsdc_event_date = wsdc_key
+                # the id keeps WSDC's own "Month YYYY" wording, e.g. "wsdc:96:June 2024"
+                event_edition_id = "wsdc:%s:%s" % (wsdc_event_id, wsdc_event_date.strftime("%B %Y"))
             else:
                 event_edition_id = "%s:%s" % (source, native_id)
-                wsdc_event_id, wsdc_event_date = "", ""
+                wsdc_event_id, wsdc_event_date = None, None
             for bucket, level, role, place, raw_name, callback, partner_raw_name in slots_fn(row):
                 identity = resolve_identity(raw_name, aliases)
                 partner_identity = resolve_identity(partner_raw_name, aliases) if partner_raw_name else ""
@@ -451,15 +433,7 @@ def main():
         r["total_competitors"] = group_counts[
             (r["source"], r["event_edition_id"], r["raw_division"], r["round"], r["role"])]
 
-    fieldnames = ["event_edition_id", "wsdc_event_id", "wsdc_event_date", "event",
-                  "raw_division", "division", "is_recognized", "round", "role",
-                  "total_competitors", "place", "callback", "identity", "raw_name",
-                  "partner_identity", "partner_name", "judge_marks", "source", "source_url"]
-    os.makedirs(DEST, exist_ok=True)
-    with open(OUT, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=fieldnames)
-        w.writeheader()
-        w.writerows(all_rows)
+    catalog.save("normalized_results", all_rows)
     print("normalized rows: %d" % len(all_rows))
     print("wrote %s" % OUT)
 

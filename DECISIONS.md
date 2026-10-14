@@ -3512,3 +3512,58 @@ matching a WSDC placement (was 93 of 236), none left unsplit;
 absorb disappeared accordingly; every other change is those dancers' own
 rows at the same events picking up identities. Place conflicts (151) and
 displaced placements (0) unchanged.
+
+**[82]** 2026-10-14 — **Typed data from `02_intermediate` onward, Kedro
+style: a central `catalog.py`, Parquet files (plus a CSV copy), and every
+value cast once, when `02_intermediate` is written.** Todd's ask: tighten
+the modelling pipeline by type-casting columns at the proper stages per
+Kedro conventions. Before this, every stage wrote and read CSV through
+Python's `csv` module, so every value was text at every stage and each
+reader re-cast what it needed on the fly (`int(row["place"])`,
+`_points_num()`, `r["is_recognized"] == "True"`, `TRY_CAST`/`strptime` in
+notebooks). Dates were "June 2024" text, `place` mixed numbers with WSDC's
+"F", flags were the strings "True"/"False", and lists were pipe-joined.
+
+Decisions (Todd's choices in parentheses):
+  - `catalog.py` (repo root, tracked -- unlike the gitignored `config.py`)
+    declares all 26 datasets: layer, folder and every column's type (text,
+    integer, decimal, boolean, date, list of text). `save()` casts each
+    value to its column's type and raises -- naming dataset, column and
+    values -- on anything uncastable or a missing/unexpected column, so a
+    bad value fails the stage that produced it. `load()`/`load_df()` read
+    typed data back.
+  - Layers: `01_raw` untouched; all casting happens in `02_intermediate`
+    (every `*_clean.py` and `extract_scoring_software.py` now ends in
+    `catalog.save()`); `03_primary` reads typed data and casts nothing.
+  - Format: Parquet + a CSV copy alongside (Todd's choice) -- the Parquet
+    is what code reads; the CSV is for eyeballing only.
+  - Identifiers (wscid, event ids, native ids) stay text: labels, not
+    quantities, and `identity` mixes wscids with "n:<name>"/"redacted".
+  - WSDC's month-only dates become the 1st of the month.
+    `event_edition_id` keeps its "wsdc:96:June 2024" wording.
+  - `place` in `merged_results`/`competitions` stays text so WSDC's "F"
+    can live in it (Todd's choice); everywhere else `place` is an integer.
+  - Blank strings become nulls.
+
+Bugs the typing surfaced or fixed:
+  - `dc_event_editions.divisions`: two danceconvention division names
+    contain "|" ("pro-am strictly intermediate | follows"); the old
+    pipe-joined string split each into two bogus entries. Real lists fix it.
+  - `merge_wsdc.py`'s identity-conflict WSDC tiebreak ("WSDC's own wscid
+    wins outright", `[49]`) never ran: `place` arrived as text ("3") while
+    the WSDC finals index is keyed by integer, so the lookup could never
+    match. It now works. No effect today -- no finals slot is covered by
+    two scraped sources yet -- but it will fire once one is. The slot's
+    WSDC event is also now taken from the row instead of re-parsed out of
+    the `event_edition_id` text.
+  - 260 eepro rows whose competitor name is a lone non-breaking space are
+    now null rather than whitespace; `is_redacted()` treats a missing name
+    as anonymous, keeping their identity `redacted` as before.
+
+Verified: every one of the 26 datasets, re-run from 01_raw caches, is
+identical (value for value, after casting) to the pre-typing CSV output,
+except `dc_event_editions.divisions` (the "|" fix above). All seven
+consumer notebooks and `wsdc_lookup_app.py` were switched to typed data
+and run end-to-end without errors; spot-checks (Data Quality Check 6.1,
+the 2025+ first-point medians, readme's column-fill table, the lookup
+app's 51 results for wscid 8870) match their pre-typing values.

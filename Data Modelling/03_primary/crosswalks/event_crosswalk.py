@@ -107,7 +107,6 @@ comparison, since the WSDC roster is per-individual.
 
 Usage: py event_crosswalk.py
 """
-import csv
 import os
 import re
 import sys
@@ -116,13 +115,10 @@ from collections import defaultdict
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
 import config  # noqa: E402
+import catalog  # noqa: E402
 
-DATA_ROOT = config.data_root()
-SCRAPES = os.path.join(DATA_ROOT, "02_intermediate")
-DEST = config.dest_dir("03_primary", "crosswalks")
-
-OUT = os.path.join(DEST, "event_crosswalk.csv")
-UNMATCHED_OUT = os.path.join(DEST, "event_crosswalk_unmatched.csv")
+OUT = catalog.path("event_crosswalk")
+UNMATCHED_OUT = catalog.path("event_crosswalk_unmatched")
 
 RECALL_FLOOR = 0.5
 # Above this, roster recall alone is trusted -- the overlap is strong
@@ -144,15 +140,13 @@ GENERIC_WORDS = {"the", "a", "and", "of", "at", "in", "swing", "dance",
                  "championships", "classic", "festival", "fest",
                  "convention", "weekend", "jack", "jill", "world", "worlds"}
 
+# source -> its catalog dataset of event editions
 PLATFORMS = {
-    "eepro": os.path.join(SCRAPES, "eepro", "eepro_event_editions.csv"),
-    "danceconvention": os.path.join(SCRAPES, "danceconvention", "dc_event_editions.csv"),
-    "scoringdance": os.path.join(SCRAPES, "scoringdance", "sd_event_editions.csv"),
-    "worlddanceregistry": os.path.join(SCRAPES, "worlddanceregistry", "wdr_event_editions.csv"),
+    "eepro": "eepro_event_editions",
+    "danceconvention": "dc_event_editions",
+    "scoringdance": "sd_event_editions",
+    "worlddanceregistry": "wdr_event_editions",
 }
-WSDC_EDITIONS = os.path.join(SCRAPES, "wsdc_registry", "wsdc_event_editions.csv")
-WSDC_PLACEMENTS = os.path.join(SCRAPES, "wsdc_registry", "wsdc_placements.csv")
-WSDC_DANCERS = os.path.join(SCRAPES, "wsdc_registry", "wsdc_dancers.csv")
 
 
 def norm_name(name):
@@ -179,33 +173,19 @@ def significant_words(name):
     return {t for t in n.split() if t and t not in GENERIC_WORDS}
 
 
-def read_csv(path):
-    if not os.path.exists(path):
-        print("  missing %s -- skipping" % path, flush=True)
-        return []
-    with open(path, encoding="utf-8") as f:
-        return list(csv.DictReader(f))
-
-
 def extract_year(row, date_field, year_field):
+    """The event's year: from its date where the source has one, else its year field."""
     if date_field and row.get(date_field):
-        m = re.match(r"(\d{4})", row[date_field])
-        if m:
-            return int(m.group(1))
-    if year_field and row.get(year_field):
-        try:
-            return int(row[year_field])
-        except ValueError:
-            return None
-    return None
+        return row[date_field].year
+    return row.get(year_field) if year_field else None
 
 
 def build_wsdc_rosters():
     """(event_id, event_date) -> {"names": set(norm names), "wscids": set(wscid)}"""
     dancers = {r["wscid"]: norm_name("%s %s" % (r["first_name"], r["last_name"]))
-               for r in read_csv(WSDC_DANCERS)}
+               for r in catalog.load("wsdc_dancers")}
     rosters = defaultdict(lambda: {"names": set(), "wscids": set()})
-    for r in read_csv(WSDC_PLACEMENTS):
+    for r in catalog.load("wsdc_placements"):
         key = (r["event_id"], r["event_date"])
         name = dancers.get(r["wscid"])
         if name:
@@ -219,11 +199,8 @@ def build_wsdc_editions():
     name-based keying at all; match_instance() filters this flat list by
     year alone and lets roster recall do the real work."""
     editions = []
-    for r in read_csv(WSDC_EDITIONS):
+    for r in catalog.load("wsdc_event_editions"):
         year = extract_year(r, "event_date", None)
-        if year is None:
-            m = re.search(r"(\d{4})", r.get("event_date", ""))
-            year = int(m.group(1)) if m else None
         editions.append((r["event_id"], r["event_date"], r["event_name"], year))
     return editions
 
@@ -235,11 +212,11 @@ def match_instance(row, rosters, wsdc_editions):
                   if year is not None else wsdc_editions)
 
     scraped_names = set()
-    for comp in (row.get("competitor_names") or "").split("|"):
+    for comp in row.get("competitor_names") or []:
         if comp:
             scraped_names.update(split_names(comp))
 
-    scraped_ids = set(w for w in (row.get("wsdc_ids_seen") or "").split("|") if w)
+    scraped_ids = set(w for w in (row.get("wsdc_ids_seen") or []) if w)
     scraped_words = significant_words(row["event"])
 
     # Evaluate EVERY candidate uniformly and keep the single best ELIGIBLE
@@ -333,7 +310,7 @@ def one_to_one(matched):
             "scraped_event_name": m["scraped_event_name"], "scraped_date": m["scraped_date"],
             "n_scraped_competitors": m["n_scraped_competitors"], "source_url": m["source_url"],
             "reason": "best match WSDC %s (%s, recall %.3f) already taken by %s (recall %.3f)"
-                      % (m["matched_wsdc_event_id"], m["matched_wsdc_event_date"], m["recall"],
+                      % (m["matched_wsdc_event_id"], m["matched_wsdc_event_date"].strftime("%B %Y"), m["recall"],
                          winner["scraped_event_name"], winner["recall"]),
         })
     return kept, displaced
@@ -355,18 +332,18 @@ def main():
           % (len(rosters), len(wsdc_editions)), flush=True)
 
     matched, unmatched = [], []
-    for source, path in PLATFORMS.items():
-        rows = read_csv(path)
+    for source, dataset in PLATFORMS.items():
+        rows = catalog.load(dataset)
         print("%s: %d event instances" % (source, len(rows)), flush=True)
         for row in rows:
-            date_field = "event_date" if "event_date" in row else ""
+            date_field = "event_date" if "event_date" in row else "event_year"
             m = match_instance(row, rosters, wsdc_editions)
             base = {
                 "source": source,
                 "native_event_id": row["native_event_id"],
                 "scraped_event_name": row["event"],
-                "scraped_date": row.get(date_field, "") or row.get("event_year", ""),
-                "n_scraped_competitors": row.get("n_competitors", ""),
+                "scraped_date": str(row[date_field]) if row.get(date_field) else None,  # a date or just a year
+                "n_scraped_competitors": row.get("n_competitors"),
                 "source_url": row.get("source_url", ""),
             }
             if m:
@@ -391,22 +368,8 @@ def main():
         for d in displaced:
             print("  %s %s -> %s" % (d["source"], d["scraped_event_name"], d["reason"]), flush=True)
 
-    os.makedirs(DEST, exist_ok=True)
-    with open(OUT, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=[
-            "source", "native_event_id", "scraped_event_name", "scraped_date",
-            "matched_wsdc_event_id", "matched_wsdc_event_name",
-            "matched_wsdc_event_date", "match_method", "recall", "confidence",
-            "n_scraped_competitors", "n_wsdc_roster", "source_url"])
-        w.writeheader()
-        w.writerows(matched)
-
-    with open(UNMATCHED_OUT, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=[
-            "source", "native_event_id", "scraped_event_name", "scraped_date",
-            "n_scraped_competitors", "source_url", "reason"])
-        w.writeheader()
-        w.writerows(unmatched)
+    catalog.save("event_crosswalk", matched)
+    catalog.save("event_crosswalk_unmatched", unmatched)
 
     total = len(matched) + len(unmatched)
     print("matched: %d/%d (%.1f%%)" % (

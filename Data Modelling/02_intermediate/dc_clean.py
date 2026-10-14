@@ -68,7 +68,6 @@ applied uniformly instead of hardcoded to round_idx == 0 only.
 
 Usage: py dc_clean.py
 """
-import csv
 import datetime
 import html
 import json
@@ -79,12 +78,13 @@ from collections import Counter, OrderedDict
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 import config  # noqa: E402
+import catalog  # noqa: E402
 
 CACHE = config.dest_dir("01_raw", "danceconvention")
 DEST = config.dest_dir("02_intermediate", "danceconvention")
-OUT = os.path.join(DEST, "dc_results.csv")
-REJECTS = os.path.join(DEST, "dc_rejections.csv")
-EDITIONS_OUT = os.path.join(DEST, "dc_event_editions.csv")
+OUT = catalog.path("dc_results")
+REJECTS = catalog.path("dc_rejections")
+EDITIONS_OUT = catalog.path("dc_event_editions")
 
 ROLE_WORD = {"LEADER": "leaders", "FOLLOWER": "followers"}
 
@@ -306,18 +306,11 @@ def main():
             process_contest(event_name, event_date, url, contest, rows_out, rej)
 
     os.makedirs(DEST, exist_ok=True)
-    with open(REJECTS, "w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(["event", "division", "reason", "source_url", "count"])
-        for (ev, div, why, u), c in sorted(rej.items()):
-            w.writerow([ev, div, why, u, c])
+    catalog.save("dc_rejections", [
+        {"event": ev, "division": div, "reason": why, "source_url": u, "count": c}
+        for (ev, div, why, u), c in sorted(rej.items())])
 
-    fieldnames = ["event", "event_date", "division", "division_type", "round", "role", "place",
-                  "competitors", "callback", "judge_marks", "source_url"]
-    with open(OUT, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=fieldnames)
-        w.writeheader()
-        w.writerows(rows_out)
+    catalog.save("dc_results", rows_out)
 
     # one row per distinct event instance (native id = the numeric eventId)
     editions = OrderedDict()
@@ -347,16 +340,11 @@ def main():
             "event_date": ed["event_date"],
             "n_rows": ed["n_rows"],
             "n_competitors": len(ed["competitors"]),
-            "divisions": "|".join(sorted(ed["divisions"])),
-            "competitor_names": "|".join(sorted(ed["competitors"])),
+            "divisions": sorted(ed["divisions"]),
+            "competitor_names": sorted(ed["competitors"]),
             "source_url": ed["source_url"],
         })
-    with open(EDITIONS_OUT, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=[
-            "native_event_id", "event", "event_date", "n_rows",
-            "n_competitors", "divisions", "competitor_names", "source_url"])
-        w.writeheader()
-        w.writerows(editions_out)
+    catalog.save("dc_event_editions", editions_out)
 
     dropped = sum(rej.values())
     print("rows kept: %d, tables rejected: %d, events with no date: %d" % (

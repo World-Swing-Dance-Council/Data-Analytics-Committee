@@ -46,7 +46,6 @@ resolving it to a day-precision date isn't this source's job.
 
 Usage: py wsdc_clean.py
 """
-import csv
 import json
 import os
 import re
@@ -55,13 +54,14 @@ from collections import Counter, OrderedDict
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 import config  # noqa: E402
+import catalog  # noqa: E402
 
 CACHE = config.dest_dir("01_raw", "wsdc_registry")
 DEST = config.dest_dir("02_intermediate", "wsdc_registry")
-DANCERS_OUT = os.path.join(DEST, "wsdc_dancers.csv")
-PLACEMENTS_OUT = os.path.join(DEST, "wsdc_placements.csv")
-EDITIONS_OUT = os.path.join(DEST, "wsdc_event_editions.csv")
-REJECTS = os.path.join(DEST, "wsdc_rejections.csv")
+DANCERS_OUT = catalog.path("wsdc_dancers")
+PLACEMENTS_OUT = catalog.path("wsdc_placements")
+EDITIONS_OUT = catalog.path("wsdc_event_editions")
+REJECTS = catalog.path("wsdc_rejections")
 
 LOOKUP_URL = "https://points.worldsdc.com/lookup2020/"
 
@@ -135,27 +135,11 @@ def main():
             explode_placements(wscid, role, block, placements_out, rej)
 
     os.makedirs(DEST, exist_ok=True)
-    with open(REJECTS, "w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(["wscid", "dance_style", "reason", "source_url", "count"])
-        for (wscid, style, why, u), c in sorted(rej.items()):
-            w.writerow([wscid, style, why, u, c])
-
-    with open(DANCERS_OUT, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=[
-            "wscid", "first_name", "last_name", "dominate_role", "non_dominate_role",
-            "dominate_required", "dominate_allowed", "dominate_role_highest_level",
-            "non_dominate_role_highest_level", "is_pro", "recent_year"])
-        w.writeheader()
-        w.writerows(dancers_out)
-
-    with open(PLACEMENTS_OUT, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=[
-            "wscid", "role", "dance_style", "division_abbr", "division_name",
-            "event_id", "event_name", "event_location", "event_date",
-            "points", "result", "event_url"])
-        w.writeheader()
-        w.writerows(placements_out)
+    catalog.save("wsdc_rejections", [
+        {"wscid": wscid, "dance_style": style, "reason": why, "source_url": u, "count": c}
+        for (wscid, style, why, u), c in sorted(rej.items())])
+    catalog.save("wsdc_dancers", dancers_out)
+    catalog.save("wsdc_placements", placements_out)  # event_date "June 2024" -> date(2024, 6, 1)
 
     # one row per (event_id, event_date) -- one row per time the event ran,
     # not one row per franchise
@@ -178,16 +162,11 @@ def main():
             ed["divisions"].add(r["division_abbr"])
     editions_out = []
     for ed in editions.values():
-        ed["divisions_awarded"] = "|".join(sorted(d for d in ed["divisions"] if d))
+        ed["divisions_awarded"] = sorted(d for d in ed["divisions"] if d)
         del ed["divisions"]
         editions_out.append(ed)
 
-    with open(EDITIONS_OUT, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=[
-            "event_id", "event_name", "event_date", "event_location",
-            "event_url", "n_placements", "divisions_awarded"])
-        w.writeheader()
-        w.writerows(editions_out)
+    catalog.save("wsdc_event_editions", editions_out)
 
     print("dancers: %d -> %s" % (len(dancers_out), DANCERS_OUT))
     print("placements: %d -> %s, rejected: %d -> %s"

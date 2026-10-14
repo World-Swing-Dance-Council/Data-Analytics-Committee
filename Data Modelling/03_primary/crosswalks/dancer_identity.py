@@ -62,7 +62,6 @@ file now.
 
 Usage: py dancer_identity.py
 """
-import csv
 import os
 import re
 import sys
@@ -71,23 +70,18 @@ from collections import Counter, defaultdict
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
 import config  # noqa: E402
+import catalog  # noqa: E402
 
-DATA_ROOT = config.data_root()
-SCRAPES = os.path.join(DATA_ROOT, "02_intermediate")
-DEST = config.dest_dir("03_primary", "crosswalks")
+OUT = catalog.path("dancer_aliases")
+CONFLICTS_OUT = catalog.path("dancer_aliases_conflicts")
 
-CROSSWALK_PATH = os.path.join(DEST, "event_crosswalk.csv")
-OUT = os.path.join(DEST, "dancer_aliases.csv")
-CONFLICTS_OUT = os.path.join(DEST, "dancer_aliases_conflicts.csv")
-
+# source -> its catalog dataset of cleaned results
 RESULTS = {
-    "eepro": os.path.join(SCRAPES, "eepro", "eepro_results.csv"),
-    "danceconvention": os.path.join(SCRAPES, "danceconvention", "dc_results.csv"),
-    "scoringdance": os.path.join(SCRAPES, "scoringdance", "sd_results.csv"),
-    "worlddanceregistry": os.path.join(SCRAPES, "worlddanceregistry", "wdr_results.csv"),
+    "eepro": "eepro_results",
+    "danceconvention": "dc_results",
+    "scoringdance": "sd_results",
+    "worlddanceregistry": "wdr_results",
 }
-WSDC_PLACEMENTS = os.path.join(SCRAPES, "wsdc_registry", "wsdc_placements.csv")
-WSDC_DANCERS = os.path.join(SCRAPES, "wsdc_registry", "wsdc_dancers.csv")
 
 # A name with conflicting wscid votes is still resolved if one candidate
 # holds this fraction of votes or more, PROVIDED there are at least this
@@ -200,14 +194,6 @@ def is_excluded_division(d):
     return any(t in d for t in EXCLUSION_TERMS)
 
 
-def read_csv(path):
-    if not os.path.exists(path):
-        print("  missing %s -- skipping" % path, flush=True)
-        return []
-    with open(path, encoding="utf-8") as f:
-        return list(csv.DictReader(f))
-
-
 def norm_name(name):
     norm = unicodedata.normalize("NFKD", str(name))
     ascii_only = norm.encode("ascii", "ignore").decode("ascii")
@@ -221,8 +207,11 @@ def is_redacted(name):
     every redacted slot across every event, so triangulating it directly
     would silently bind hundreds of unrelated people to one fake 'name' --
     found by inspecting a conflict with hundreds of votes before trusting
-    the output. Same check dc_clean.py itself already uses."""
-    return bool(re.match(r"^[*\s]+$", str(name)))
+    the output. Same check dc_clean.py itself already uses. A missing name
+    (None -- e.g. eepro's 260 rows whose name cell is just a non-breaking
+    space, nulled when 02_intermediate is typed) is just as anonymous, so it
+    counts too (DECISIONS.md [82])."""
+    return name is None or bool(re.match(r"^[*\s]+$", str(name)))
 
 
 def extract_level(division, source=None, division_type=None):
@@ -379,9 +368,8 @@ def eepro_final_slots(row):
     division = row["division"]
     if not re.search(r"\bfinals?\b", division, re.I) or re.search(r"\b(semi|quarter)", division, re.I):
         return []
-    try:
-        place = int(row["place"])
-    except (TypeError, ValueError):
+    place = row["place"]
+    if place is None:
         return []
     level = level_for("eepro", row)
     if not level:
@@ -398,9 +386,8 @@ def eepro_final_slots(row):
 def dc_final_slots(row):
     if row.get("round") != "final":
         return []
-    try:
-        place = int(row["place"])
-    except (TypeError, ValueError):
+    place = row["place"]
+    if place is None:
         return []
     level = level_for("danceconvention", row)
     if not level:
@@ -420,9 +407,8 @@ def sd_final_slots(row):
     division = row["division"]
     if not re.search(r"\bfinals?\b", division, re.I) or re.search(r"\b(semi|quarter)", division, re.I):
         return []
-    try:
-        place = int(row["place"])
-    except (TypeError, ValueError):
+    place = row["place"]
+    if place is None:
         return []
     level = level_for("scoringdance", row)
     if not level:
@@ -441,9 +427,8 @@ def wdr_final_slots(row):
     last = division.split(" - ")[-1]
     if not re.search(r"\bfinals?\b", last, re.I) or re.search(r"\b(semi|quarter)", division, re.I):
         return []
-    try:
-        place = int(row["place"])
-    except (TypeError, ValueError):
+    place = row["place"]
+    if place is None:
         return []
     level = level_for("worlddanceregistry", row)
     if not level:
@@ -469,7 +454,7 @@ FINAL_SLOTS_FN = {
 
 def build_wsdc_dancers():
     return {r["wscid"]: norm_name("%s %s" % (r["first_name"], r["last_name"]))
-            for r in read_csv(WSDC_DANCERS)}
+            for r in catalog.load("wsdc_dancers")}
 
 
 def build_wsdc_slot_index():
@@ -480,8 +465,8 @@ def build_wsdc_slot_index():
     would otherwise sit in the very same (division_abbr, role, place) slot
     space and could triangulate a scraped WCS name onto the wrong wscid."""
     index = defaultdict(lambda: defaultdict(set))
-    for r in read_csv(WSDC_PLACEMENTS):
-        if r["dance_style"] != "West Coast Swing" or not r["result"].isdigit():
+    for r in catalog.load("wsdc_placements"):
+        if r["dance_style"] != "West Coast Swing" or not (r["result"] or "").isdigit():
             continue
         key = (r["event_id"], r["event_date"])
         slot = (r["division_abbr"], r["role"], int(r["result"]))
@@ -492,7 +477,7 @@ def build_wsdc_slot_index():
 def load_crosswalk():
     """(source, native_event_id) -> (wsdc_event_id, wsdc_event_date)"""
     out = {}
-    for r in read_csv(CROSSWALK_PATH):
+    for r in catalog.load("event_crosswalk"):
         out[(r["source"], r["native_event_id"])] = (
             r["matched_wsdc_event_id"], r["matched_wsdc_event_date"])
     return out
@@ -519,8 +504,8 @@ def main():
         if len(evidence[name]) < 5:
             evidence[name].append(note)
 
-    for source, path in RESULTS.items():
-        rows = drop_censored(source, read_csv(path))
+    for source, dataset in RESULTS.items():
+        rows = drop_censored(source, catalog.load(dataset))
         print("%s: %d rows" % (source, len(rows)), flush=True)
         native_id_fn = NATIVE_ID_FN[source]
         final_slots_fn = FINAL_SLOTS_FN[source]
@@ -528,7 +513,7 @@ def main():
         # method 1: scoring.dance's already-published ids, every row
         if source == "scoringdance":
             for row in rows:
-                ids = (row.get("wsdc_ids") or "").split("|")
+                ids = row.get("wsdc_ids") or []  # positional: [leader id, follower id]
                 couple = split_couple(row["competitors"])
                 names = couple if couple else [norm_name(row["competitors"])]
                 for name, wid in zip(names, ids):
@@ -564,11 +549,12 @@ def main():
 
     # method 3: plain name match for anything still unresolved
     resolved_names = set(votes)
-    for source, path in RESULTS.items():
-        rows = drop_censored(source, read_csv(path))
+    for source, dataset in RESULTS.items():
+        rows = drop_censored(source, catalog.load(dataset))
         for row in rows:
-            couple = split_couple(row.get("competitors", ""))
-            names = couple if couple else [norm_name(row.get("competitors", ""))]
+            competitors = row.get("competitors") or ""
+            couple = split_couple(competitors)
+            names = couple if couple else [norm_name(competitors)]
             for name in names:
                 if name and name not in resolved_names and name in dancer_names:
                     record(name, dancer_names[name], "name_match", "%s exact name" % source)
@@ -626,16 +612,8 @@ def main():
                 "evidence": " | ".join(evidence[name]),
             })
 
-    os.makedirs(DEST, exist_ok=True)
-    with open(OUT, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=["scraped_name", "wscid", "method", "n_votes", "evidence"])
-        w.writeheader()
-        w.writerows(sorted(aliases_out, key=lambda r: r["scraped_name"]))
-
-    with open(CONFLICTS_OUT, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=["scraped_name", "wscid_votes", "evidence"])
-        w.writeheader()
-        w.writerows(sorted(conflicts_out, key=lambda r: r["scraped_name"]))
+    catalog.save("dancer_aliases", sorted(aliases_out, key=lambda r: r["scraped_name"]))
+    catalog.save("dancer_aliases_conflicts", sorted(conflicts_out, key=lambda r: r["scraped_name"]))
 
     print("resolved: %d distinct names (%d by supermajority), conflicts: %d"
           % (len(aliases_out), n_supermajority, len(conflicts_out)))

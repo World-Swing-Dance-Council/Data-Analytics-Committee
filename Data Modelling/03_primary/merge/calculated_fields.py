@@ -50,30 +50,23 @@ merged_results.csv already has.
 
 Usage: py calculated_fields.py
 """
-import csv
 import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
 import config  # noqa: E402
+import catalog  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from constants import read_csv, load_wsdc_index, WSDC_POINTED_DIVISIONS  # noqa: E402
+from constants import load_wsdc_index, WSDC_POINTED_DIVISIONS  # noqa: E402
 
-DATA_ROOT = config.data_root()
-SCRAPES = os.path.join(DATA_ROOT, "02_intermediate")
-DEST = config.dest_dir("03_primary", "merge")
-
-MERGED_PATH = os.path.join(DEST, "merged_results.csv")
-WSDC_PLACEMENTS = os.path.join(SCRAPES, "wsdc_registry", "wsdc_placements.csv")
-OUT = os.path.join(DEST, "competitions.csv")
+OUT = catalog.path("competitions")
 
 
 def main():
     print("loading merged rows, WSDC index...", flush=True)
-    merged_rows = read_csv(MERGED_PATH)
-    fieldnames = list(merged_rows[0].keys()) if merged_rows else []
-    wsdc_index = load_wsdc_index(WSDC_PLACEMENTS)
+    merged_rows = catalog.load("merged_results")
+    wsdc_index = load_wsdc_index()
     print("  %d merged rows, %d WSDC placement (event,division,role,wscid) keys"
           % (len(merged_rows), len(wsdc_index)), flush=True)
 
@@ -94,10 +87,7 @@ def main():
     print("  " + ", ".join("%s: %d" % (k, counts[k]) for k in
           ("wsdc_pointed_leveled", "wsdc_pointed_other", "wsdc_event_other", "non_wsdc_event")), flush=True)
 
-    with open(OUT, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=fieldnames + ["competition_bucket"])
-        w.writeheader()
-        w.writerows(merged_rows)
+    catalog.save("competitions", merged_rows)
 
     print("wrote %s" % OUT)
 

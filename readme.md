@@ -49,6 +49,29 @@ paths below are relative to it.
 9. `03_primary/merge/calculated_fields.py` — add `competition_bucket`, the pipeline's final output, `competitions.csv`
 
 
+## Data catalog and types
+
+Every dataset from `02_intermediate` onward is declared in **`catalog.py`**
+(repo root) — its location and the type of every column, one source of
+truth, in the spirit of Kedro's `catalog.yml` ([82]). Following Kedro's
+layer convention, `01_raw` holds source data exactly as fetched, values are
+**cast to their proper types once, when `02_intermediate` is written**, and
+nothing downstream casts again:
+
+- Each dataset is written as `<name>.parquet` — the typed file every script
+  and notebook reads — plus a `<name>.csv` copy for reading by eye only
+  (lists pipe-joined, dates ISO, missing values blank). File names in this
+  readme like `competitions.csv` refer to that dataset.
+- Dates are real dates (WSDC's month-only dates are the 1st of the month),
+  places/points/counts integers, flags booleans, multi-value fields lists.
+  Identifiers (wscid, event ids) stay text. `place` in `merged_results` /
+  `competitions` stays text because it can hold WSDC's `"F"`.
+- `catalog.save()` validates every column against its declared type and
+  fails the stage that produced a bad value; `catalog.load()` /
+  `catalog.load_df()` read a dataset back typed. Column types are listed
+  in `schemas.md`.
+- Needs `pyarrow` (`pip install pyarrow`).
+
 ## Data sources
 
 Each scraped source has its own `<source>_scrape.py` (discovery + raw

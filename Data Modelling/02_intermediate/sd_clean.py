@@ -60,7 +60,6 @@ event-level link-density heuristic ever had access to.
 
 Usage: py sd_clean.py
 """
-import csv
 import datetime
 import html as html_lib
 import json
@@ -71,12 +70,13 @@ from collections import Counter, OrderedDict, defaultdict
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 import config  # noqa: E402
+import catalog  # noqa: E402
 
 CACHE = config.dest_dir("01_raw", "scoringdance")
 DEST = config.dest_dir("02_intermediate", "scoringdance")
-OUT = os.path.join(DEST, "sd_results.csv")
-REJECTS = os.path.join(DEST, "sd_rejections.csv")
-EDITIONS_OUT = os.path.join(DEST, "sd_event_editions.csv")
+OUT = catalog.path("sd_results")
+REJECTS = catalog.path("sd_rejections")
+EDITIONS_OUT = catalog.path("sd_event_editions")
 
 MARK_MAP = {"yes": "Y", "no": "N", "alt1": "A1", "alt2": "A2", "alt3": "A3",
             "y": "Y", "n": "N", "a1": "A1", "a2": "A2", "a3": "A3"}
@@ -523,25 +523,14 @@ def main():
     resolve_roles(rows_out, rej)
 
     os.makedirs(DEST, exist_ok=True)
-    with open(REJECTS, "w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(["event", "division", "reason", "source_url", "count"])
-        for (ev, div, why, u), c in sorted(rej.items()):
-            w.writerow([ev, div, why, u, c])
+    catalog.save("sd_rejections", [
+        {"event": ev, "division": div, "reason": why, "source_url": u, "count": c}
+        for (ev, div, why, u), c in sorted(rej.items())])
 
-    # `table_index` stays on each row dict through resolve_roles() above
-    # (it's how a prelim/semi page's two same-page tables get told apart --
-    # see resolve_roles()'s docstring), but nothing downstream of this
-    # file ever reads it back out of the CSV once `role` is resolved, so
-    # it's dropped from the output here rather than carried as dead
-    # provenance (extrasaction="ignore" lets DictWriter skip it without
-    # touching every row dict by hand).
-    fieldnames = ["event", "event_date", "division", "place", "competitors",
-                  "wsdc_ids", "callback", "judge_marks", "role", "source_url"]
-    with open(OUT, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=fieldnames, extrasaction="ignore")
-        w.writeheader()
-        w.writerows(rows_out)
+    # `table_index` stays on each row dict through resolve_roles() above (it tells a prelim/semi
+    # page's two same-page tables apart -- see resolve_roles()), but nothing downstream reads it,
+    # so it's dropped from the output here rather than carried as dead provenance.
+    catalog.save("sd_results", [{k: v for k, v in r.items() if k != "table_index"} for r in rows_out])
 
     # one row per distinct event instance (native id = the numeric event id,
     # shared across that event's several contest pages)
@@ -577,18 +566,12 @@ def main():
             "event_date": ed["event_date"],
             "n_rows": ed["n_rows"],
             "n_competitors": len(ed["competitors"]),
-            "divisions": "|".join(sorted(ed["divisions"])),
-            "competitor_names": "|".join(sorted(ed["competitors"])),
-            "wsdc_ids_seen": "|".join(sorted(ed["wsdc_ids"])),
+            "divisions": sorted(ed["divisions"]),
+            "competitor_names": sorted(ed["competitors"]),
+            "wsdc_ids_seen": sorted(ed["wsdc_ids"]),
             "source_url": ed["source_url"],
         })
-    with open(EDITIONS_OUT, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=[
-            "native_event_id", "event", "event_date", "n_rows",
-            "n_competitors", "divisions", "competitor_names",
-            "wsdc_ids_seen", "source_url"])
-        w.writeheader()
-        w.writerows(editions_out)
+    catalog.save("sd_event_editions", editions_out)
 
     print("rows kept: %d" % len(rows_out))
     print("wrote %s" % OUT)

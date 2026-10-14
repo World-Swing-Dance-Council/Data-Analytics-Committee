@@ -63,7 +63,6 @@ vocabulary the other three sources share), or blank (finals, where
 
 Usage: py wdr_clean.py
 """
-import csv
 import json
 import os
 import re
@@ -72,12 +71,13 @@ from collections import Counter, OrderedDict
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 import config  # noqa: E402
+import catalog  # noqa: E402
 
 CACHE = config.dest_dir("01_raw", "worlddanceregistry")
 DEST = config.dest_dir("02_intermediate", "worlddanceregistry")
-OUT = os.path.join(DEST, "wdr_results.csv")
-REJECTS = os.path.join(DEST, "wdr_rejections.csv")
-EDITIONS_OUT = os.path.join(DEST, "wdr_event_editions.csv")
+OUT = catalog.path("wdr_results")
+REJECTS = catalog.path("wdr_rejections")
+EDITIONS_OUT = catalog.path("wdr_event_editions")
 
 BASE = "https://scores.worlddanceregistry.com"
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -274,18 +274,11 @@ def main():
             normalize_round(uuid, event_name, event_year, rd, rows_out, rej)
 
     os.makedirs(DEST, exist_ok=True)
-    with open(REJECTS, "w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(["event", "round", "reason", "source_url", "count"])
-        for (ev, rn, why, u), c in sorted(rej.items()):
-            w.writerow([ev, rn, why, u, c])
+    catalog.save("wdr_rejections", [
+        {"event": ev, "round": rn, "reason": why, "source_url": u, "count": c}
+        for (ev, rn, why, u), c in sorted(rej.items())])
 
-    fieldnames = ["event", "event_year", "division", "place", "competitors",
-                  "callback", "judge_marks", "source_url"]
-    with open(OUT, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=fieldnames)
-        w.writeheader()
-        w.writerows(rows_out)
+    catalog.save("wdr_results", rows_out)
 
     # one row per distinct event instance (native id = the event's own UUID)
     editions = OrderedDict()
@@ -315,16 +308,11 @@ def main():
             "event_year": ed["event_year"],
             "n_rows": ed["n_rows"],
             "n_competitors": len(ed["competitors"]),
-            "divisions": "|".join(sorted(ed["divisions"])),
-            "competitor_names": "|".join(sorted(ed["competitors"])),
+            "divisions": sorted(ed["divisions"]),
+            "competitor_names": sorted(ed["competitors"]),
             "source_url": ed["source_url"],
         })
-    with open(EDITIONS_OUT, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=[
-            "native_event_id", "event", "event_year", "n_rows",
-            "n_competitors", "divisions", "competitor_names", "source_url"])
-        w.writeheader()
-        w.writerows(editions_out)
+    catalog.save("wdr_event_editions", editions_out)
 
     print("rows kept: %d, rejected: %d" % (len(rows_out), sum(rej.values())))
     print("wrote %s" % OUT)

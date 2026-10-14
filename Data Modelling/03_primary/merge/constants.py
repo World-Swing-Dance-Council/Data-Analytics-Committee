@@ -6,21 +6,11 @@ them (DECISIONS.md [49], which split what used to be one file,
 Modelling/merge_sources.py, into these three; [72] later added
 calculated_fields.py as a fourth).
 
-Nothing here reads config.py or builds its own file paths -- every loader
-below takes the path(s) it needs as an argument, so this module stays
-free of any assumption about where a caller's data root is, or which
-stage is calling it.
+Loaders read typed data through the catalog (catalog.py at the repo root,
+DECISIONS.md [82]) -- callers must have the repo root on sys.path, as every
+pipeline script already does for config.py.
 """
-import csv
-import os
-
-
-def read_csv(path):
-    if not os.path.exists(path):
-        print("  missing %s -- skipping" % path, flush=True)
-        return []
-    with open(path, encoding="utf-8") as f:
-        return list(csv.DictReader(f))
+import catalog
 
 
 def _points_num(s):
@@ -30,7 +20,7 @@ def _points_num(s):
         return -1.0
 
 
-def load_wsdc_index(wsdc_placements_path):
+def load_wsdc_index():
     """(wsdc_event_id, wsdc_event_date, division_abbr, role, wscid) -> WSDC
     placement row. West Coast Swing only -- wsdc_placements.csv also
     carries 1,551 Lindy results (of 198,939) that no scraped source in
@@ -43,7 +33,7 @@ def load_wsdc_index(wsdc_placements_path):
     wsdc_placements.csv independently rather than pass this index
     between processes."""
     index = {}
-    for r in read_csv(wsdc_placements_path):
+    for r in catalog.load("wsdc_placements"):
         if r["dance_style"] != "West Coast Swing":
             continue
         key = (r["event_id"], r["event_date"], r["division_abbr"], r["role"], r["wscid"])
@@ -53,7 +43,7 @@ def load_wsdc_index(wsdc_placements_path):
     return index
 
 
-def load_division_names(wsdc_placements_path):
+def load_division_names():
     """division_abbr -> WSDC's own full division_name (each abbreviation
     maps to exactly one name in the live data -- e.g. ADV -> "Advanced" --
     verified before relying on "first seen wins" here). Used ONLY at
@@ -63,7 +53,7 @@ def load_division_names(wsdc_placements_path):
     slot key and routing lookup upstream still compares on the
     abbreviation."""
     names = {}
-    for r in read_csv(wsdc_placements_path):
+    for r in catalog.load("wsdc_placements"):
         names.setdefault(r["division_abbr"], r["division_name"])
     return names
 

@@ -1,11 +1,11 @@
 """Small local Flask app: type a name or a WSDC id (with live, fuzzy
 suggestions as you type -- e.g. "Todd Coulthard (8870)") and get back
-that dancer's full result history from merged_results, in the exact
+that dancer's full result history from results, in the exact
 format/sort Todd wrote by hand in "sql workspace.ipynb"'s own query
 cell.
 
 Needs `pip install flask` (duckdb is already a dependency of this repo's
-other Analysis notebooks). Loads merged_results into an in-memory
+other Analysis notebooks). Loads results into an in-memory
 DuckDB table, and wsdc_dancers into a plain in-memory list for name
 search, ONCE at startup (not per-request -- 629k+ rows for the former, a
 few seconds to load, no reason to redo that on every lookup/keystroke),
@@ -36,11 +36,11 @@ app = Flask(__name__)
 
 CON = duckdb.connect()
 CON.execute(
-    "CREATE TABLE merged_results AS SELECT * FROM read_parquet(?)",  # typed (DECISIONS.md [82])
-    [catalog.path("merged_results")],
+    "CREATE TABLE results AS SELECT * FROM read_parquet(?)",  # typed (DECISIONS.md [82]/[83])
+    [catalog.path("results")],
 )
 
-# wsdc_dancers, not merged_results' own `identity`/`raw_name` --
+# wsdc_dancers, not results' own `identity`/`competitor_name` --
 # that's the WSDC registry itself, real names paired with real numeric
 # ids (the same source merge_wsdc.py's own load_wsdc_names() uses), so
 # suggestions never surface a provisional "n:<slug>" identity or a
@@ -91,7 +91,7 @@ def search_dancers(q, limit=15):
 # Todd's own query, verbatim, from "sql workspace.ipynb" -- `?` is a bind
 # parameter (DuckDB's Python API), not string formatting, so a wscid
 # value can never be interpreted as SQL. Partner/PartnerId now read
-# straight off merged_results' own partner_name/partner_identity columns
+# straight off results' own partner_name/partner_identity columns
 # (DECISIONS.md [65]) instead of this app reconstructing them itself from
 # place+role -- that used to be a real, per-request self-join here (see
 # git history for the old find_partner()/PARTNER_QUERY it replaced), and
@@ -103,8 +103,8 @@ def search_dancers(q, limit=15):
 # though the pipeline itself already knows the real pairing.
 QUERY = """
     SELECT
-        strftime(wsdc_event_date, '%B %Y') AS Date,
-        event AS Event,
+        strftime(event_edition_date, '%B %Y') AS Date,
+        event_edition_name AS Event,
         COALESCE(wsdc_division || ' - ' || round, raw_division) AS Competition,
         role AS Role,
         COALESCE(callback, wsdc_result, place) AS Result,
@@ -114,9 +114,9 @@ QUERY = """
         partner_identity AS _partner_id,
         judge_marks AS Marks,
         source_url AS Website
-    FROM merged_results
+    FROM results
     WHERE identity = ?
-    ORDER BY wsdc_event_date DESC, 2, 3, 4
+    ORDER BY event_edition_date DESC, 2, 3, 4
     LIMIT 200
 """
 

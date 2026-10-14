@@ -68,9 +68,13 @@ MERGED_RESULTS = {
 DATASETS = {
     # ---- 02_intermediate: per-source cleaned results
     "eepro_results": ("02_intermediate", "eepro", {
-        "event": STR, "event_year": INT, "division": STR, "place": INT, "competitors": STR,
+        "event": STR, "event_year": INT,
+        "event_date": DATE,  # the event's start date, from eepro's per-year listing pages
+        "division": STR, "place": INT, "competitors": STR,
         "callback": STR, "judge_marks": STR, "source_url": STR}),
-    "eepro_event_editions": ("02_intermediate", "eepro", EDITIONS_BY_YEAR),
+    "eepro_event_editions": ("02_intermediate", "eepro", {
+        "native_event_id": STR, "event": STR, "event_year": INT, "event_date": DATE, "n_rows": INT,
+        "n_competitors": INT, "divisions": LIST, "competitor_names": LIST, "source_url": STR}),
     "eepro_rejections": ("02_intermediate", "eepro", REJECTIONS),
 
     "dc_results": ("02_intermediate", "danceconvention", {
@@ -140,7 +144,19 @@ DATASETS = {
         "raw_division": STR, "wsdc_division": STR, "role": STR, "place": INT, "identities": LIST,
         "sources": LIST, "raw_names": LIST, "wsdc_id": STR, "competitor_name": STR, "wsdc_place": INT,
         "other_place": INT, "other_source": STR, "other_source_url": STR}),
-    "competitions": ("03_primary", "merge", dict(MERGED_RESULTS, competition_bucket=STR)),
+    # The pipeline's final, consumer-facing table (DECISIONS.md [83]): merged_results with
+    # competition_bucket added, columns renamed and reordered for readers, `division` dropped.
+    "results": ("03_primary", "merge", {
+        "event_edition_id": STR, "wsdc_event_id": STR,
+        "event_edition_date": DATE,  # the event's actual start date where a scraped source has it, else
+                                     # the 1st of WSDC's event month
+        "event_edition_name": STR,   # each row's own source's event name
+        "raw_division": STR, "wsdc_division": STR, "round": STR, "role": STR, "total_competitors": INT,
+        "place": STR,  # a number, or WSDC's "F" (finalist, unranked) when that's all that's known
+        "callback": STR, "wsdc_result": STR, "points": INT,
+        "identity": STR, "competitor_name": STR, "partner_identity": STR, "partner_name": STR,
+        "judge_marks": STR, "source": STR, "source_url": STR,
+        "result_from_wsdc": BOOL, "result_from_other_source": BOOL, "competition_bucket": STR}),
 }
 
 

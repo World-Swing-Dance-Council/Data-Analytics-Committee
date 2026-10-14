@@ -7,9 +7,14 @@ column, competition_bucket, to every row -- Todd's redesign (DECISIONS.md
 [39]/[49]) still applies to how it's decided: the crosswalk match and
 WSDC's own placement evidence, not division-text guessing.
 
-Reads merged_results.csv (this folder, produced by merge_wsdc.py) plus
-wsdc_placements.csv, and writes competitions.csv: every merged_results.csv
-column, unchanged, plus competition_bucket, one of:
+Reads merged_results (this folder, produced by merge_wsdc.py) plus
+wsdc_placements, and writes `results` -- the pipeline's final,
+consumer-facing table (DECISIONS.md [83], formerly `competitions`): every
+merged_results row, with columns renamed and reordered for readers
+(RESULTS_COLUMNS below; `division` is dropped once it has decided the
+bucket -- `wsdc_division` carries it), `event_edition_date` filled with the
+event's actual start date wherever a scraped source has one, and
+competition_bucket, one of:
 
   wsdc_pointed_leveled  WSDC-matched event, WSDC has a confirmed
                         placement for this competition, and it's one of
@@ -60,7 +65,58 @@ import catalog  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from constants import load_wsdc_index, WSDC_POINTED_DIVISIONS  # noqa: E402
 
-OUT = catalog.path("competitions")
+OUT = catalog.path("results")
+
+# Scraped sources' own event lists that carry an event start date (worlddanceregistry has none).
+DATED_EDITIONS = {"eepro": "eepro_event_editions", "danceconvention": "dc_event_editions",
+                  "scoringdance": "sd_event_editions"}
+
+# results column -> merged_results column it comes from (DECISIONS.md [83]); results' own order.
+# `division` is used above for competition_bucket and dropped here -- wsdc_division carries it.
+RESULTS_COLUMNS = {
+    "event_edition_id": "event_edition_id",
+    "wsdc_event_id": "wsdc_event_id",
+    "event_edition_date": None,  # computed -- see edition_start_dates()
+    "event_edition_name": "event",
+    "raw_division": "raw_division",
+    "wsdc_division": "wsdc_division",
+    "round": "round",
+    "role": "role",
+    "total_competitors": "total_competitors",
+    "place": "place",
+    "callback": "callback",
+    "wsdc_result": "wsdc_result",
+    "points": "points",
+    "identity": "identity",
+    "competitor_name": "raw_name",
+    "partner_identity": "partner_identity",
+    "partner_name": "partner_name",
+    "judge_marks": "judge_marks",
+    "source": "source",
+    "source_url": "source_url",
+    "result_from_wsdc": "result_from_wsdc",
+    "result_from_other_source": "result_from_other_source",
+    "competition_bucket": "competition_bucket",
+}
+
+
+def edition_start_dates():
+    """event_edition_id -> the event's actual start date, from whichever scraped source covers it
+    (earliest, if more than one). A WSDC-matched edition is found through the event crosswalk; an
+    unmatched one is keyed "<source>:<native id>", same as normalize_sources.py builds it."""
+    scraped = {}
+    for source, dataset in DATED_EDITIONS.items():
+        for e in catalog.load(dataset):
+            if e["event_date"]:
+                scraped[(source, e["native_event_id"])] = e["event_date"]
+    matched = {(m["source"], m["native_event_id"]):
+               "wsdc:%s:%s" % (m["matched_wsdc_event_id"], m["matched_wsdc_event_date"].strftime("%B %Y"))
+               for m in catalog.load("event_crosswalk")}
+    dates = {}
+    for (source, native_id), d in scraped.items():
+        edition = matched.get((source, native_id), "%s:%s" % (source, native_id))
+        dates[edition] = min(d, dates.get(edition, d))
+    return dates
 
 
 def main():
@@ -87,7 +143,17 @@ def main():
     print("  " + ", ".join("%s: %d" % (k, counts[k]) for k in
           ("wsdc_pointed_leveled", "wsdc_pointed_other", "wsdc_event_other", "non_wsdc_event")), flush=True)
 
-    catalog.save("competitions", merged_rows)
+    starts = edition_start_dates()
+    results = []
+    for r in merged_rows:
+        row = {col: r[src] for col, src in RESULTS_COLUMNS.items() if src}
+        row["event_edition_date"] = starts.get(r["event_edition_id"]) or r["wsdc_event_date"]
+        results.append(row)
+    dated = sum(1 for r in merged_rows if r["event_edition_id"] in starts)
+    print("  event_edition_date: %d rows from a scraped start date, %d from WSDC's month, %d blank"
+          % (dated, sum(1 for r in results if r["event_edition_date"]) - dated,
+             sum(1 for r in results if not r["event_edition_date"])), flush=True)
+    catalog.save("results", results)
 
     print("wrote %s" % OUT)
 

@@ -69,6 +69,11 @@ def discover(years):
         except urllib.error.HTTPError as e:
             print("  index %d: HTTP %d (skipped)" % (y, e.code), flush=True)
             continue
+        # kept in the raw cache too: it's the only place eepro states each
+        # event's actual dates ("Dec 30-Jan 3, 2026 - Spotlight New Year's
+        # Celebration"), read by eepro_clean.py (DECISIONS.md [83]). The
+        # "_index.html" ending keeps eepro_clean.py's results loop off it.
+        open(os.path.join(CACHE, "year%d_index.html" % y), "w", encoding="utf-8").write(html)
         slugs = sorted(set(re.findall(r'href="\.\./([a-zA-Z0-9_\-]+)/', html)))
         found[y] = slugs
         print("  index %d: %d slugs" % (y, len(slugs)), flush=True)

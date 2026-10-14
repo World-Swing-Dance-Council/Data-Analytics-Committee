@@ -29,7 +29,8 @@ One row per individual competitor per division per round.
 | Column | Type | Description |
 |---|---|---|
 | `event` | text | Event name, read from the page's `<H2><center>` heading, or the URL slug if that's missing. |
-| `event_year` | integer | Parsed from the event's URL slug (e.g. `bigapple2026` → `2026`). eepro pages carry no other date; there is no `event_date` for this source. |
+| `event_year` | integer | Parsed from the event's URL slug (e.g. `bigapple2026` → `2026`). |
+| `event_date` (`[83]`) | date | The event's start date. An event's own results pages carry no date, so it comes from eepro's per-year listing pages ("Dec 30-Jan 3, 2026 - Spotlight New Year's Celebration"), with the start year taken from the listing page's own year -- eepro writes New Year ranges inconsistently. |
 | `division` | text | Raw division text as the page's own header renders it (e.g. `"Jack & Jill WSDC Follower Novice Prelims"`). Not normalized here — level/role extraction happens downstream. |
 | `place` | integer | The row's placement. "Place"-header (finals) tables: a real rank straight from the page. "Count"-header (Y/N/Alt callback) tables: the page's own Count number, trusted as-is for every promoted row (`[60]` — it isn't a pure Sum-based rank, since the page's own tiebreaker text says ties can be "broken by head judge," info this scrape has no other access to); for the remaining, non-promoted rows (blank Count on the page), a **standard competition rank** (ties share a rank, next rank skips by the tie group's size, `[43]`/`[44]`) computed off the page's own "Sum" column, continuing the numbering after the last promoted row's Count value — sorted in whichever direction THIS table's own header legend says is better (`[64]`: NOT universal, e.g. `"Y=10, ALT1=4.5, ALT2=4.3, ALT3=4.2, N=0"` means a higher Sum wins, `"Y=1, ALT1=2.1, ALT2=2.2, ALT3=2.3, N=3"` means a lower Sum wins — both wordings share the exact same "lowest sum used as tiebreaker" boilerplate phrase regardless of which applies, so only the real `Y=`/`N=` numbers tell them apart). For "Competitor"-header (Pro-Am/percentage) tables, the site's own explicit `Place` is trusted for the top group; everyone below it is standard-ranked off the `Avg` column instead (`[44]`). |
 | `competitors` | text | Competitor name, or `"name1 and name2"` for a final-round couple. |
@@ -45,7 +46,8 @@ One row per distinct event instance (native id = the URL slug, e.g. `bigapple202
 |---|---|---|
 | `native_event_id` | text | The URL slug identifying this specific event instance. |
 | `event` | text | Event name (from any row belonging to this edition). |
-| `event_year` | integer | See `eepro_results.csv`. |
+| `event_year` | integer | See `eepro_results`. |
+| `event_date` | date | See `eepro_results`. |
 | `n_rows` | integer | Total result rows across every division/round on this event's pages. |
 | `n_competitors` | integer | Count of distinct `competitors` values seen for this edition. |
 | `divisions` | list of text | Every distinct `division` string seen. |
@@ -338,7 +340,7 @@ One row per scraped event instance that found a confident WSDC match, via roster
 
 ### event_crosswalk_unmatched
 
-One row per scraped event instance that did NOT find a confident WSDC match — kept, never dropped; these events still flow through to `competitions.csv` with `competition_bucket="non_wsdc_event"`.
+One row per scraped event instance that did NOT find a confident WSDC match — kept, never dropped; these events still flow through to `results` with `competition_bucket="non_wsdc_event"`.
 
 | Column | Type | Description |
 |---|---|---|
@@ -439,13 +441,31 @@ Cases dropped from `merged_results.csv` rather than guessed: two sources disagre
 | `other_place` | integer | *(place conflicts only)* The scraped source's numeric place. |
 | `other_source` / `other_source_url` | text | *(place conflicts only)* Which scraped source disagreed, and its URL. |
 
-### competitions
+### results
 
-Stage 3 output (`calculated_fields.py`, `[72]` — replaces the old `05_model_input/route_competitions.py`, which used to split this same table into four files by the same evidence below): every `merged_results.csv` column, unchanged, plus one computed column, `competition_bucket` — this is the pipeline's final output.
+The pipeline's final, consumer-facing table (stage 3, `calculated_fields.py`; `[72]`, renamed from `competitions` in `[83]`). One row per competitor per round, every `merged_results` row, with columns renamed and reordered for readers, `division` dropped once it has decided `competition_bucket` (`wsdc_division` carries the division), and `event_edition_date` filled with the event's actual start date.
 
 | Column | Type | Description |
 |---|---|---|
-| every column above | as in `merged_results` | Same as `merged_results.csv`, byte-for-byte unchanged — no renaming, no translation redone. |
+| `event_edition_id` | text | One time an event ran: `wsdc:<id>:<Month YYYY>` when matched to a WSDC edition, else `<source>:<native id>`. |
+| `wsdc_event_id` | text | The matched WSDC event's id; blank for an event never matched to WSDC. |
+| `event_edition_date` (`[83]`) | date | The event's actual **start** date wherever a scraped source has one -- danceconvention and scoring.dance from their own pages, eepro from its per-year listing pages -- shared by every row of the edition, WSDC-only rows included. Otherwise (WSDC-only editions, worlddanceregistry) the 1st of WSDC's event month. Never blank. |
+| `event_edition_name` | text | The event's name as each row's own source gives it (WSDC-only rows: WSDC's name) -- so it can differ between rows of the same edition. |
+| `raw_division` | text | The untouched division text from the source page; blank on WSDC-only rows. |
+| `wsdc_division` (`[63]`) | text | WSDC's own division name (`"Novice"`, `"All-Stars"`, ...) when the division is one WSDC recognizes, else blank. |
+| `round` | text | `prelim`, `quarter`, `semi` or `final` (`[77]`/`[80]`). |
+| `role` | text | `leader`, `follower` or `switch`. |
+| `total_competitors` | integer | Individuals of this role in this exact round (`[61]`); blank on WSDC-only rows. |
+| `place` | text | A number, or WSDC's `"F"` (finalist, unranked) when that's all that's known; a scraped numeric place is never overwritten. |
+| `callback` (`[59]`) | text | Advancement signal for non-final rounds (`Y`/`A1`../`N`); blank for finals. |
+| `wsdc_result` (`[62]`) | text | WSDC's own recorded result, verbatim, when this row matched a WSDC placement. |
+| `points` | integer | WSDC points for this placement; blank unless WSDC recorded one. |
+| `identity` | text | A WSDC id; a provisional `n:<name>` for a scraped name not matched to WSDC; or `redacted` for a name hidden at source (danceconvention's placeholder, worlddanceregistry's `***`, eepro's blank names) -- one shared value, never one person. |
+| `competitor_name` | text | The competitor's name as the source gives it (WSDC-only rows: WSDC's name). |
+| `partner_identity` / `partner_name` (`[65]`) | text | This row's partner, same conventions as `identity`/`competitor_name`; blank when not known. |
+| `judge_marks` | text | JSON object of `{judge: mark}` where the source carries them. |
+| `source` / `source_url` | text | The scraped platform and page this row came from; blank on WSDC-only rows. |
+| `result_from_wsdc` / `result_from_other_source` | boolean | Whether this row's data includes a WSDC placement / a scraped source; both true where they overlap. |
 | `competition_bucket` (`[39]`/`[72]`) | text | Which of four confirmed-WSDC-evidence categories this row's competition falls into — never decided by division-text guessing alone. See values below. Computed from `wsdc_index` (same source `merge_wsdc.py`'s own identity-conflict resolution uses) independently of which rows happened to join or end up WSDC-only, so a prelim row or an unresolved identity still gets the right bucket by way of any other record in the same (WSDC event, division) competition that does. |
 
 `competition_bucket` values:

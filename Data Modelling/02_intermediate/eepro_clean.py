@@ -19,12 +19,16 @@ colspan header cell reading "<division name> - N competed"; a header row
 names the judge columns between the name column and "BIB"; each following
 row is one competitor with their marks per judge.
 
-eepro pages carry no event date anywhere -- this tool emits event_year
-(parsed from the event slug, e.g. "bigapple2026" -> 2026) and leaves date
-resolution to a later step rather than reaching into another data source.
+An event's own results pages carry no date. Its start date comes from
+eepro's per-year listing pages (cached by eepro_scrape.py as
+year<YYYY>_index.html), which label every event with its date range --
+"Dec 30-Jan 3, 2026 - Spotlight New Year's Celebration", listed on the
+2025 page -> event_date 2025-12-30 (DECISIONS.md [83]). event_year (parsed from the slug, e.g.
+"bigapple2026" -> 2026) is still emitted alongside it.
 
 Usage: py eepro_clean.py
 """
+import datetime
 import html as html_lib
 import json
 import os
@@ -41,6 +45,46 @@ DEST = config.dest_dir("02_intermediate", "eepro")
 OUT = catalog.path("eepro_results")
 REJECTS = catalog.path("eepro_rejections")
 EDITIONS_OUT = catalog.path("eepro_event_editions")
+
+
+# "Dec 30-Jan 3, 2026", "Dec 26-31, 2019", "Nov 17-Nov20, 2022": start month and
+# day, optional end month and day, then a year.
+EVENT_DATES_RE = re.compile(
+    r"^\s*([A-Za-z]+)\.?\s+(\d{1,2})(?:st|nd|rd|th)?\s*"
+    r"(?:[-\u2013]\s*(?:([A-Za-z]+)\.?\s*)?(\d{1,2})(?:st|nd|rd|th)?)?\s*,?\s*(\d{4})")
+
+
+def _month(name):
+    for fmt, text in (("%B", name), ("%b", name[:3])):
+        try:
+            return datetime.datetime.strptime(text, fmt).month
+        except ValueError:
+            pass
+    return None
+
+
+def load_event_dates():
+    """slug -> the event's start date, from the cached per-year listing pages.
+    The start YEAR is the listing page's own year, not the label's: eepro
+    isn't consistent across New Year -- the 2021-2023 pages write the start
+    year ("December 30-January 2, 2021", WSDC's January 2022 edition), the
+    2024-2025 pages the end year ("Dec 31-Jan 5, 2025" on the 2024 page) --
+    and one label is simply mistyped ("June 5-8, 2024" for Disco America on
+    the 2025 page). Every one of the 170 labels starts in its page's year."""
+    dates = {}
+    for fn in sorted(os.listdir(CACHE)):
+        if not re.match(r"^year\d{4}_index\.html$", fn):
+            continue
+        page_year = int(fn[4:8])
+        text = open(os.path.join(CACHE, fn), encoding="utf-8", errors="replace").read()
+        for label, body in re.findall(r"<label[^>]*>(.*?)</label>(.*?)(?=<label|\Z)", text, re.S):
+            m = EVENT_DATES_RE.match(html_lib.unescape(re.sub(r"<[^>]+>", "", label)))
+            if not m or not _month(m.group(1)):
+                continue
+            start_month, start_day = m.group(1), int(m.group(2))
+            for slug in set(re.findall(r'href="\.\./([a-zA-Z0-9_\-]+)/', body)):
+                dates[slug] = datetime.date(page_year, _month(start_month), start_day)
+    return dates
 
 
 def strip_tags(h):
@@ -111,8 +155,10 @@ def main():
                     if f.endswith(".html") and not f.endswith("_index.html"))
     rows_out = []
     rej = Counter()
+    event_dates = load_event_dates()
     for fn in files:
         slug = fn.split("_")[0]
+        event_date = event_dates.get(slug)
         text = open(os.path.join(CACHE, fn), encoding="utf-8",
                     errors="replace").read()
         em = re.search(r"<H2><center>(.*?)</center></H2>", text, re.S | re.I)
@@ -308,6 +354,7 @@ def main():
                 rows_out.append({
                     "event": event,
                     "event_year": year,
+                    "event_date": event_date,
                     "division": division,
                     "place": place,
                     "competitors": r["name"],
@@ -334,6 +381,7 @@ def main():
                 "native_event_id": native_id,
                 "event": r["event"],
                 "event_year": r["event_year"],
+                "event_date": r["event_date"],
                 "n_rows": 1,
                 "competitors": {r["competitors"]},
                 "divisions": {r["division"]},
@@ -349,6 +397,7 @@ def main():
             "native_event_id": ed["native_event_id"],
             "event": ed["event"],
             "event_year": ed["event_year"],
+            "event_date": ed["event_date"],
             "n_rows": ed["n_rows"],
             "n_competitors": len(ed["competitors"]),
             "divisions": sorted(ed["divisions"]),
@@ -359,6 +408,9 @@ def main():
 
     dropped = sum(rej.values())
     print("rows kept: %d, tables rejected: %d" % (len(rows_out), dropped))
+    undated = sorted({e["native_event_id"] for e in editions_out if not e["event_date"]})
+    print("events with a start date: %d of %d%s" % (len(editions_out) - len(undated), len(editions_out),
+          (" (no date for: %s)" % ", ".join(undated)) if undated else ""))
     print("wrote %s" % OUT)
     print("event editions: %d -> %s" % (len(editions_out), EDITIONS_OUT))
 

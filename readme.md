@@ -46,7 +46,7 @@ paths below are relative to it.
 6. `03_primary/crosswalks/dancer_identity.py` — resolve scraped names to WSDC dancer ids
 7. `03_primary/merge/normalize_sources.py` — normalize all 4 scraped sources into one common schema
 8. `03_primary/merge/merge_wsdc.py` — resolve cross-source conflicts, merge in WSDC as a 5th source
-9. `03_primary/merge/calculated_fields.py` — add `competition_bucket`, the pipeline's final output, `competitions.csv`
+9. `03_primary/merge/calculated_fields.py` — add `competition_bucket` and write the pipeline's final output, `results`
 
 
 ## Data catalog and types
@@ -61,11 +61,11 @@ nothing downstream casts again:
 - Each dataset is written as `<name>.parquet` — the typed file every script
   and notebook reads — plus a `<name>.csv` copy for reading by eye only
   (lists pipe-joined, dates ISO, missing values blank). File names in this
-  readme like `competitions.csv` refer to that dataset.
+  readme like `merged_results.csv` refer to that dataset.
 - Dates are real dates (WSDC's month-only dates are the 1st of the month),
   places/points/counts integers, flags booleans, multi-value fields lists.
   Identifiers (wscid, event ids) stay text. `place` in `merged_results` /
-  `competitions` stays text because it can hold WSDC's `"F"`.
+  `results` stays text because it can hold WSDC's `"F"`.
 - `catalog.save()` validates every column against its declared type and
   fails the stage that produced a bad value; `catalog.load()` /
   `catalog.load_df()` read a dataset back typed. Column types are listed
@@ -250,9 +250,13 @@ guessed.
     specific, *different* numeric place).
 - **`03_primary/merge/calculated_fields.py`** — adds ONE computed column,
   `competition_bucket`, by CONFIRMED WSDC placement evidence, never by
-  division-text guessing alone ([39]/[72]); every other column passes
-  through `merged_results.csv` unchanged. Writes `competitions.csv`, the
-  pipeline's final output. Values:
+  division-text guessing alone ([39]/[72]), and writes `results`, the
+  pipeline's final output ([83], formerly `competitions`): every
+  `merged_results` row with columns renamed and reordered for readers
+  (`event` → `event_edition_name`, `raw_name` → `competitor_name`,
+  `wsdc_event_date` → `event_edition_date`, now the event's actual start
+  date where a scraped source has one), and `division` dropped in favour
+  of `wsdc_division`. Values:
   - `wsdc_pointed_leveled` — WSDC-matched event, confirmed placement, one
     of the six point-ladder divisions (Newcomer → Champion).
   - `wsdc_pointed_other` — same, but for WSDC's real, non-laddered

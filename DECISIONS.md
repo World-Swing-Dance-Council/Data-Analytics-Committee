@@ -3567,3 +3567,53 @@ consumer notebooks and `wsdc_lookup_app.py` were switched to typed data
 and run end-to-end without errors; spot-checks (Data Quality Check 6.1,
 the 2025+ first-point medians, readme's column-fill table, the lookup
 app's 51 results for wscid 8870) match their pre-typing values.
+
+**[83]** 2026-10-14 — **`competitions` becomes `results`: renamed, reordered
+columns for readers, `division` dropped, and `event_edition_date` holds
+each event's actual start date.** Todd's spec for the final table:
+`wsdc_event_date` -> `event_edition_date`, `event` -> `event_edition_name`,
+`raw_name` -> `competitor_name`, `division` removed (`wsdc_division`
+carries it), the dataset renamed to `results`, columns in his order.
+`identity`/`partner_identity` keep their names -- Todd's call after seeing
+they hold a WSDC id (88.7% of rows), a provisional `n:<name>` (9.8%) or
+`redacted` (1.5%), so a "wsdc_id" name would overpromise.
+
+Where: only in the final step, `calculated_fields.py`. `results` is the
+consumer-facing contract; `normalized_results`/`merged_results`/
+`merge_conflicts` are internal working tables whose join/slot keys use
+`division`, `identity` and `wsdc_event_date` throughout -- renaming at the
+end leaves that verified logic untouched. `division` still decides
+`competition_bucket` before being dropped. `merge_conflicts` keeps its
+names (Todd's call). `event_edition_name` keeps each row's own source's
+name (Todd's call), so it can differ within one edition.
+
+`event_edition_date`, per Todd ("try to scrape the actual event date"):
+the event's START date wherever a scraped source has one, applied to
+every row of the edition (WSDC-only rows included), else the 1st of WSDC's
+event month (the end month). danceconvention and scoring.dance already had
+exact dates. eepro's results pages have none, but its per-year listing
+pages label every event with its date range -- `eepro_scrape.py`'s
+discovery already fetched them, and now caches them
+(`year<YYYY>_index.html`); `eepro_clean.py` parses them into a new
+`event_date` on `eepro_results`/`eepro_event_editions` (all 162 events).
+Two eepro quirks found on the way: New Year ranges are written with the
+start year on the 2021-2023 pages ("December 30-January 2, 2021" is WSDC's
+January 2022 edition) but the end year on the 2024-2025 pages ("Dec
+31-Jan 5, 2025" on the 2024 page), and "June 5-8, 2024 - Disco America"
+is a typo on the 2025 page -- so the start year is the listing page's own
+year, which holds for all 170 labels (reading the label's year instead
+silently broke three WSDC matches). worlddanceregistry has no dates (its
+8 events are all WSDC-matched, so they get WSDC's month).
+
+Verified live: `results` has the same 630,158 rows as `competitions` and
+every carried-over column identical value for value; `event_edition_date`
+is never blank -- 22,862 non-WSDC rows newly dated, 440,652 refined from
+WSDC's month to the real start date (at most 28 days apart, e.g. a
+late-December start WSDC files under January), 166,644 unchanged. The
+event crosswalk is unchanged (same 598 matches), only eepro's
+`scraped_date` gaining full dates. Consumers moved to `results`: Data
+Quality Check (each check returns the same row count as before against
+`competitions`, except 4.1, which gains 2013 now that non-WSDC rows have
+dates), the SQL workspace's own queries, readme.ipynb, both older
+scratch notebooks and `wsdc_lookup_app.py` (still 51 rows for 8870);
+division-code filters there now use WSDC's names ('NOV' -> 'Novice').

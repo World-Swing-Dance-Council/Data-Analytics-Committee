@@ -3617,3 +3617,58 @@ Quality Check (each check returns the same row count as before against
 dates), the SQL workspace's own queries, readme.ipynb, both older
 scratch notebooks and `wsdc_lookup_app.py` (still 51 rows for 8870);
 division-code filters there now use WSDC's names ('NOV' -> 'Novice').
+
+**[84]** 2026-10-14 — **Competition Results analytical dataset for sharing
+with other analysts, exported to the data root -- never committed.**
+Todd's ask: a shareable folder with the `results` data (CSV + Parquet), a
+schema document and an example notebook. First drafted under `Analysis/`
+in the repo, then moved out at Todd's direction: the CSV is 205 MB (over
+GitHub's 100 MB limit) and the repo's standing rule is that data isn't
+stored in it.
+
+`Data Modelling/analytical_datasets/competition_results/` holds the
+versioned pieces -- `export.py`, an analyst-facing `schema.md` (written for
+people who've never seen the pipeline: row grain, every column, the
+`competition_bucket` values, coverage caveats) and `Competition Results
+Examples.ipynb`. `export.py` copies `results.parquet`/`results.csv` plus
+those two files to `<data root>/Analytical Datasets/Competition Results/`.
+The exported folder is self-contained: the notebook reads
+`results.parquet` from its own folder with plain DuckDB SQL and needs no
+repo, `config.py` or `catalog.py`. Re-run `export.py` after the pipeline
+to refresh the shared copy.
+
+The notebook's examples: events per year; events per year by data source;
+WSDC dancers per year by role (with the caveat that much of the climb from
+~2013 is coverage -- before scraping, only WSDC finalists are visible);
+the biggest events of the last full year; median prelim size by division;
+finding a dancer's WSDC id and their results history. Verified by
+executing the exported notebook from inside the data folder with no repo
+on the path: no errors, all five charts render.
+
+**[85]** 2026-10-14 — **WSDC scraper: a `--refresh` mode, and the sweep now
+resumes past the highest real dancer.** Todd asked for a full refresh of
+every source before sharing the dataset. Two gaps surfaced in
+`wsdc_scrape.py`'s resume logic, which only ever spent requests on ids
+above the highest id it had ever *tried*:
+  1. Dancers already cached were never re-fetched, so a plain re-run
+     missed every point earned since the last sweep. New `--refresh`
+     re-downloads every cached dancer (rewriting a record only if it
+     changed), checkpointing in `_refresh_progress.json` so an hours-long
+     run can resume, and re-reading the CSRF token after a failure. A
+     dancer who no longer answers keeps their record and is counted.
+  2. The sweep stops after 500 consecutive misses, and those trailing
+     misses were remembered as checked -- but they sit exactly where WSDC
+     assigns its next ids, so every dancer registered since the previous
+     run was silently skipped forever. The sweep now resumes just past the
+     highest cached dancer and re-checks the ids beyond it; gaps below
+     (like the one near wscid 5900) stay skipped.
+
+Run 2026-10-14 (all sources): eepro +3 events, danceconvention +3,
+scoring.dance +12, worlddanceregistry and the shared-drive files
+unchanged. WSDC refresh: 27,820 dancers re-fetched in ~2.6h -- 6,027
+records changed (mostly WSDC editing event names/locations/URLs, plus
+new placements), 5 no longer answer (kept); the corrected sweep found 278
+dancers registered since 14 September (wscid 29066-29344). `results`
+644,524 rows (was 630,158), 2,790 events (was 2,770), latest event
+2026-10-09. 747 rows moved from `non_wsdc_event` to WSDC buckets as
+WSDC published editions for previously unmatched events.

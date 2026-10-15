@@ -39,8 +39,18 @@ Cached one file per wscid under the configured data destination
 Resume-safe: _checked.json (in that same folder) remembers every id attempted (hit or miss)
 so a re-run only spends requests on genuinely new ids.
 
+That also means a plain re-run never refreshes a dancer already cached --
+their newly earned points would be missed. `--refresh` re-downloads every
+cached dancer first (rewriting a record only if it changed), then continues
+the normal sweep for new ids. It takes hours (one request per dancer, ~29k),
+so it checkpoints its position in _refresh_progress.json and resumes from
+there if interrupted. A dancer who no longer answers (hidden or merged by
+WSDC since) keeps their existing record and is counted in the summary rather
+than deleted. DECISIONS.md [85].
+
 Usage:
-  py wsdc_scrape.py             # resume/continue the sweep
+  py wsdc_scrape.py             # resume/continue the sweep (new ids only)
+  py wsdc_scrape.py --refresh   # re-fetch every cached dancer, then sweep for new ids
   py wsdc_scrape.py --id 8870   # fetch one id directly (debugging)
 """
 import json
@@ -57,6 +67,7 @@ import config  # noqa: E402
 BASE = "https://points.worldsdc.com/lookup2020"
 CACHE = config.dest_dir("01_raw", "wsdc_registry")
 CHECKED_PATH = os.path.join(CACHE, "_checked.json")
+REFRESH_PATH = os.path.join(CACHE, "_refresh_progress.json")
 
 HEADERS = {
     "Referer": BASE + "/",
@@ -132,6 +143,69 @@ def save_checked(checked):
         json.dump(sorted(checked), f)
 
 
+def fetch_with_retries(session, wscid, token):
+    """(record or None, token): fetch() with backoff, re-reading the CSRF token
+    after a failure -- an hours-long --refresh outlives a single token."""
+    for attempt in range(TRANSIENT_RETRIES):
+        try:
+            return fetch(session, wscid, token), token
+        except TransientError as ex:
+            wait = 2.0 * (2 ** attempt)
+            print("  transient error wscid=%d (attempt %d/%d): %s -- retrying in %.0fs"
+                  % (wscid, attempt + 1, TRANSIENT_RETRIES, ex, wait), flush=True)
+            time.sleep(wait)
+            try:
+                token = get_token(session)
+            except Exception:  # the retry itself will surface a persistent problem
+                pass
+    raise SystemExit("STOP: wscid %d failed %d times in a row -- the endpoint may be down. "
+                     "Re-run with --refresh to resume from the last checkpoint." % (wscid, TRANSIENT_RETRIES))
+
+
+def refresh():
+    """Re-download every dancer already cached, in id order, resuming from
+    _refresh_progress.json if a previous refresh was interrupted."""
+    session = requests.Session()
+    session.headers.update(HEADERS)
+    print("fetching CSRF token...", flush=True)
+    token = get_token(session)
+
+    ids = sorted(int(f[:-5]) for f in os.listdir(CACHE) if f.endswith(".json") and f[:-5].isdigit())
+    done_through = 0
+    if os.path.exists(REFRESH_PATH):
+        done_through = json.load(open(REFRESH_PATH, encoding="utf-8"))["done_through"]
+    todo = [w for w in ids if w > done_through]
+    print("refresh: %d cached dancers, %d to re-fetch%s" % (
+        len(ids), len(todo), " (resuming after wscid %d)" % done_through if done_through else ""), flush=True)
+
+    changed = unchanged = gone = 0
+    t0 = time.time()
+    for n, wscid in enumerate(todo, 1):
+        rec, token = fetch_with_retries(session, wscid, token)
+        if rec is None:
+            gone += 1  # no longer answers -- keep the record we have
+        else:
+            with open(record_path(wscid), encoding="utf-8") as f:
+                old = json.load(f)
+            if rec != old:
+                with open(record_path(wscid), "w", encoding="utf-8") as f:
+                    json.dump(rec, f, ensure_ascii=False, indent=2)
+                changed += 1
+            else:
+                unchanged += 1
+        time.sleep(DELAY)
+        if n % SAVE_EVERY == 0:
+            with open(REFRESH_PATH, "w", encoding="utf-8") as f:
+                json.dump({"done_through": wscid}, f)
+            rate = n / (time.time() - t0)
+            print("  refresh wscid %6d -- %d/%d (%.1f/s, ~%.0f min left), %d changed, %d no longer answer"
+                  % (wscid, n, len(todo), rate, (len(todo) - n) / rate / 60, changed, gone), flush=True)
+    if os.path.exists(REFRESH_PATH):
+        os.remove(REFRESH_PATH)
+    print("refresh done: %d changed, %d unchanged, %d no longer answer (kept as-is)"
+          % (changed, unchanged, gone), flush=True)
+
+
 def sweep():
     session = requests.Session()
     session.headers.update(HEADERS)
@@ -142,7 +216,20 @@ def sweep():
     n_have = len(list(f for f in os.listdir(CACHE) if f[:-5].isdigit()))
     print("already checked: %d ids, %d cached records" % (len(checked), n_have), flush=True)
 
-    start_id = max(checked) + 1 if checked else 1
+    # Resume just past the highest REAL dancer, not the highest id ever tried:
+    # the 500-miss stop tail beyond the last dancer is where WSDC assigns new
+    # ids next, so those misses are never final -- treating them as checked
+    # silently skipped every dancer registered since the previous run
+    # (DECISIONS.md [85]). Misses below that point (real gaps, like the one
+    # near wscid 5900) stay checked.
+    have = [int(f[:-5]) for f in os.listdir(CACHE) if f.endswith(".json") and f[:-5].isdigit()]
+    frontier = max(have) if have else 0
+    stale = {w for w in checked if w > frontier}
+    if stale:
+        print("re-checking %d ids past the highest cached dancer (%d) -- new dancers get these"
+              % (len(stale), frontier), flush=True)
+        checked -= stale
+    start_id = frontier + 1
     print("starting from wscid %d, stopping after %d consecutive misses "
           "(or at wscid %d, whichever comes first)"
           % (start_id, NULL_STREAK, MAX_WSCID), flush=True)
@@ -156,27 +243,15 @@ def sweep():
         if wscid in checked:
             continue
 
-        rec = None
-        for attempt in range(TRANSIENT_RETRIES):
-            try:
-                rec = fetch(session, wscid, token)
-                break
-            except TransientError as ex:
-                wait = 2.0 * (2 ** attempt)
-                print("  transient error wscid=%d (attempt %d/%d): %s -- retrying in %.0fs"
-                      % (wscid, attempt + 1, TRANSIENT_RETRIES, ex, wait), flush=True)
-                time.sleep(wait)
-        else:
-            # exhausted retries -- a real, persistent failure. Do NOT mark
-            # this id checked and do NOT count it toward null_streak: either
-            # would silently corrupt the sweep's stop condition. Stop the
-            # whole run loudly instead, same as the other scrapers' block
-            # handling.
+        # A persistent failure stops the whole run loudly (fetch_with_retries
+        # raises) WITHOUT marking this id checked or counting it toward
+        # null_streak -- either would silently corrupt the sweep's stop
+        # condition. Save the memo first so a re-run resumes cleanly.
+        try:
+            rec, token = fetch_with_retries(session, wscid, token)
+        except SystemExit:
             save_checked(checked)
-            raise SystemExit(
-                "STOP: wscid %d failed %d times in a row -- the endpoint or "
-                "token may be broken. Fix and re-run; already-checked ids "
-                "are remembered." % (wscid, TRANSIENT_RETRIES))
+            raise
 
         checked.add(wscid)
         i += 1
@@ -210,5 +285,8 @@ if __name__ == "__main__":
         token = get_token(session)
         rec = fetch(session, int(args[1]), token)
         print(json.dumps(rec, indent=2) if rec else "no record for that id")
+    elif args and args[0] == "--refresh":
+        refresh()
+        sweep()
     else:
         sweep()

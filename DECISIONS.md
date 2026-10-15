@@ -3696,3 +3696,25 @@ WSDC event (no edition; wcs_elo couldn't match it either), and since WDR
 publishes no dates its `event_edition_date` is blank -- the first blank
 in `results`. Left blank rather than guessed; the schema docs now say
 blank happens only for a non-WSDC WDR event.
+
+**[87]** 2026-10-15 — **A dancer placing twice in one final no longer loses
+the second placement.** Short of leaders (or followers), an All-Star or
+Champions final can have someone dance twice with two partners -- e.g.
+Konstantin Baranov 1st and 4th at wsdc:170 March 2019. `merge_wsdc.py`
+joins WSDC's placement records on identity, not place, so BOTH rows
+matched the dancer's one WSDC record: the first took it, and the second,
+its place disagreeing with WSDC's, was logged as a "place conflict" and
+dropped from `results`. Found by comparing field sizes with wcs_elo's
+cleaned data: 143 finals had `total_competitors` above their row count.
+169 of the 171 place conflicts were this case, every one agreeing with
+the dancer's OTHER row -- not conflicts at all. New
+`same_dancer_join_rows()`: when several rows share one join key, only one
+takes the WSDC placement -- the row whose place matches WSDC's, else the
+first -- and the rest stay plain scraped rows (no points). This also
+rules out WSDC points attaching twice when WSDC records an "F".
+
+Effect: `results` 685,667 -> 685,836 rows (+169, all scraped finals
+rows); WSDC-only rows, merged rows and total points unchanged; finals
+whose `total_competitors` exceeds their row count 143 -> 2 (the 2
+remaining real conflicts, wsdc:340 November 2025 Intermediate, WSDC 5th
+vs danceconvention 4th, still in `merge_conflicts`).

@@ -200,8 +200,8 @@ def wsdc_displaced_rows(merged_out, wsdc_index):
     only the competition that matched the most WSDC placements overall
     (i.e. the one that is demonstrably WSDC's own) keeps it; ties keep the
     first in input order. Claims from WITHIN one competition (the same
-    wscid twice in one final) are not this function's business and are
-    left to merge_wsdc_source()'s own place-conflict handling, unchanged.
+    wscid twice in one final) are not this function's business -- see
+    same_dancer_join_rows().
     Upstream fixes ([73]'s divisionType check, [74]'s CSDC/AANCE exclusions
     and one-to-one event crosswalk) leave no live case for this to decide
     -- it's a backstop, and main() reports how many rows it displaced."""
@@ -229,6 +229,33 @@ def wsdc_displaced_rows(merged_out, wsdc_index):
     return displaced
 
 
+def same_dancer_join_rows(merged_out, wsdc_index, displaced):
+    """{join key: the one row index that takes that WSDC placement}.
+
+    A dancer can place twice in one final -- short of leaders, an All-Star
+    or Champions final has someone dance with two partners (e.g. 1st and
+    4th). Both rows share one join key, since the key is identity, not
+    place. Letting every such row join gave the second row WSDC's place
+    as a "place conflict" and dropped it (169 of 171 place conflicts, each
+    one agreeing with the dancer's OTHER row), or, with an "F", attached
+    WSDC's points twice. Only one row takes the placement: the one whose
+    place matches WSDC's, else the first; the others stay plain scraped
+    rows. DECISIONS.md [87]."""
+    rows_by_key = defaultdict(list)
+    for i, r in enumerate(merged_out):
+        key = wsdc_join_key(r)
+        if key and key in wsdc_index and i not in displaced:
+            rows_by_key[key].append(i)
+    joins = {}
+    for key, idxs in rows_by_key.items():
+        wsdc_place = wsdc_index[key]["result"]
+        same_place = [i for i in idxs if wsdc_place.isdigit()
+                      and merged_out[i]["place"] is not None
+                      and int(merged_out[i]["place"]) == int(wsdc_place)]
+        joins[key] = (same_place or idxs)[0]
+    return joins
+
+
 def merge_wsdc_source(merged_out, wsdc_index, wsdc_names, wsdc_finals):
     """Attach WSDC's own placement records as a fifth source. See the
     module docstring's "WSDC as a fifth source" section for the join-key
@@ -243,13 +270,14 @@ def merge_wsdc_source(merged_out, wsdc_index, wsdc_names, wsdc_finals):
     these are dropped from merged_results.csv entirely and written to
     merge_conflicts.csv instead, same treatment as an identity conflict."""
     displaced = wsdc_displaced_rows(merged_out, wsdc_index)
+    joins = same_dancer_join_rows(merged_out, wsdc_index, displaced)
     consumed = set()
     out_rows = []
     place_conflicts = []
     for i, r in enumerate(merged_out):
         r = dict(r)
         key = wsdc_join_key(r)
-        wsdc_row = wsdc_index.get(key) if key and i not in displaced else None
+        wsdc_row = wsdc_index.get(key) if key and joins.get(key) == i else None
         if wsdc_row:
             own_place = r["place"]  # an int, or None when the scraped row has no place
             own_has_place = own_place is not None

@@ -3672,3 +3672,27 @@ dancers registered since 14 September (wscid 29066-29344). `results`
 644,524 rows (was 630,158), 2,790 events (was 2,770), latest event
 2026-10-09. 747 rows moved from `non_wsdc_event` to WSDC buckets as
 WSDC published editions for previously unmatched events.
+
+**[86]** 2026-10-15 — **World Dance Registry coverage recovered: 45 event ids
+taken from wcs_elo's data, 8 -> 53 events.** Comparing `results` with
+wcs_elo's cleaned dataset (its `cleaned_v2.csv`, rebuilt after restoring
+its Git LFS data) showed the biggest coverage gap was this platform:
+wcs_elo had 53 events, this repo 8. WDR has no public event index, so this
+repo's discovery (wayback + commoncrawl + `known_uuids.txt`) had only ever
+found 8; wcs_elo had 53 via its starter data. Every one of wcs_elo's WDR
+urls carries the event's UUID, so the 45 missing ones were appended to
+`01_raw/known_uuids.txt` (commented with event name and provenance) --
+the existing manual channel, no code change. `wdr_discover.py` probed all
+45 live; `wdr_scrape.py` fetched all 45 with 0 errors; `wdr_clean.py` kept
+40,081 rows (was 5,490; wcs_elo had 39,587 for the same events) with 0
+rejections.
+
+Effect on `results`: 644,524 -> 685,667 rows; worlddanceregistry rows
+7,214 -> 53,100; 4,742 WSDC-only placements now matched to scraped rounds
+(Charlotte WestieFest 2023-2026, The Chicago Classic, Trilogy Swing, etc.,
+which previously had WSDC's finals only). 44 of the 45 events
+crosswalk-matched to WSDC editions; the 45th, Bama Jamma 2024, isn't a
+WSDC event (no edition; wcs_elo couldn't match it either), and since WDR
+publishes no dates its `event_edition_date` is blank -- the first blank
+in `results`. Left blank rather than guessed; the schema docs now say
+blank happens only for a non-WSDC WDR event.

@@ -43,7 +43,7 @@ true), so nothing is double-counted.
 |---|---|---|
 | `event_edition_id` | text | One time an event ran. `wsdc:<id>:<Month YYYY>` when matched to WSDC's registry (e.g. `wsdc:96:June 2024`), otherwise `<source>:<platform's own id>`. Count distinct values to count events. |
 | `wsdc_event_id` | text | WSDC's id for the event (the same across years). Blank for an event not matched to WSDC. |
-| `event_edition_date` | date | The event's start date where a scraped source has it; otherwise the 1st of the month WSDC files the event under. Never blank. |
+| `event_edition_date` | date | The event's start date where a scraped source has it; otherwise the 1st of the month WSDC files the event under. Blank only for an event with neither -- a non-WSDC World Dance Registry event (that platform publishes no dates); currently just Bama Jamma 2024. |
 | `event_edition_name` | text | The event's name as each row's own source gives it, so it can vary slightly between rows of the same event (WSDC-only rows use WSDC's name). |
 | `raw_division` | text | The division exactly as the source page names it (e.g. "Jack & Jill Leader Novice Prelims"). Blank on WSDC-only rows. |
 | `wsdc_division` | text | WSDC's division name — `Newcomer`, `Novice`, `Intermediate`, `Advanced`, `All-Stars`, `Champions`, `Masters`, `Sophisticated`, `Juniors`, `Invitational`, `Professional`, `Teacher` — when the competition is one WSDC recognizes. Blank for Strictly, Pro-Am, routines, other dance styles and so on. |

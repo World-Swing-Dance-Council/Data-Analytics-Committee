@@ -3,8 +3,7 @@
 West Coast Swing Jack & Jill (and other) competition results from 1991 to
 the present: WSDC's own points registry combined with results scraped from
 four event-scoring platforms (eepro, danceconvention, scoring.dance,
-World Dance Registry). Built by the WSDC Data Analytics Committee's
-pipeline.
+World Dance Registry).
 
 ## Files
 
@@ -12,24 +11,20 @@ pipeline.
 |---|---|
 | `results.parquet` | The dataset, with proper column types (dates, integers, booleans). Use this one. |
 | `results.csv` | The same data as plain text, for spreadsheets. Missing values are blank, dates are `YYYY-MM-DD`. |
-| `Competition Results Examples.ipynb` | Example SQL queries and charts to get started. |
-| `schema.md` | This file. |
 
-Reading it in Python: `duckdb.sql("SELECT * FROM 'results.parquet'")` or
-`pandas.read_parquet("results.parquet")`.
 
 ## What one row is
 
-**One competitor in one round of one competition at one event.** A couple
+**One competitor per round per competition per event edition.** A couple
 in a final is two rows (leader and follower). A dancer who made the final
 has a row for every round they danced (prelim, quarter, semi, final).
 
 Rows come from two kinds of source:
 
-- **Scraped results** (`source` is set): every round, with places,
+- **Scraped results** (`result_from_other_source` = True): every round, with places,
   callbacks, judges' marks and field sizes where the platform publishes
   them. Only events run on one of the four platforms are covered.
-- **WSDC's registry** (`source` is blank): WSDC records **finals only**,
+- **WSDC's registry** (`result_from_wsdc` = True): WSDC records **finals only**,
   for **WSDC-pointed divisions only**, with the points awarded. These rows
   cover every WSDC event, scraped or not.
 
@@ -73,21 +68,3 @@ true), so nothing is double-counted.
 | `wsdc_pointed_other` | Another WSDC-tracked division (Masters, Sophisticated, Juniors, Invitational, Professional, Teacher) at a WSDC event. |
 | `wsdc_event_other` | Any other contest at a WSDC event — Strictly, Pro-Am, routines, non-pointed divisions. Scraped data only. |
 | `non_wsdc_event` | A contest at an event not in WSDC's registry. Scraped data only. |
-
-## Things to know before analysing
-
-- **Count events** with `COUNT(DISTINCT event_edition_id)`; **count
-  dancers** with `COUNT(DISTINCT identity)` restricted to WSDC ids
-  (`regexp_matches(identity, '^[0-9]+$')`) — provisional `n:` ids and
-  `redacted` aren't reliable people.
-- **Coverage differs by source and year.** WSDC's registry covers every
-  WSDC event since 1991, but finals only; full round-by-round data exists
-  only where an event used one of the four platforms (mostly 2015 onward).
-  A trend in prelim data can be a trend in platform adoption.
-- **The latest year is partial** — the data runs to the date of the last
-  pipeline run.
-- **2020–2021 are thin** because of COVID.
-- **Leaders and followers are separate**: WSDC tracks points per role, and
-  a dancer can be in different divisions in each role.
-
-Questions or corrections: the WSDC Data Analytics Committee.

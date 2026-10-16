@@ -85,7 +85,6 @@ RESULTS_COLUMNS = {
     "total_competitors": "total_competitors",
     "place": "place",
     "callback": "callback",
-    "wsdc_result": "wsdc_result",
     "points": "points",
     "identity": "identity",
     "competitor_name": "raw_name",

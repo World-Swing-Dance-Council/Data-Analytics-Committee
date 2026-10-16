@@ -3718,3 +3718,19 @@ rows); WSDC-only rows, merged rows and total points unchanged; finals
 whose `total_competitors` exceeds their row count 143 -> 2 (the 2
 remaining real conflicts, wsdc:340 November 2025 Intermediate, WSDC 5th
 vs danceconvention 4th, still in `merge_conflicts`).
+
+**[88]** 2026-10-16 — **`wsdc_result` removed from `results` (kept in
+`merged_results`).** Todd's call: not valuable enough for the shared
+dataset. It only ever differed from `place` where WSDC recorded a bare
+"F" and a scraped source had the number (`place` keeps the number, [62]);
+whether a row matched WSDC at all is already `result_from_wsdc`, and
+`points` and `competition_bucket` never read it. It stays in
+`merged_results` so WSDC's raw "F" remains available for data-quality
+checks. Updated to match: `calculated_fields.py`'s `RESULTS_COLUMNS`,
+the `results` schema in `catalog.py`, `schemas.md`, the analytical
+`schema.md`; in Todd's Scratch, the Data Quality Check notebook (2.1's
+match rate now counts `result_from_wsdc`; the WSDC-only numbered-places
+check reads `place`, which on a WSDC-only row is WSDC's result; the two
+"F"/numeric-result checks read `merged_results`) and
+`wsdc_lookup_app.py` (`COALESCE(callback, place)`). Shared Competition
+Results export regenerated.

@@ -107,7 +107,7 @@ QUERY = """
         event_edition_name AS Event,
         COALESCE(wsdc_division || ' - ' || round, raw_division) AS Competition,
         role AS Role,
-        COALESCE(callback, wsdc_result, place) AS Result,
+        COALESCE(callback, place) AS Result,
         points AS Points,
         place || ' of ' || total_competitors AS Place,
         partner_name AS Partner,

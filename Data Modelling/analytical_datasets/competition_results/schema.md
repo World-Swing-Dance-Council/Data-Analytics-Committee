@@ -46,7 +46,6 @@ true), so nothing is double-counted.
 | `total_competitors` | integer | How many dancers of this role danced this round. Blank on WSDC-only rows. |
 | `place` | text | The placing: a number, or `F` when WSDC records only that the dancer was a finalist. Text because of the `F`; use `TRY_CAST(place AS INTEGER)` for numbers. In prelims, dancers who advanced are often all shown as place 1. |
 | `callback` | text | For prelim/quarter/semi rows: `Y` (called back), `A1`/`A2`/`A3` (alternates) or `N`. Blank for finals. Some platforms only give Y/N. |
-| `wsdc_result` | text | WSDC's own recorded result (a place or `F`), when this row matched a WSDC record. |
 | `points` | integer | WSDC points awarded. Blank unless WSDC recorded points for this placement. |
 | `identity` | text | Who the dancer is: a **WSDC id** (e.g. `8870`) for dancers matched to WSDC's registry (~89% of rows); `n:<name>` for a dancer whose name couldn't be matched (a best-effort key: same spelling, same value); or `redacted` when the platform hid the name — `redacted` is a single shared value, never one person. |
 | `competitor_name` | text | The dancer's name as the source gives it. |

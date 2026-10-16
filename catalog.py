@@ -153,7 +153,7 @@ DATASETS = {
         "event_edition_name": STR,   # each row's own source's event name
         "raw_division": STR, "wsdc_division": STR, "round": STR, "role": STR, "total_competitors": INT,
         "place": STR,  # a number, or WSDC's "F" (finalist, unranked) when that's all that's known
-        "callback": STR, "wsdc_result": STR, "points": INT,
+        "callback": STR, "points": INT,
         "identity": STR, "competitor_name": STR, "partner_identity": STR, "partner_name": STR,
         "judge_marks": STR, "source": STR, "source_url": STR,
         "result_from_wsdc": BOOL, "result_from_other_source": BOOL, "competition_bucket": STR}),

@@ -5,14 +5,6 @@ the present: WSDC's own points registry combined with results scraped from
 four event-scoring platforms (eepro, danceconvention, scoring.dance,
 World Dance Registry).
 
-## Files
-
-| File | What it is |
-|---|---|
-| `results.parquet` | The dataset, with proper column types (dates, integers, booleans). Use this one. |
-| `results.csv` | The same data as plain text, for spreadsheets. Missing values are blank, dates are `YYYY-MM-DD`. |
-
-
 ## What one row is
 
 **One competitor per round per competition per event edition.** A couple
@@ -31,6 +23,13 @@ Rows come from two kinds of source:
 Where a scraped final and WSDC's record are the same result, they're
 merged into one row (`result_from_wsdc` and `result_from_other_source` both
 true), so nothing is double-counted.
+
+## Files
+
+| File | What it is |
+|---|---|
+| `results.parquet` | The dataset, with proper column types (dates, integers, booleans). Use this one. |
+| `results.csv` | The same data as plain text, for spreadsheets. Missing values are blank, dates are `YYYY-MM-DD`. |
 
 ## Columns
 

@@ -385,7 +385,7 @@ One row per scraped name where different evidence pointed at genuinely different
 | Column | Type | Description |
 |---|---|---|
 | `scraped_name` | text | The normalized scraped competitor name. |
-| `wscid_votes` | text | Every candidate `wscid` and its vote count, so the split is visible without re-deriving it. |
+| `wscid_votes` | text | Every candidate `wscid` with WSDC's name for it and its vote count, e.g. `7758 (Jamie Singley):8 \| 7762 (Jean Paul Marchand):6`, so the split is visible without re-deriving it. An id WSDC's registry doesn't have shows `(not in WSDC registry)`. |
 | `evidence` | text | Example vote sources for each candidate, for spot-checking. |
 
 ---

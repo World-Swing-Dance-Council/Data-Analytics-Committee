@@ -462,6 +462,12 @@ def build_wsdc_dancers():
             for r in catalog.load("wsdc_dancers")}
 
 
+def build_wsdc_display_names():
+    """wscid -> "First Last" as WSDC writes it, for reports."""
+    return {r["wscid"]: " ".join(p for p in (r["first_name"], r["last_name"]) if p).strip()
+            for r in catalog.load("wsdc_dancers")}
+
+
 def build_wsdc_slot_index():
     """(event_id, event_date) -> {(level, role, place): set(wscid)} --
     numeric `result` rows only; 'F' (finalist, no recorded rank) carries no
@@ -661,6 +667,7 @@ def main():
                     record(name, dancer_names[name], "name_match", "%s exact name" % source)
 
     aliases_out, conflicts_out = [], []
+    display_names = build_wsdc_display_names()
     n_supermajority = 0
     for name, wscid_votes in votes.items():
         top_wscid, top_n = wscid_votes.most_common(1)[0]
@@ -709,7 +716,9 @@ def main():
         else:
             conflicts_out.append({
                 "scraped_name": name,
-                "wscid_votes": " | ".join("%s:%d" % (w, n) for w, n in wscid_votes.most_common()),
+                # e.g. "7758 (Jamie Singley):8 | 7762 (Jean Paul Marchand):6"
+                "wscid_votes": " | ".join("%s (%s):%d" % (w, display_names.get(w) or "not in WSDC registry", n)
+                                          for w, n in wscid_votes.most_common()),
                 "evidence": " | ".join(evidence[name]),
             })
 

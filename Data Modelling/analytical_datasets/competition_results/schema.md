@@ -53,6 +53,7 @@ true), so nothing is double-counted.
 | `competitor_name` | text | The dancer's name as the source gives it. |
 | `partner_identity` | text | The partner in this round, same conventions as `identity`. Blank when the partner isn't known, or when there is no set partner (eg in prelims). |
 | `partner_name` | text | The partner's name as the source gives it. |
+| `proam_side` | text | Pro-Am contests only: `amateur` or `pro`. Both partners of a Pro-Am couple have a row, the pro dancing the opposite role. Blank for every other contest, and for the few Pro-Am rows where the source doesn't make the side clear. **For results about competitors, filter to `proam_side = 'amateur'`** — one pro can hold several places in the same final. `total_competitors` counts amateurs only. |
 | `judge_marks` | text | Each judge's mark as JSON, e.g. `{"Judge A": "Y", "Judge B": "A1"}`, where the platform publishes them. |
 | `source` | text | The platform this row was scraped from: `eepro`, `danceconvention`, `scoringdance` or `worlddanceregistry`. Blank for a WSDC-only row. |
 | `source_url` | text | The results page the row came from. |

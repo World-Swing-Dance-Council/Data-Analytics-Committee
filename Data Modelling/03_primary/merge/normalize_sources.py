@@ -197,8 +197,8 @@ def proam_am_role(division):
 
 
 def proam_pair(source, division, couple, order_known=False):
-    """(amateur, pro, amateur's role) for a Pro-Am couple, where the pro
-    is recorded only as the amateur's partner (Todd's call, [89]/[90]).
+    """(amateur, pro, amateur's role) for a Pro-Am couple. Both get a row,
+    tagged `proam_side` (DECISIONS.md [94]; [89]/[90] kept the amateur only).
     Role named in the division: eepro, scoring.dance and worlddanceregistry
     list the amateur first; danceconvention lists the LEADER first, so its
     amateur is whichever side the named role is. No role named: the
@@ -241,13 +241,20 @@ def proam_pair(source, division, couple, order_known=False):
     return a, b, ROLE_HISTORY.get(resolve_identity(a, ALIASES))
 
 
+def proam_both(bucket, level, place, callback, am, pro, am_role):
+    """The amateur's slot and the pro's (DECISIONS.md [94]), each tagged with
+    its side; the pro dances the other role (blank if the amateur's is)."""
+    return [(bucket, level, am_role, place, am, callback, partner_of(am, pro), "amateur"),
+            (bucket, level, OPPOSITE.get(am_role), place, pro, callback, partner_of(pro, am), "pro")]
+
+
 def proam_slots(source, division, couple, bucket, level, place, callback, order_known=False):
-    """The amateur's one slot, or None to treat the entry as a plain couple."""
+    """Amateur and pro slots, or None to treat the entry as a plain couple."""
     pair = proam_pair(source, division, couple, order_known)
     if not pair:
         return None
     am, pro, role = pair
-    return [(bucket, level, role, place, am, callback, partner_of(am, pro))]
+    return proam_both(bucket, level, place, callback, am, pro, role)
 
 
 def dc_proam_pair(row, couple):
@@ -327,7 +334,7 @@ def eepro_slots(row):
     #  - Hi-Low ("Jack & Jill Hi-Low (Adv AS Ch Leader)"): the role says
     #    which side is the higher level; both dance and compete, listed
     #    leader first like any eepro couple -- split as usual.
-    #  - Pro-Am: only the amateur gets a row -- see proam_pair().
+    #  - Pro-Am: amateur and pro rows, tagged by side -- see proam_pair().
     if couple and HI_LO_RE.search(division):
         return [(bucket, level, "leader", place, couple[0], callback, partner_of(couple[0], couple[1])),
                 (bucket, level, "follower", place, couple[1], callback, partner_of(couple[1], couple[0]))]
@@ -339,6 +346,9 @@ def eepro_slots(row):
         slots = proam_slots("eepro", division, couple, bucket, level, place, callback)
         if slots:
             return slots
+    if not couple and PRO_AM_RE.search(division):
+        # a lone name in a Pro-Am contest: eepro prelims list amateurs only
+        return [(bucket, level, role, place, row["competitors"], callback, None, "amateur")]
     if role:
         return [(bucket, level, role, place, row["competitors"], callback, None)]
     if couple:
@@ -369,8 +379,7 @@ def dc_slots(row):
         couple = split_couple(row["competitors"])
         pair = dc_proam_pair(row, couple)
         if pair:
-            am, pro, am_role = pair
-            return [(bucket, level, am_role, place, am, callback, partner_of(am, pro))]
+            return proam_both(bucket, level, place, callback, *pair)
         if couple and PRO_AM_RE.search(row["division"]):
             slots = proam_slots("danceconvention", row["division"], couple, bucket, level, place, callback)
             if slots:
@@ -380,7 +389,9 @@ def dc_slots(row):
                     (bucket, level, "follower", place, couple[1], callback, partner_of(couple[1], couple[0]))]
         return []
     if role in ("leaders", "followers"):
-        return [(bucket, level, role[:-1], place, row["competitors"], callback, None)]
+        # an unpartnered entry in a PROAM_* contest is the amateur ([92])
+        side = "amateur" if (row.get("division_type") or "").startswith("PROAM_") else ""
+        return [(bucket, level, role[:-1], place, row["competitors"], callback, None, side)]
     return []
 
 
@@ -410,13 +421,13 @@ def sd_slots(row):
                 (bucket, level, "follower", place, couple[1], callback, partner_of(couple[1], couple[0]))]
     # Pro-Am prelims list each dancer on their own row, pros included: in a
     # contest naming the amateur's role, a known pro of the other role is
-    # the pro (no row, [90]); anyone else is an amateur in the named role --
+    # the pro ([90]/[94]); anyone else is an amateur in the named role --
     # resolve_roles() below would copy the final's leader-first split instead.
     am_role = proam_am_role(division) if PRO_AM_RE.search(division) else None
     if am_role and not couple:
         if KNOWN_PROS.get(norm_name(row["competitors"] or "")) == OPPOSITE[am_role]:
-            return []
-        return [(bucket, level, am_role, place, row["competitors"], callback, None)]
+            return [(bucket, level, OPPOSITE[am_role], place, row["competitors"], callback, None, "pro")]
+        return [(bucket, level, am_role, place, row["competitors"], callback, None, "amateur")]
     # sd_clean.py's resolve_roles() (DECISIONS.md [41]) already backfills
     # role for non-final rows by cross-referencing the event's own final --
     # prefer it, falling back to the division-text guess only if it's blank
@@ -578,7 +589,8 @@ def wdr_slots(row):
         return [(bucket, level, "leader", place, couple[0], callback, partner_of(couple[0], couple[1])),
                 (bucket, level, "follower", place, couple[1], callback, partner_of(couple[1], couple[0]))]
     role = extract_role(division)
-    return [(bucket, level, role, place, row["competitors"], callback, None)]
+    side = "amateur" if row.get("proam_labelled") else ""  # a prelim's lone "Am" column ([93])
+    return [(bucket, level, role, place, row["competitors"], callback, None, side)]
 
 
 SLOTS_FN = {
@@ -631,7 +643,8 @@ def main():
             else:
                 event_edition_id = "%s:%s" % (source, native_id)
                 wsdc_event_id, wsdc_event_date = None, None
-            for bucket, level, role, place, raw_name, callback, partner_raw_name in slots_fn(row):
+            # an optional 8th field is `proam_side` (DECISIONS.md [94])
+            for bucket, level, role, place, raw_name, callback, partner_raw_name, *side in slots_fn(row):
                 identity = resolve_identity(raw_name, aliases)
                 partner_identity = resolve_identity(partner_raw_name, aliases) if partner_raw_name else ""
                 if partner_identity and partner_identity != "redacted" and partner_identity == identity:
@@ -660,6 +673,7 @@ def main():
                     "partner_identity": partner_identity, "partner_name": partner_raw_name or "",
                     "judge_marks": row.get("judge_marks", ""),
                     "source": source, "source_url": row.get("source_url", ""),
+                    "proam_side": side[0] if side else "",
                 })
 
     rescued = rescue_unmatched_events(all_rows)
@@ -681,12 +695,16 @@ def main():
     # docstring: prelim/semi rows are never deduplicated across sources,
     # so counting after that merge could double a field two platforms
     # both scraped).
+    # Pro-Am pros (DECISIONS.md [94]) aren't competitors: they're left out
+    # of the count, and each takes the field size of the amateurs it
+    # partnered (the other role's group).
     group_counts = Counter(
         (r["source"], r["event_edition_id"], r["raw_division"], r["round"], r["role"])
-        for r in all_rows)
+        for r in all_rows if r["proam_side"] != "pro")
     for r in all_rows:
+        role = OPPOSITE.get(r["role"], r["role"]) if r["proam_side"] == "pro" else r["role"]
         r["total_competitors"] = group_counts[
-            (r["source"], r["event_edition_id"], r["raw_division"], r["round"], r["role"])]
+            (r["source"], r["event_edition_id"], r["raw_division"], r["round"], role)]
 
     catalog.save("normalized_results", all_rows)
     print("normalized rows: %d" % len(all_rows))

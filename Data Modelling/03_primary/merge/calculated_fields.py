@@ -90,6 +90,7 @@ RESULTS_COLUMNS = {
     "competitor_name": "raw_name",
     "partner_identity": "partner_identity",
     "partner_name": "partner_name",
+    "proam_side": "proam_side",
     "judge_marks": "judge_marks",
     "source": "source",
     "source_url": "source_url",

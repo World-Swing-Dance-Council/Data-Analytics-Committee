@@ -62,6 +62,7 @@ MERGED_RESULTS = {
     "wsdc_result": STR, "callback": STR, "points": INT, "identity": STR, "raw_name": STR,
     "partner_identity": STR, "partner_name": STR, "judge_marks": STR, "source": STR, "source_url": STR,
     "result_from_wsdc": BOOL, "result_from_other_source": BOOL,
+    "proam_side": STR,
 }
 
 # name -> (layer, folder, schema). The file is <layer>/<folder>/<name>.parquet (+ .csv copy).
@@ -143,7 +144,8 @@ DATASETS = {
         "event_edition_id": STR, "wsdc_event_id": STR, "wsdc_event_date": DATE, "event": STR,
         "raw_division": STR, "division": STR, "is_recognized": BOOL, "round": STR, "role": STR,
         "total_competitors": INT, "place": INT, "callback": STR, "identity": STR, "raw_name": STR,
-        "partner_identity": STR, "partner_name": STR, "judge_marks": STR, "source": STR, "source_url": STR}),
+        "partner_identity": STR, "partner_name": STR, "judge_marks": STR, "source": STR, "source_url": STR,
+        "proam_side": STR}),
     "merged_results": ("03_primary", "merge", MERGED_RESULTS),
     "merge_conflicts": ("03_primary", "merge", {
         "conflict_type": STR, "event_edition_id": STR, "wsdc_event_id": STR, "event_date": DATE,
@@ -161,6 +163,7 @@ DATASETS = {
         "place": STR,  # a number, or WSDC's "F" (finalist, unranked) when that's all that's known
         "callback": STR, "points": INT,
         "identity": STR, "competitor_name": STR, "partner_identity": STR, "partner_name": STR,
+        "proam_side": STR,  # Pro-Am only: "amateur"/"pro", blank if unknown (DECISIONS.md [94])
         "judge_marks": STR, "source": STR, "source_url": STR,
         "result_from_wsdc": BOOL, "result_from_other_source": BOOL, "competition_bucket": STR}),
 }

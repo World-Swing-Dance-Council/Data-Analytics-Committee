@@ -3889,3 +3889,33 @@ headers name none); scoring.dance's JSON-LD leader/follower slots are
 positional, and its bib goes to whoever is listed first (a known pro in
 19 of 228 single-bib couples), so neither is an amateur marker. Their
 [90]/[91] logic stays.
+
+**[94]** 2026-10-17 — **Pro-Am: the pro keeps a row too, tagged by side
+(Todd's call, revising [89]/[90]).**
+[90] kept only the amateur's row, so a misidentified pro silently deleted
+an amateur's result, and pros' activity couldn't be studied. Now both
+partners of a Pro-Am couple get a row, with a new `proam_side` column
+(`normalized_results` -> `merged_results` -> `results`): `"amateur"` or
+`"pro"`. The pro dances the opposite role to the amateur, so a
+misidentification now only mislabels the pair and flips their roles; no
+result is lost. All the identification logic ([90]-[93]) is unchanged,
+only what it does with the answer.
+  - Lone names in Pro-Am contests: eepro prelims and WDR's "Am"-only
+    columns list amateurs ("amateur"); danceconvention's unpartnered
+    PROAM_* entries are the competitor ("amateur"); scoring.dance prelims
+    tag a known pro of the other role "pro" (it had no row before) and
+    anyone else in a role-named contest "amateur".
+  - Blank: non-Pro-Am rows, the 10 unresolved danceconvention couples (20
+    rows), and 243 scoring.dance rows (mostly the Krazy Canuck prelim,
+    lone names in a contest naming no role).
+  - `total_competitors` counts amateurs only; a pro row carries the count
+    of the amateurs' role it partnered, so one pro dancing with three
+    amateurs doesn't inflate the field.
+  - 52 eepro lone-name "amateur" rows are people who are usually pros
+    (Emily Schubert, Alex Raposo, 2018-2023 finals) -- most likely
+    amateurs then who turned pro later; left as is.
+Effect: `results` 686,347 -> 696,989 rows, all 10,642 added rows pros
+(eepro 6,726, WDR 2,431, danceconvention 1,100, scoring.dance 385); every
+existing row, `total_competitors` included, unchanged. Competitor analyses
+of Pro-Am should filter to `proam_side = 'amateur'` (analytical
+schema.md says so).

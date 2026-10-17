@@ -3847,3 +3847,24 @@ Pro-Am role ordering tightened.**
 `results` 682,892 -> 686,888 rows, 2,789 events; WSDC-only rows 138,098
 -> 137,550 (548 now merged with scraped finals). Pro-Am review list
 282 -> 279 couples.
+
+**[92]** 2026-10-17 — **danceconvention Pro-Am: the amateur's role comes
+from the page itself, not the division name.**
+Every PROAM_* contest (PROAM_JNJ, PROAM_STRICTLY, PROAM_MIXED) lists each
+entry under a "Leaders" or "Followers" header with the pro in [brackets]:
+the ranked competitor is always the amateur, `competitorRole` is the
+amateur's role, `partnerName` the pro (`proName`, when present, is the same
+person -- sometimes in Cyrillic). Checked across every Pro-Am contest in
+the 34 events on the review list. `dc_clean.py` now writes this as
+`proam_amateur` ("leader"/"follower") on couple rows of PROAM_* contests;
+`normalize_sources.py`'s `dc_proam_pair()` uses it ahead of the
+division-name / KNOWN_PROS logic of [90], and feeds those pros into
+KNOWN_PROS (995 -> 1,126 names). It also catches PROAM_* contests whose
+name doesn't say Pro-Am (event 7229412's "Jack'n'Jill Newcomer").
+PERM_COUPLE and OPEN_COUPLE "Pro-Am" contests read LEADER on every entry,
+so they say nothing and still fall through to [90].
+`dc_results` otherwise unchanged (72,195 rows, identical). danceconvention
+Pro-Am rows in `normalized_results` 2,446 -> 2,117; `results` 686,888 ->
+686,347. Review list 279 -> 10 couples: PERM_COUPLE routines with no known
+pro (Australasian 2016 zouk, Best Of The Best 2016), one Best Of The Best
+2019 J&J final entry, and one pair with a redacted name.

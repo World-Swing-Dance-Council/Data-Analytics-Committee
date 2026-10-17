@@ -3868,3 +3868,24 @@ Pro-Am rows in `normalized_results` 2,446 -> 2,117; `results` 686,888 ->
 686,347. Review list 279 -> 10 couples: PERM_COUPLE routines with no known
 pro (Australasian 2016 zouk, Best Of The Best 2016), one Best Of The Best
 2019 J&J final entry, and one pair with a redacted name.
+
+**[93]** 2026-10-17 — **worlddanceregistry Pro-Am: the page labels the
+amateur, so no swaps.**
+Every WDR Pro-Am block heads its name columns "Am" and "Pro" (or just "Am"
+in prelims) -- 4,586 rows, every Pro-Am row WDR has. `wdr_clean.py` used to
+discard those headers and join names in column order; it now writes
+`proam_labelled` (true for those rows). `proam_pair(order_known=True)`
+takes the first name as the amateur outright, skipping [90]'s known-pro
+swap and [91]'s WSDC-history swap; the role still comes from the division
+name, or for routines (68 blocks name no role) from KNOWN_PROS / WSDC
+history. `load_known_pros` reads WDR the same way.
+Effect: 6 WDR rows flipped to the labelled amateur (e.g. Erica Smith's pro
+David Waugh had been the row; Luke Applin with pro Noelle Hoeppner, as the
+page has it, even in a Followers contest). Other sources unchanged;
+KNOWN_PROS 1,126 -> 1,124; `results` 686,347 rows.
+Checked and NOT available elsewhere: eepro marks the amateur only by order
+("Am and Pro") and the role only in division text (164 of 793 Pro-Am
+headers name none); scoring.dance's JSON-LD leader/follower slots are
+positional, and its bib goes to whoever is listed first (a known pro in
+19 of 228 single-bib couples), so neither is an amateur marker. Their
+[90]/[91] logic stays.

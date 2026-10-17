@@ -87,6 +87,7 @@ One row per individual competitor per division per round. Every `divisionType` i
 | `callback` (`[59]`) | text | A plain advanced-or-not flag, not the real Y/A1/A2/A3/N vocabulary the other three sources get from actual judge marks (this source has none — module docstring): `"N"` for a competitor's own elimination round, `"Y"` for every earlier round they also danced (mirrors `place`'s own `[51]` logic), blank for the final. |
 | `judge_marks` | text | Always empty — this source never carries judge marks on the page it scrapes (only in per-round PDF scoresheets, deliberately not built; `DECISIONS.md` [2]). Blank here means "not available," not "no marks." |
 | `source_url` | text | The event's results page (one page holds every contest for the whole event — this is a Nuxt.js SPA, so all rounds/divisions live on one URL). |
+| `proam_amateur` (`[92]`) | text | Couple rows of PROAM_* contests only: `"leader"` or `"follower"`, whichever side of `competitors` is the amateur (the page's own Leaders/Followers header — the ranked competitor is always the amateur). Blank elsewhere, including PERM_COUPLE/OPEN_COUPLE "Pro-Am" contests, which carry no role. |
 
 ### dc_event_editions
 
@@ -178,6 +179,7 @@ One row per individual competitor per division per round.
 | `callback` (`[59]`) | text | This row's advancement signal, straight from the payload: `"Y"` (advance), `"A1"`/`"A2"`/... (alternate, in order), `"N"` (eliminated — collapsed here from the payload's own `"S<n>"` values, WDR's internal elimination-order number for the non-advancing group, since only "did they advance" is part of the shared vocabulary the other three sources use), or blank (finals). |
 | `judge_marks` | text | JSON object of `{judge name: mark}`. Prelim marks arrive as point values (10/4.5/4.3/4.2/0) and are converted to the `Y`/`A1`/`A2`/`A3`/`N` vocabulary the other sources use, for consistency. |
 | `source_url` | text | The event's `/rounds` page (`https://scores.worlddanceregistry.com/<uuid>/rounds`) — this source has no per-round URL, every round for an event lives at one address. |
+| `proam_labelled` (`[93]`) | boolean | True when the block's name columns are headed "Am" (and "Pro"): the first name in `competitors` is the amateur, stated by the page. True for every Pro-Am row, false for everything else. |
 
 ### wdr_event_editions
 

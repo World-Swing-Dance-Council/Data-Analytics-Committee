@@ -93,7 +93,8 @@ DATASETS = {
 
     "wdr_results": ("02_intermediate", "worlddanceregistry", {
         "event": STR, "event_year": INT, "division": STR, "place": INT, "competitors": STR,
-        "callback": STR, "judge_marks": STR, "source_url": STR}),
+        "callback": STR, "judge_marks": STR, "source_url": STR,
+        "proam_labelled": BOOL}),  # name columns headed "Am"(/"Pro"): first name is the amateur
     "wdr_event_editions": ("02_intermediate", "worlddanceregistry", EDITIONS_BY_YEAR),
     "wdr_rejections": ("02_intermediate", "worlddanceregistry", {
         "event": STR, "round": STR, "reason": STR, "source_url": STR, "count": INT}),

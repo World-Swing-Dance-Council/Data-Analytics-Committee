@@ -196,7 +196,7 @@ def proam_am_role(division):
     return None
 
 
-def proam_pair(source, division, couple):
+def proam_pair(source, division, couple, order_known=False):
     """(amateur, pro, amateur's role) for a Pro-Am couple, where the pro
     is recorded only as the amateur's partner (Todd's call, [89]/[90]).
     Role named in the division: eepro, scoring.dance and worlddanceregistry
@@ -206,9 +206,17 @@ def proam_pair(source, division, couple):
     role. Neither or both known: eepro/scoring.dance/WDR take the first
     name as the amateur, role from their WSDC history (else blank);
     danceconvention returns None -- order says nothing there, so the
-    caller keeps both rows as a plain couple."""
+    caller keeps both rows as a plain couple.
+    order_known: the page itself labels the amateur (WDR's "Am"/"Pro"
+    columns, DECISIONS.md [93]) -- the first name is the amateur, no swaps;
+    only the role is still worked out."""
     a, b = couple
     am_role = proam_am_role(division)
+    if order_known:
+        if not am_role:
+            b_pro = KNOWN_PROS.get(norm_name(b))
+            am_role = OPPOSITE[b_pro] if b_pro else ROLE_HISTORY.get(resolve_identity(a, ALIASES))
+        return a, b, am_role
     if am_role:
         am, pro = (b, a) if source == "danceconvention" and am_role == "follower" else (a, b)
         # some scoring.dance events list the leader first, pro or not: a
@@ -233,9 +241,9 @@ def proam_pair(source, division, couple):
     return a, b, ROLE_HISTORY.get(resolve_identity(a, ALIASES))
 
 
-def proam_slots(source, division, couple, bucket, level, place, callback):
+def proam_slots(source, division, couple, bucket, level, place, callback, order_known=False):
     """The amateur's one slot, or None to treat the entry as a plain couple."""
-    pair = proam_pair(source, division, couple)
+    pair = proam_pair(source, division, couple, order_known)
     if not pair:
         return None
     am, pro, role = pair
@@ -274,7 +282,8 @@ def load_known_pros(rows_by_source):
             couple = split_couple(competitors)
             if not couple:
                 continue
-            _, pro, am_role = proam_pair(source, division, couple)
+            _, pro, am_role = proam_pair(source, division, couple,
+                                         order_known=bool(row.get("proam_labelled")))
             if not is_redacted(pro):
                 roles[norm_name(pro)][OPPOSITE[am_role]] += 1
     return {name: c.most_common(1)[0][0] for name, c in roles.items()}
@@ -561,7 +570,8 @@ def wdr_slots(row):
         return [(bucket, level, "switch", place, row["competitors"], callback, None)]
     couple = split_couple(row["competitors"])
     if couple and PRO_AM_RE.search(division):
-        slots = proam_slots("worlddanceregistry", division, couple, bucket, level, place, callback)
+        slots = proam_slots("worlddanceregistry", division, couple, bucket, level, place, callback,
+                            order_known=bool(row.get("proam_labelled")))
         if slots:
             return slots
     if couple:

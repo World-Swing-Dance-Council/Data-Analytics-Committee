@@ -135,6 +135,10 @@ def normalize_round(uuid, event_name, event_year, rd, rows_out, rej):
         judges = unique_judge_keys(header)
         types = [c.get("t") for c in header]
         has_final_place = any(c.get("t") == 6 for c in header)
+        # Pro-Am blocks label their name columns "Am" and "Pro" (DECISIONS.md
+        # [93]), so the amateur is known outright: always the first name.
+        name_cols = [(c.get("v") or "").strip().lower() for c in header if c.get("t") == 5]
+        proam_labelled = name_cols[:1] == ["am"]
 
         block_rows = []  # collected first, so a rank-fallback block can be
         # dense-ranked off the WHOLE block's scores before place is decided
@@ -245,7 +249,7 @@ def normalize_round(uuid, event_name, event_year, rd, rows_out, rej):
                 "competitors": r["competitors"],
                 "callback": callback,
                 "judge_marks": json.dumps(r["marks"]) if r["marks"] else "",
-                "source_url": url,
+                "source_url": url, "proam_labelled": proam_labelled,
             })
 
 

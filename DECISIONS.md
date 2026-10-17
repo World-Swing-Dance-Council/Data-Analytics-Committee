@@ -3796,3 +3796,54 @@ danceconvention 2,792 -> 2,235, 97% -> 98%; scoring.dance 1,281 -> 899,
 WSDC-pointed buckets unchanged (Pro-Am is never WSDC-pointed). Left as is:
 ~20 eepro routine entries written "A with B" (not split at all), and
 amateurs who genuinely enter one Pro-Am several times.
+
+**[91]** 2026-10-17 — **Open items from the wcs_elo comparison resolved:
+4 events scraped, 2 rescued by WSDC-id overlap, 647 "with" couples split,
+Pro-Am role ordering tightened.**
+  - **Event 42 (Floorplay Swing Vacation) is not a problem here.** The
+    ~700 unmatched rows and 26 disagreeing places were wcs_elo dating
+    every WDR Floorplay page a year early (its "2022" page on January
+    2022); each page's finalists match the WSDC edition `results` gives
+    it (2021 page -> Jan 2022 ... 2025 page -> Jan 2026). Likewise eepro's
+    New Year events (countdown/spotlight/freedom): each lands on the
+    January edition its finalists match. No change.
+  - **4 events never scraped, now are.** `eepro_scrape.py`: theopen2018's
+    index links its pages as "./page.html", which `harvest()`'s pattern
+    didn't accept (17 pages, the only event affected); atlanta2018 and
+    dcsx2018 appear on no year index -- new `01_raw/known_slugs.txt`,
+    always harvested (slugs from wcs_elo's raw data). `sd_scrape.py`:
+    City of Angels 2026 (id 315) dropped off the rolling /recent listing
+    between runs; discover() now also probes every id missing from the
+    known range each run (82 today: 43 404s, 39 with no results yet).
+    All 4 matched with high confidence (recall 0.85-0.91): WSDC 68 Nov
+    2018, 211 Oct 2018, 181 Nov 2018, 187 Apr 2026 -- each went from
+    WSDC's finals only to full rounds (~1,000-1,200 scraped rows).
+  - **Crosswalk second chance** (`rescue_unmatched_events()` in
+    `normalize_sources.py`, new dataset `event_crosswalk_rescued`): the
+    crosswalk scores by name overlap before dancers are resolved, so
+    events whose platform spells names unlike WSDC (Russian events in
+    transliteration) scored under its floor despite near-total overlap.
+    With identities resolved, an unmatched event's finalists' WSDC ids are
+    scored against WSDC editions within its year +/-1; matched at the
+    crosswalk's HIGH_CONFIDENCE_RECALL (0.75) if no same-source event holds
+    the edition. Rescued: Shooba Dooba Swing 2017 -> WSDC 241 (Moscow Xmas
+    Dance Camp) Jan 2017, recall 0.94; SOK 2017 -> WSDC 279 (Swing Open
+    Kazan) Jun 2017, 0.97. Next best unmatched candidate scores 0.74, and
+    Westie Fest 2013 (wcs_elo matched it to WSDC 194) only 0.47 -- left
+    unmatched. `calculated_fields.py` reads the rescues for start dates.
+  - **"Amateur with Pro"**: 647 eepro Pro-Am rows wrote couples with
+    "with", not "and" -- each was one competitor ("Michele Fischer with
+    Robert Royston"). Now split through `proam_pair()` like any Pro-Am
+    couple; e.g. Michele Fischer resolves to wscid 8317.
+  - **Pro-Am order, WSDC-history swap**: some scoring.dance events list
+    the leader first even in follower contests ("ProAm lowF": Sean
+    McKeever, 159 WSDC placements all leading, before Tina Schiefer). In a
+    role-named contest, a pair also swaps when BOTH WSDC histories say so
+    (>= 3/4 of 3+ placements): the amateur's slot usually dances the other
+    role AND the partner usually the named one -- so an amateur leader who
+    usually follows, with a pro who also follows, stays. scoring.dance
+    Pro-Am role agreement 79% -> 82%; the rest are mostly single-name
+    prelim rows in contests naming no role.
+`results` 682,892 -> 686,888 rows, 2,789 events; WSDC-only rows 138,098
+-> 137,550 (548 now merged with scraped finals). Pro-Am review list
+282 -> 279 couples.

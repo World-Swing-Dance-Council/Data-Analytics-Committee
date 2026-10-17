@@ -101,7 +101,8 @@ RESULTS_COLUMNS = {
 
 def edition_start_dates():
     """event_edition_id -> the event's actual start date, from whichever scraped source covers it
-    (earliest, if more than one). A WSDC-matched edition is found through the event crosswalk; an
+    (earliest, if more than one). A WSDC-matched edition is found through the event crosswalk (or its
+    second-chance matches, `event_crosswalk_rescued`, DECISIONS.md [91]); an
     unmatched one is keyed "<source>:<native id>", same as normalize_sources.py builds it."""
     scraped = {}
     for source, dataset in DATED_EDITIONS.items():
@@ -110,7 +111,7 @@ def edition_start_dates():
                 scraped[(source, e["native_event_id"])] = e["event_date"]
     matched = {(m["source"], m["native_event_id"]):
                "wsdc:%s:%s" % (m["matched_wsdc_event_id"], m["matched_wsdc_event_date"].strftime("%B %Y"))
-               for m in catalog.load("event_crosswalk")}
+               for m in catalog.load("event_crosswalk") + catalog.load("event_crosswalk_rescued")}
     dates = {}
     for (source, native_id), d in scraped.items():
         edition = matched.get((source, native_id), "%s:%s" % (source, native_id))

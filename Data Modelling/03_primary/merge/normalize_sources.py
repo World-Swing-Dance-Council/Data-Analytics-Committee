@@ -89,6 +89,7 @@ import catalog  # noqa: E402
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "crosswalks"))
 from dancer_identity import (  # noqa: E402
     level_for, drop_censored, extract_role, split_couple, norm_name, is_redacted, NATIVE_ID_FN)
+from event_crosswalk import HIGH_CONFIDENCE_RECALL  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -177,6 +178,7 @@ OPPOSITE = {"leader": "follower", "follower": "leader"}
 # Filled by main() before any rows are built (DECISIONS.md [90]):
 KNOWN_PROS = {}    # norm_name -> the role that pro dances in Pro-Am
 ROLE_HISTORY = {}  # wscid -> the role they hold most WSDC placements in
+STRONG_ROLE = {}   # wscid -> that role, when it's >= 3/4 of 3+ placements
 ALIASES = {}
 
 
@@ -209,9 +211,16 @@ def proam_pair(source, division, couple):
     am_role = proam_am_role(division)
     if am_role:
         am, pro = (b, a) if source == "danceconvention" and am_role == "follower" else (a, b)
-        # some scoring.dance routines list the pro first -- a known pro in
-        # the amateur's slot, partnered with someone who isn't, swaps
+        # some scoring.dance events list the leader first, pro or not: a
+        # known pro in the amateur's slot next to someone who isn't, or a
+        # pair whose WSDC histories BOTH say they're the wrong way round
+        # (amateur's slot usually dances the other role, partner usually
+        # the named one), swaps. Both must agree, so an amateur leader who
+        # usually follows, partnered with a pro who also follows, stays.
         if KNOWN_PROS.get(norm_name(am)) and not KNOWN_PROS.get(norm_name(pro)):
+            am, pro = pro, am
+        elif (STRONG_ROLE.get(resolve_identity(am, ALIASES)) == OPPOSITE[am_role]
+              and STRONG_ROLE.get(resolve_identity(pro, ALIASES)) == am_role):
             am, pro = pro, am
         return am, pro, am_role
     a_pro, b_pro = KNOWN_PROS.get(norm_name(a)), KNOWN_PROS.get(norm_name(b))
@@ -233,6 +242,17 @@ def proam_slots(source, division, couple, bucket, level, place, callback):
     return [(bucket, level, role, place, am, callback, partner_of(am, pro))]
 
 
+def dc_proam_pair(row, couple):
+    """(amateur, pro, amateur's role) straight from danceconvention's own
+    Leaders/Followers header for a PROAM_* contest (dc_clean's
+    `proam_amateur`, DECISIONS.md [92]), or None when it isn't there."""
+    side = row.get("proam_amateur")
+    if not couple or side not in OPPOSITE:
+        return None
+    am, pro = couple if side == "leader" else (couple[1], couple[0])
+    return am, pro, side
+
+
 def load_known_pros(rows_by_source):
     """Every pro from a Pro-Am contest that names the amateur's role, with
     the role they danced -- so contests that don't name one ("Pro-Am
@@ -242,6 +262,11 @@ def load_known_pros(rows_by_source):
     for source, rows in rows_by_source.items():
         for row in rows:
             division, competitors = row.get("division") or "", row.get("competitors")
+            if source == "danceconvention" and row.get("proam_amateur") and competitors:
+                pair = dc_proam_pair(row, split_couple(competitors))
+                if pair and not is_redacted(pair[1]):
+                    roles[norm_name(pair[1])][OPPOSITE[pair[2]]] += 1
+                continue
             if not competitors or not PRO_AM_RE.search(division) or not proam_am_role(division):
                 continue
             if source == "danceconvention" and row.get("role") != "couple":
@@ -255,11 +280,15 @@ def load_known_pros(rows_by_source):
     return {name: c.most_common(1)[0][0] for name, c in roles.items()}
 
 
-def load_role_history():
-    """wscid -> the role holding most of their WSDC placements (ties: none)."""
+def load_role_history(strong=False):
+    """wscid -> the role holding most of their WSDC placements (ties: none);
+    strong=True keeps only a role holding >= 3/4 of 3+ placements."""
     counts = defaultdict(Counter)
     for r in catalog.load("wsdc_placements"):
         counts[r["wscid"]][r["role"]] += 1
+    if strong:
+        return {w: c.most_common(1)[0][0] for w, c in counts.items()
+                if sum(c.values()) >= 3 and c.most_common(1)[0][1] >= 0.75 * sum(c.values())}
     return {w: c.most_common(1)[0][0] for w, c in counts.items()
             if len(c) == 1 or c.most_common(2)[0][1] != c.most_common(2)[1][1]}
 
@@ -293,6 +322,10 @@ def eepro_slots(row):
     if couple and HI_LO_RE.search(division):
         return [(bucket, level, "leader", place, couple[0], callback, partner_of(couple[0], couple[1])),
                 (bucket, level, "follower", place, couple[1], callback, partner_of(couple[1], couple[0]))]
+    if not couple and row["competitors"] and PRO_AM_RE.search(division):
+        # some eepro Pro-Am pages write "Amateur with Pro" (647 rows, DECISIONS.md [91])
+        parts = re.split(r"\s+with\s+", row["competitors"], maxsplit=1, flags=re.I)
+        couple = (norm_name(parts[0]), norm_name(parts[1])) if len(parts) == 2 else None
     if couple and PRO_AM_RE.search(division):
         slots = proam_slots("eepro", division, couple, bucket, level, place, callback)
         if slots:
@@ -325,6 +358,10 @@ def dc_slots(row):
         return [(bucket, level, "switch", place, row["competitors"], callback, None)]
     if role == "couple":
         couple = split_couple(row["competitors"])
+        pair = dc_proam_pair(row, couple)
+        if pair:
+            am, pro, am_role = pair
+            return [(bucket, level, am_role, place, am, callback, partner_of(am, pro))]
         if couple and PRO_AM_RE.search(row["division"]):
             slots = proam_slots("danceconvention", row["division"], couple, bucket, level, place, callback)
             if slots:
@@ -377,6 +414,63 @@ def sd_slots(row):
     # (no one from that table reached finals, so nothing to cross-reference).
     role = row.get("role") or extract_role(division)
     return [(bucket, level, role, place, row["competitors"], callback, None)]
+
+
+def rescue_unmatched_events(rows):
+    """Second chance for scraped events the crosswalk left unmatched
+    (DECISIONS.md [91]). event_crosswalk.py scores candidates by NAME
+    overlap, before any dancer is resolved -- so an event whose platform
+    spells names differently from WSDC (Cyrillic-transliterated Russian
+    events: "Shooba Dooba Swing 2017" is WSDC's Moscow Xmas Dance Camp
+    January 2017, 51 of its 54 WSDC placements among the page's finalists)
+    can score under the floor despite near-total overlap. Here, with
+    identities resolved, an unmatched event's FINALISTS' WSDC ids are scored
+    against every WSDC edition within its year +/-1, same recall as the
+    crosswalk (shared / edition's roster). The best candidate is taken only
+    at the crosswalk's own HIGH_CONFIDENCE_RECALL, and only if no event from
+    the same source already holds that edition (one-to-one, as [74]);
+    between two rescues of one edition the higher recall wins. Rows are
+    re-keyed in place; returns the rescued matches."""
+    by_event = defaultdict(set)
+    for r in rows:
+        if (not r["event_edition_id"].startswith("wsdc:") and r["round"] == "final"
+                and r["identity"].isdigit()):
+            by_event[r["event_edition_id"]].add(r["identity"])
+    taken = {(r["source"], r["wsdc_event_id"], r["wsdc_event_date"]) for r in rows if r["wsdc_event_id"]}
+    rosters, names = defaultdict(set), {}
+    for p in catalog.load("wsdc_placements"):
+        rosters[(p["event_id"], p["event_date"])].add(p["wscid"])
+        names[(p["event_id"], p["event_date"])] = p["event_name"]
+    unmatched = {"%s:%s" % (u["source"], u["native_event_id"]): u
+                 for u in catalog.load("event_crosswalk_unmatched")}
+    best = {}
+    for eid, ids in by_event.items():
+        u = unmatched.get(eid)
+        year = int(str(u["scraped_date"])[:4]) if u and u["scraped_date"] else None
+        if year is None:
+            continue
+        scored = [(len(ids & roster) / float(len(roster)), key) for key, roster in rosters.items()
+                  if roster and abs(key[1].year - year) <= 1]
+        if not scored:
+            continue
+        recall, key = max(scored)
+        if recall >= HIGH_CONFIDENCE_RECALL and (u["source"], key[0], key[1]) not in taken:
+            if key not in best or recall > best[key][0]:
+                best[key] = (recall, eid, u, len(ids & rosters[key]))
+    rescued, rekey = [], {}
+    for (wsdc_id, wsdc_date), (recall, eid, u, shared) in best.items():
+        rekey[eid] = (wsdc_id, wsdc_date)
+        rescued.append({"source": u["source"], "native_event_id": u["native_event_id"],
+                        "scraped_event_name": u["scraped_event_name"], "scraped_date": u["scraped_date"],
+                        "matched_wsdc_event_id": wsdc_id, "matched_wsdc_event_name": names[(wsdc_id, wsdc_date)],
+                        "matched_wsdc_event_date": wsdc_date, "recall": round(recall, 3),
+                        "n_shared": shared, "n_wsdc_roster": len(rosters[(wsdc_id, wsdc_date)])})
+    for r in rows:
+        if r["event_edition_id"] in rekey:
+            wsdc_id, wsdc_date = rekey[r["event_edition_id"]]
+            r["event_edition_id"] = "wsdc:%s:%s" % (wsdc_id, wsdc_date.strftime("%B %Y"))
+            r["wsdc_event_id"], r["wsdc_event_date"] = wsdc_id, wsdc_date
+    return rescued
 
 
 def relabel_missing_prelims(rows):
@@ -503,6 +597,7 @@ def main():
                       for source, dataset in RESULTS.items()}
     ALIASES.update(aliases)
     ROLE_HISTORY.update(load_role_history())
+    STRONG_ROLE.update(load_role_history(strong=True))
     KNOWN_PROS.update(load_known_pros(rows_by_source))
     print("  %d known Pro-Am pros, %d dancers with a WSDC role history"
           % (len(KNOWN_PROS), len(ROLE_HISTORY)), flush=True)
@@ -556,6 +651,13 @@ def main():
                     "judge_marks": row.get("judge_marks", ""),
                     "source": source, "source_url": row.get("source_url", ""),
                 })
+
+    rescued = rescue_unmatched_events(all_rows)
+    catalog.save("event_crosswalk_rescued", rescued)
+    print("crosswalk second chance: %d events matched by WSDC-id overlap -- %s"
+          % (len(rescued), ", ".join("%s -> WSDC %s %s" % (x["scraped_event_name"], x["matched_wsdc_event_id"],
+                                                          x["matched_wsdc_event_date"].strftime("%B %Y")) for x in rescued)),
+          flush=True)
 
     relabel_missing_prelims(all_rows)
 

@@ -152,8 +152,15 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
         rej[(event_name, cname, "contest has no rankings", url)] += 1
         return
     labels = round_labels(len(rounds))
+    # PROAM_* contests (DECISIONS.md [92]): the ranked competitor is always
+    # the amateur -- the page lists them under a "Leaders"/"Followers"
+    # header with the pro in [brackets] (`proName`, when given, is the same
+    # person as `partnerName`) -- so competitorRole IS the amateur's role.
+    # PERM_COUPLE/OPEN_COUPLE "Pro-Am" contests read LEADER on every entry,
+    # so they say nothing and aren't covered.
+    is_proam = div_type.startswith("PROAM_")
 
-    standing = []  # (elim_round_idx, role, name, rank, partner_or_None)
+    standing = []  # (elim_round_idx, role, name, rank, partner_or_None, amateur_side)
     for idx, rnd in enumerate(rounds):
         for rk in rnd["rankings"]:
             role = rk.get("competitorRole")
@@ -163,7 +170,8 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
                 rej[(event_name, cname, "ranking row missing rank/role/name", url)] += 1
                 continue
             partner = str(rk.get("partnerName", "")).strip() or None
-            standing.append((idx, role, name, rank, partner))
+            am_side = ROLE_WORD[role][:-1] if is_proam else ""
+            standing.append((idx, role, name, rank, partner, am_side))
             if partner:
                 # mirror entry, same elim round/rank, from the partner's own
                 # side -- without this, a partnered entry only ever carries
@@ -173,7 +181,7 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
                 # RANDOM_PARTNER's own row count is byte-for-byte identical
                 # (63,789) to the pre-generalization algorithm.
                 other_role = "FOLLOWER" if role == "LEADER" else "LEADER"
-                standing.append((idx, other_role, partner, rank, name))
+                standing.append((idx, other_role, partner, rank, name, am_side))
 
     for round_idx, label in enumerate(labels):
         own_round = [s for s in standing if s[0] == round_idx]
@@ -198,7 +206,7 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
         # other three sources use for their own finals. DECISIONS.md [59].
         own_callback = "" if round_idx == 0 else "N"
         seen_couples = set()
-        for elim, role, name, rank, partner in own_round:
+        for elim, role, name, rank, partner, am_side in own_round:
             if is_switch:
                 rows_out.append({
                     "event": event_name, "event_date": event_date,
@@ -218,7 +226,7 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
                     "event": event_name, "event_date": event_date,
                     "division": base_div, "division_type": div_type, "round": label, "role": "couple",
                     "place": rank, "competitors": "%s and %s" % (leader, follower),
-                    "callback": own_callback,
+                    "callback": own_callback, "proam_amateur": am_side,
                     "judge_marks": "", "source_url": url,
                 })
             else:
@@ -230,7 +238,7 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
                     "judge_marks": "", "source_url": url,
                 })
 
-        for elim, role, name, rank, partner in carried_forward:
+        for elim, role, name, rank, partner, am_side in carried_forward:
             # `place=1`, not this person's eventual overall standing rank
             # (DECISIONS.md [51]) -- for a round they advanced OUT of, all
             # we actually know is that they advanced; the raw data has no
@@ -261,7 +269,7 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
                     "event": event_name, "event_date": event_date,
                     "division": base_div, "division_type": div_type, "round": label, "role": "couple",
                     "place": 1, "competitors": "%s and %s" % (leader, follower),
-                    "callback": "Y",
+                    "callback": "Y", "proam_amateur": am_side,
                     "judge_marks": "", "source_url": url,
                 })
             else:

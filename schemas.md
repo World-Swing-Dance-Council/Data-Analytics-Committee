@@ -352,6 +352,18 @@ One row per scraped event instance that did NOT find a confident WSDC match — 
 | `source_url` | text | A representative URL. |
 | `reason` | text | Either `"no WSDC edition within year+/-1 cleared recall >= 0.50"`, or (`[74]`) `"best match WSDC <id> (<date>, recall <r>) already taken by <other instance> (recall <r>)"` — the instance's best WSDC edition was also the best match for a higher-recall instance from the SAME source (typically the following year's scrape of the same event, when WSDC has no edition for this one's own year), and each WSDC edition is matched by at most one instance per source. |
 
+### event_crosswalk_rescued (`[91]`)
+
+Written by `03_primary/merge/normalize_sources.py`, not the crosswalk script: unmatched instances given a second chance once dancer identities are resolved. An instance is matched here when its finalists' WSDC ids cover >= 0.75 (the crosswalk's `HIGH_CONFIDENCE_RECALL`) of a WSDC edition's roster within its year +/-1, and no instance from the same source already holds that edition. Its rows in `results` carry the WSDC edition; it still appears in `event_crosswalk_unmatched` (that file records the name-based crosswalk's own verdict).
+
+| Column | Type | Description |
+|---|---|---|
+| `source` / `native_event_id` / `scraped_event_name` / `scraped_date` | text | As in `event_crosswalk_unmatched`. |
+| `matched_wsdc_event_id` / `matched_wsdc_event_name` | text | The WSDC event matched. |
+| `matched_wsdc_event_date` | date | That edition's WSDC date (1st of its month). |
+| `recall` | float | Share of the edition's WSDC roster among the instance's finalists. |
+| `n_shared` / `n_wsdc_roster` | integer | The overlap, and the roster size. |
+
 ### dancer_aliases
 
 One row per distinct scraped name with a resolved WSDC dancer id (`dancer_identity.py`).

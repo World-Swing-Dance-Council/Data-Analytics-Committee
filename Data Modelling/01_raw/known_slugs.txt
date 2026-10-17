@@ -1,0 +1,4 @@
+# eepro events missing from every https://eepro.com/results/<year>/ index,
+# harvested anyway by eepro_scrape.py. One slug per line. DECISIONS.md [91].
+atlanta2018  # Atlanta Swing Classic 2018 -- from wcs_elo's data/raw_combined.csv
+dcsx2018     # DCSX 2018 -- from wcs_elo's data/raw_combined.csv

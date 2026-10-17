@@ -79,7 +79,8 @@ DATASETS = {
 
     "dc_results": ("02_intermediate", "danceconvention", {
         "event": STR, "event_date": DATE, "division": STR, "division_type": STR, "round": STR, "role": STR,
-        "place": INT, "competitors": STR, "callback": STR, "judge_marks": STR, "source_url": STR}),
+        "place": INT, "competitors": STR, "callback": STR, "judge_marks": STR, "source_url": STR,
+        "proam_amateur": STR}),  # couple rows of PROAM_* contests: "leader"/"follower", the amateur's side
     "dc_event_editions": ("02_intermediate", "danceconvention", EDITIONS_BY_DATE),
     "dc_rejections": ("02_intermediate", "danceconvention", REJECTIONS),
 
@@ -127,6 +128,10 @@ DATASETS = {
     "event_crosswalk_unmatched": ("03_primary", "crosswalks", {
         "source": STR, "native_event_id": STR, "scraped_event_name": STR, "scraped_date": STR,
         "n_scraped_competitors": INT, "source_url": STR, "reason": STR}),
+    "event_crosswalk_rescued": ("03_primary", "crosswalks", {  # DECISIONS.md [91]
+        "source": STR, "native_event_id": STR, "scraped_event_name": STR, "scraped_date": STR,
+        "matched_wsdc_event_id": STR, "matched_wsdc_event_name": STR, "matched_wsdc_event_date": DATE,
+        "recall": FLOAT, "n_shared": INT, "n_wsdc_roster": INT}),
     "dancer_aliases": ("03_primary", "crosswalks", {
         "scraped_name": STR, "wscid": STR, "method": STR, "n_votes": INT, "evidence": STR}),
     "dancer_aliases_conflicts": ("03_primary", "crosswalks", {

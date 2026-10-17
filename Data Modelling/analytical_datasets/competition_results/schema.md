@@ -45,14 +45,14 @@ true), so nothing is double-counted.
 | `wsdc_division` | text | WSDC's division name — `Newcomer`, `Novice`, `Intermediate`, `Advanced`, `All-Stars`, `Champions`, `Masters`, `Sophisticated`, `Juniors`, `Invitational`, `Professional`, `Teacher` — when the competition is one WSDC recognizes. Blank for Strictly, Pro-Am, routines, other dance styles and so on. |
 | `round` | text | `prelim`, `quarter`, `semi` or `final`. |
 | `role` | text | `leader`, `follower`, or `switch` (contests where partners swap roles). |
-| `total_competitors` | integer | How many dancers of this role danced this round. Blank on WSDC-only rows. |
-| `place` | text | The placing: a number, or `F` when WSDC records only that the dancer was a finalist. Text because of the `F`; use `TRY_CAST(place AS INTEGER)` for numbers. In prelims, dancers who advanced are often all shown as place 1. |
+| `total_competitors` | integer | How many dancers of this role danced this round. Blank on rows from the WSDC only. |
+| `place` | text | The result: a number, or `F` when WSDC records only that the dancer was a finalist. Text because of the `F`; use `TRY_CAST(place AS INTEGER)` for numbers. In prelims, dancers who advanced are often all shown as place 1. |
 | `callback` | text | For prelim/quarter/semi rows: `Y` (called back), `A1`/`A2`/`A3` (alternates) or `N`. Blank for finals. Some platforms only give Y/N. |
 | `points` | integer | WSDC points awarded. Blank unless WSDC recorded points for this placement. |
-| `identity` | text | Who the dancer is: a **WSDC id** (e.g. `8870`) for dancers matched to WSDC's registry (~89% of rows); `n:<name>` for a dancer whose name couldn't be matched (a best-effort key: same spelling, same value); or `redacted` when the platform hid the name — `redacted` is a single shared value, never one person. |
+| `identity` | text | Unique identifier for the competitor. A **WSDC id** (e.g. `8870`) for dancers matched to WSDC's registry (~89% of rows); `n:<name>` for a dancer whose name couldn't be matched (a best-effort key: same spelling, same value); or `redacted` when the platform hid the name — `redacted` is a single shared value, never one person. |
 | `competitor_name` | text | The dancer's name as the source gives it. |
-| `partner_identity` | text | The partner in this round, same conventions as `identity`. Blank when the partner isn't known (common in prelims). |
-| `partner_name` | text | The partner's name. |
+| `partner_identity` | text | The partner in this round, same conventions as `identity`. Blank when the partner isn't known, or when there is no set partner (eg in prelims). |
+| `partner_name` | text | The partner's name as the source gives it. |
 | `judge_marks` | text | Each judge's mark as JSON, e.g. `{"Judge A": "Y", "Judge B": "A1"}`, where the platform publishes them. |
 | `source` | text | The platform this row was scraped from: `eepro`, `danceconvention`, `scoringdance` or `worlddanceregistry`. Blank for a WSDC-only row. |
 | `source_url` | text | The results page the row came from. |

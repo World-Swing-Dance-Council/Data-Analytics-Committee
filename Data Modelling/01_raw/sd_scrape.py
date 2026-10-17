@@ -5,6 +5,10 @@ lists event ids as /enUS/events/<id>/results/ links. This is a ROLLING
 window -- an id can fall off the listing over time -- so discovered ids are
 UNIONED into a persisted list (raw/_discovered_ids.json) rather than
 replaced on every run, and nothing already known is ever forgotten.
+An event can still drop off the listing between two runs and never be
+seen (City of Angels 2026, id 315 -- DECISIONS.md [91]), so every run also
+probes the ids missing from the known range (~80 requests: most answer 404
+or have no results yet) and adds any with contest links.
 
 Per event: fetch /enUS/events/<id>/results/ (the contest index, listing
 every /enUS/events/<id>/results/<cid>.html link), then fetch every linked
@@ -71,7 +75,19 @@ def discover():
         known = set()
     html = fetch(BASE + "/enUS/recent").decode("utf-8", errors="replace")
     seen = {int(m) for m in re.findall(r"/enUS/events/(\d+)/results/", html)}
-    union = sorted(known | seen)
+    union = known | seen
+    gaps = sorted(set(range(min(union), max(union) + 1)) - union) if union else []
+    found = []
+    for eid in gaps:
+        try:
+            idx = fetch(BASE + "/enUS/events/%d/results/" % eid).decode("utf-8", errors="replace")
+        except Exception:  # a 404 is the normal answer for an unused id; a block still stops (SystemExit)
+            idx = ""
+        if re.search(r"/enUS/events/%d/results/\d+\.html" % eid, idx):
+            found.append(eid)
+        time.sleep(1)
+    print("gap probe: %d ids checked, %d events found %s" % (len(gaps), len(found), found), flush=True)
+    union = sorted(union | set(found))
     with open(IDS_PATH, "w", encoding="utf-8") as f:
         json.dump(union, f)
     print("recent listing: %d ids, previously known: %d, union: %d" % (

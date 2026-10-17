@@ -13,6 +13,10 @@ caching everything as raw HTML under the configured data destination
 
 History starts in 2018 (earlier years 404 across the board).
 
+A few events never appear on any year index (atlanta2018, dcsx2018 --
+found by comparing with wcs_elo's data, DECISIONS.md [91]); their slugs
+go in known_slugs.txt next to this script and are always harvested.
+
 Usage:
   py eepro_scrape.py                  # discover + fetch the last 2 years
   py eepro_scrape.py --years 2018-2026
@@ -81,12 +85,23 @@ def discover(years):
     return found
 
 
+def known_slugs():
+    """Slugs from known_slugs.txt (one per line, '#' comments)."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "known_slugs.txt")
+    if not os.path.exists(path):
+        return []
+    return [l.split("#")[0].strip() for l in open(path, encoding="utf-8") if l.split("#")[0].strip()]
+
+
 def harvest(years):
     queue = []
     for y, slugs in sorted(discover(years).items()):
         for s in slugs:
             if s not in queue:
                 queue.append(s)
+    for s in known_slugs():
+        if s not in queue:
+            queue.append(s)
     print("queue: %d event slugs" % len(queue), flush=True)
 
     npages = 0
@@ -99,7 +114,8 @@ def harvest(years):
                 "utf-8", errors="replace")
             open(idx_path, "w", encoding="utf-8").write(idx)
             time.sleep(1)
-        pages = sorted(set(re.findall(r'href="([a-zA-Z0-9_\-]+\.html)"', idx)))
+        # some indexes link pages as "./page.html" (theopen2018, DECISIONS.md [91])
+        pages = sorted(set(re.findall(r'href="(?:\./)?([a-zA-Z0-9_\-]+\.html)"', idx)))
         for p in pages:
             path = os.path.join(CACHE, "%s_%s" % (slug, p))
             if os.path.exists(path):

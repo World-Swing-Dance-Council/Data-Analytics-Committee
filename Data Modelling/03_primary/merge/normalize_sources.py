@@ -208,11 +208,15 @@ def proam_pair(source, division, couple, order_known=False):
     danceconvention returns None -- order says nothing there, so the
     caller keeps both rows as a plain couple.
     order_known: the page itself labels the amateur (WDR's "Am"/"Pro"
-    columns, DECISIONS.md [93]) -- the first name is the amateur, no swaps;
-    only the role is still worked out."""
+    columns, DECISIONS.md [93]) -- the first name is the amateur, except
+    that a known pro labelled "Am" next to a "Pro" who isn't one swaps
+    (WDR routines sometimes put the pro in the Am column, [95]); the role
+    is still worked out."""
     a, b = couple
     am_role = proam_am_role(division)
     if order_known:
+        if KNOWN_PROS.get(norm_name(a)) and not KNOWN_PROS.get(norm_name(b)):
+            a, b = b, a
         if not am_role:
             b_pro = KNOWN_PROS.get(norm_name(b))
             am_role = OPPOSITE[b_pro] if b_pro else ROLE_HISTORY.get(resolve_identity(a, ALIASES))

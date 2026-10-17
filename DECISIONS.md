@@ -3919,3 +3919,22 @@ Effect: `results` 686,347 -> 696,989 rows, all 10,642 added rows pros
 existing row, `total_competitors` included, unchanged. Competitor analyses
 of Pro-Am should filter to `proam_side = 'amateur'` (analytical
 schema.md says so).
+
+**[95]** 2026-10-17 — **WDR safety net, and a Pro-Am review list with
+reasons.**
+  - WDR's "Am"/"Pro" labels ([93]) are wrong in some routines: the pro sits
+    in the Am column. Under `order_known`, a known pro labelled "Am" next to
+    a "Pro" who isn't one now swaps. Fixed exactly the two pairs found
+    (Kyle Fitzgerald / Betty Muise, Swing In Bloom 2026; Julie
+    Edwards-Auclair / Nathan Hemann, Meet Me in St Louis 2025) and touched
+    nothing else; the four other [93] flips stay.
+  - `Review Lists/proam_unresolved_couples.csv` (data folder) gains
+    `reason`, `source` and `note` columns, rebuilt from `results`: 30
+    entries -- `unresolved couple` (10: both partners, `proam_side` blank),
+    `likely swap` (6: the row's amateur is usually a pro elsewhere AND its
+    pro usually an amateur, counted from `proam_side`), and `no role` (14
+    competition rounds, one entry each, where Pro-Am rows have no
+    leader/follower role -- 89 of the rows are scoring.dance's Krazy Canuck
+    prelim). Not listed: Pro-Am roles that differ from a dancer's usual
+    WSDC role -- danceconvention has 18 even with the role on the page, so
+    they are mostly genuine.

@@ -90,6 +90,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from dancer_identity import (  # noqa: E402
     level_for, drop_censored, extract_role, split_couple, norm_name, is_redacted, NATIVE_ID_FN)
 from event_crosswalk import HIGH_CONFIDENCE_RECALL  # noqa: E402
+from dancer_identity import fix_sd_couple_order  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -621,6 +622,8 @@ def main():
 
     rows_by_source = {source: drop_censored(source, catalog.load(dataset))
                       for source, dataset in RESULTS.items()}
+    fixed = fix_sd_couple_order(rows_by_source["scoringdance"])  # DECISIONS.md [97]
+    print("  scoring.dance follower-first contests put back in leader-first order: %d" % len(fixed), flush=True)
     ALIASES.update(aliases)
     ROLE_HISTORY.update(load_role_history())
     STRONG_ROLE.update(load_role_history(strong=True))

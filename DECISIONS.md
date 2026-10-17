@@ -3972,3 +3972,34 @@ Chaney, 26 placements); no new conflicts. Conflicts 103 -> 99. `results`
 Found, not fixed: those follower-first couples (~68 scoring.dance finals
 pairs) also get their roles swapped in `results` and feed wrong votes into
 placement triangulation.
+
+**[97]** 2026-10-17 — **scoring.dance finals listed follower-first put back
+in order.** Found while fixing [96]: scoring.dance lists a final's couples
+leader first, except in some contests that list EVERY couple follower
+first. Nothing on the page says so; the ids it prints beside each name
+do -- WSDC's placement for that final's leader slot holds the second
+printed id, its follower slot the first. Checked across the corpus: 23
+contests have such couples and none of them has a single couple the right
+way round (mostly All-Stars finals -- Westie Pink City 2024, SaunaSwing
+2025, Mooseland Swing 2025, TLV Swingfest 2023, ...), so the contest is
+treated as reversed as a whole.
+
+New `fix_sd_couple_order()` in `dancer_identity.py`, called by both
+`dancer_identity.py` and `normalize_sources.py` when they load
+scoring.dance rows: in a reversed contest, final rows get their two names
+(and printed ids) swapped back, and prelim/semi rows get leader<->follower
+swapped -- sd_clean.py's resolve_roles() labels each of those tables by
+matching it against the final, so they had inherited the reversal.
+
+Before, every dancer in those contests had the wrong role in `results`,
+their finals couldn't merge with WSDC's placements (WSDC-only duplicates
+instead), and placement triangulation bound each name to their partner's
+id. Effect: 186 more scraped finals rows merged with WSDC (WSDC-only rows
+137,537 -> 137,351; `results` 696,976 -> 696,790); conflicts 99 -> 92 with
+none new (e.g. lauren l. l. j. jones -> 17280, nick king -> 3961, pato
+lankenau -> 14485, each no longer split with their partner's id); three
+resolved names corrected from their partner's id to their own (alejandro
+preciado 21595 Amber Warder -> 21591, jean-luc jusserand 20876 Marie
+Berthier -> 26029, milena nikolova 25640 -> 26477); 123 names that needed
+a supermajority now have unanimous votes. Printed ids dropped by [96]: 35
+-> 31.

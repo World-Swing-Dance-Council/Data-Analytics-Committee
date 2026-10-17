@@ -488,6 +488,65 @@ def load_crosswalk():
     return out
 
 
+def sd_division_root(division):
+    """sd_clean.py's division_root(): the division without its round word,
+    so a prelim/semi page groups with its own final."""
+    return re.sub(r"\s*(prelim|semi|quarter|final)s?\s*$", "", division, flags=re.I).strip()
+
+
+def fix_sd_couple_order(rows, crosswalk=None, wsdc_slots=None):
+    """Put scoring.dance's follower-first finals back in leader-first order,
+    in place; returns the (event, division root) contests it fixed.
+
+    scoring.dance lists a final's couples leader first -- except some
+    contests that list EVERY couple follower first (23 found: mostly
+    All-Stars finals, e.g. Westie Pink City 2024, SaunaSwing 2025). The
+    page says nothing; the evidence is the ids it prints beside each name:
+    where WSDC's placement for that final's leader slot holds the
+    SECOND printed id and its follower slot the FIRST, the couple is
+    reversed. A contest with at least one such couple and none the right
+    way round is reversed as a whole (never mixed, checked across the
+    corpus). Fixed for every round of it: final rows get their two names
+    (and printed ids) swapped back; prelim/semi rows get leader<->follower
+    swapped, because sd_clean.py's resolve_roles() labels each of those
+    tables by matching it against the final, and so inherited the
+    reversal. DECISIONS.md [97]."""
+    if crosswalk is None:
+        crosswalk = load_crosswalk()
+    if wsdc_slots is None:
+        wsdc_slots = build_wsdc_slot_index()
+    verdicts = defaultdict(Counter)
+    for row in rows:
+        native_id = sd_native_id(row.get("source_url", "") or "")
+        wsdc_key = crosswalk.get(("scoringdance", native_id))
+        slot_map = wsdc_slots.get(wsdc_key) if wsdc_key else None
+        ids = row.get("wsdc_ids") or []
+        slots = sd_final_slots(row)
+        if not slot_map or len(slots) != 2 or len(ids) != 2 or not all(ids):
+            continue
+        level, _, place, _ = slots[0]
+        lead, follow = slot_map.get((level, "leader", place)), slot_map.get((level, "follower", place))
+        if not lead or not follow or len(lead) != 1 or len(follow) != 1:
+            continue
+        key = (row["event"], sd_division_root(row["division"]))
+        if ids[0] in lead and ids[1] in follow:
+            verdicts[key]["leader_first"] += 1
+        elif ids[0] in follow and ids[1] in lead:
+            verdicts[key]["follower_first"] += 1
+    reversed_contests = {k for k, c in verdicts.items() if c["follower_first"] and not c["leader_first"]}
+    for row in rows:
+        if (row["event"], sd_division_root(row["division"])) not in reversed_contests:
+            continue
+        parts = re.split(r"\s+and\s+", row["competitors"] or "", maxsplit=1, flags=re.I)
+        if len(parts) == 2:
+            row["competitors"] = "%s and %s" % (parts[1], parts[0])
+            ids = row.get("wsdc_ids") or []
+            row["wsdc_ids"] = list(reversed(ids)) if len(ids) == 2 else []
+        elif row.get("role") in ("leader", "follower"):
+            row["role"] = "follower" if row["role"] == "leader" else "leader"
+    return reversed_contests
+
+
 def contradicted_sd_ids(rows, crosswalk, wsdc_slots):
     """{(native_id, name, printed wscid)}: scoring.dance printed ids that
     WSDC's own placement record contradicts -- in some final at that event,
@@ -548,6 +607,8 @@ def main():
 
         # method 1: scoring.dance's already-published ids, every row
         if source == "scoringdance":
+            fixed = fix_sd_couple_order(rows, crosswalk, wsdc_slots)
+            print("  scoring.dance follower-first contests put back in leader-first order: %d" % len(fixed), flush=True)
             contradicted = contradicted_sd_ids(rows, crosswalk, wsdc_slots)
             print("  scoring.dance printed ids contradicted by WSDC's own placements (dropped at that event): %d"
                   % len(contradicted), flush=True)

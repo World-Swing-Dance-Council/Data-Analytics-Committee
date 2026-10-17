@@ -3938,3 +3938,37 @@ reasons.**
     prelim). Not listed: Pro-Am roles that differ from a dancer's usual
     WSDC role -- danceconvention has 18 even with the role on the page, so
     they are mostly genuine.
+
+**[96]** 2026-10-17 — **scoring.dance printed WSDC ids checked against
+WSDC's own placements.** Todd asked why "jean-paul marchand" sat in
+`dancer_aliases_conflicts` (7758:8 | 7762:6) when 7762 is plainly him and
+7758 is Jamie Singley. Cause: BTO Open 2025's scoring.dance pages print
+7758 beside his name on all 8 of his rows -- the id is typed in by the
+event per registration, and `dancer_identity.py` took it as ground truth
+-- while WSDC's placements for those same finals (Masters 3rd,
+Sophisticated 3rd), and four other finals elsewhere, say 7762. It also
+cost him his identity on 28 scraped rows and doubled 6 finals in `results`
+(a WSDC-only row plus an unmatched scraped one).
+
+New `contradicted_sd_ids()`: a printed id is dropped, for that name at
+that whole event, when in some final there the slot the name occupies is
+held by exactly one WSDC dancer who isn't the printed id, AND WSDC doesn't
+place the printed id at that level and place in the other role either.
+The second condition was found necessary, not assumed: the first version
+flagged 177 rows, 136 of them couples scoring.dance lists follower-first
+-- the printed ids were right, the leader-first split put each name in the
+other's slot -- and it "resolved" Lauren Jones to her partner's id. With
+it, 35 printed ids are dropped.
+
+Effect: 4 conflicts cleared, each now matching the WSDC dancer of that
+name -- jean-paul marchand -> 7762 (not Jamie Singley), arnold cheong ->
+26581 (printed 27026 isn't in WSDC's registry), lauren michaels -> 22761
+(23521 isn't either), pojui huang -> 29309 (not Wyatt Bucci); one resolved
+name corrected, trevon cheney 2691 (Jake Sprouse) -> 20691 (Trevon
+Chaney, 26 placements); no new conflicts. Conflicts 103 -> 99. `results`
+696,989 -> 696,976 (13 duplicated WSDC finals now merged), `n:` rows
+61,846 -> 61,780.
+
+Found, not fixed: those follower-first couples (~68 scoring.dance finals
+pairs) also get their roles swapped in `results` and feed wrong votes into
+placement triangulation.

@@ -14,7 +14,12 @@ Method, in precedence order (same playbook as wcs_elo's dancer_aliases.py):
 
   1. SCRAPED ID -- scoring.dance already links some rows straight to a
      wscid (wsdc_ids column, a data-wsdc attribute on the live page). No
-     comparison needed; this is ground truth wherever it exists.
+     comparison needed -- EXCEPT that the id is typed in by the event, per
+     registration, and can be wrong: BTO Open 2025 printed Jamie Singley's
+     7758 beside Jean-Paul Marchand (7762) on all 8 of his rows. So where
+     WSDC's own placement record for the same final slot at the same event
+     names someone else, that printed id is dropped for that name at that
+     whole event (contradicted_sd_ids(), DECISIONS.md [96]).
 
   2. PLACEMENT TRIANGULATION -- name-blind, and the main workhorse. For
      every event instance event_crosswalk.py already matched to a WSDC
@@ -483,6 +488,37 @@ def load_crosswalk():
     return out
 
 
+def contradicted_sd_ids(rows, crosswalk, wsdc_slots):
+    """{(native_id, name, printed wscid)}: scoring.dance printed ids that
+    WSDC's own placement record contradicts -- in some final at that event,
+    the slot this name occupies is held by exactly one WSDC dancer, it's
+    not the printed one, and WSDC doesn't place the printed id at that
+    level and place in the OTHER role either. That last check matters:
+    scoring.dance sometimes lists a final's couple follower-first, so the
+    leader-first split puts each name in the other's slot while the printed
+    ids are right (136 of the first 177 "contradictions" were exactly
+    that). The id is per registration, so one contradiction discredits it
+    on every row of that name at that event."""
+    out = set()
+    for row in rows:
+        native_id = sd_native_id(row.get("source_url", "") or "")
+        wsdc_key = crosswalk.get(("scoringdance", native_id))
+        slot_map = wsdc_slots.get(wsdc_key) if wsdc_key else None
+        if not slot_map:
+            continue
+        couple = split_couple(row["competitors"])
+        names = couple if couple else [norm_name(row["competitors"])]
+        printed = {n: w for n, w in zip(names, row.get("wsdc_ids") or []) if w}
+        for level, role, place, name in sd_final_slots(row):
+            wscids = slot_map.get((level, role, place))
+            either_role = (slot_map.get((level, "leader", place), set())
+                           | slot_map.get((level, "follower", place), set()))
+            if (printed.get(name) and wscids and len(wscids) == 1
+                    and printed[name] not in either_role):
+                out.add((native_id, name, printed[name]))
+    return out
+
+
 def main():
     print("building WSDC dancer list + placement slot index...", flush=True)
     dancers = build_wsdc_dancers()
@@ -512,12 +548,16 @@ def main():
 
         # method 1: scoring.dance's already-published ids, every row
         if source == "scoringdance":
+            contradicted = contradicted_sd_ids(rows, crosswalk, wsdc_slots)
+            print("  scoring.dance printed ids contradicted by WSDC's own placements (dropped at that event): %d"
+                  % len(contradicted), flush=True)
             for row in rows:
+                native_id = native_id_fn(row.get("source_url", "") or "")
                 ids = row.get("wsdc_ids") or []  # positional: [leader id, follower id]
                 couple = split_couple(row["competitors"])
                 names = couple if couple else [norm_name(row["competitors"])]
                 for name, wid in zip(names, ids):
-                    if wid:
+                    if wid and (native_id, name, wid) not in contradicted:
                         record(name, wid, "scraped_id", "%s row" % source)
 
         # method 2: placement triangulation, grouped per scraped event instance

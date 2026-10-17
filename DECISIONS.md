@@ -3756,5 +3756,43 @@ Swing 2025):
     follower), else the named role. 94.5% agree with WSDC role history;
     the rest look genuine (regular followers leading as amateurs).
 `results` 685,836 -> 686,923 rows; no couple names left in eepro Pro-Am
-or Hi-Low contests. Not yet changed: other sources' Pro-Am contests,
-which do give the pro a row (see the follow-up after this entry).
+or Hi-Low contests. Other sources' Pro-Am contests: [90].
+
+**[90]** 2026-10-17 — **Pro-Am across all sources: one row per amateur,
+the pro only as partner.** [89]'s rule (Todd's call) extended to every
+source and to contests that don't name a role. Each source lists Pro-Am
+couples its own way -- found by which name repeats within a contest (a
+pro dances with several amateurs): eepro, scoring.dance and
+worlddanceregistry list the amateur first; danceconvention lists the
+LEADER first, so its amateur is whichever side the division names.
+All in `normalize_sources.py`'s `proam_pair()`:
+  - The amateur's role from the division name: "AM Leader" (checked
+    first, so "AM Leader PRO Follower" reads right), shorthand "F"/"L",
+    "(AmF)", "lowF", "[f]", a trailing "f", or a lone lead/follow word.
+  - No role named (routines, "ProAm Jack&Jill", "ProAm Challenge"):
+    KNOWN_PROS -- every pro from a role-named contest with the role they
+    dance, rebuilt from the scraped data each run (995 names), not a
+    hand-kept list -- picks out the pro; the amateur takes the other role.
+  - Neither or both partners known (Todd's option A): eepro/scoring.dance/
+    WDR take the first name as the amateur, role from their WSDC
+    placements (else blank); danceconvention, where order says nothing,
+    keeps both rows -- 282 couples in 42 competitions, listed for review
+    in `Review Lists/proam_unresolved_couples.csv` (data folder).
+  - A known pro in the amateur's slot next to someone who isn't swaps
+    (some scoring.dance routines list the pro first).
+  - scoring.dance prelims list each dancer separately, pros included: in
+    a role-named contest a known pro of the other role gets no row, anyone
+    else is an amateur in the named role (sd_clean's role backfill had
+    copied the final's leader-first split, labelling amateur followers
+    "leader").
+WDR's roles were also swapped before this: its amateur-first couples went
+through the generic leader-first split, so Bethany DeGraff (amateur
+follower) was a "leader" and her pro Ryan Pflumm a "follower".
+
+Effect on Pro-Am rows, and how often their role matches the dancer's
+majority WSDC role: worlddanceregistry 7,017 -> 4,586 rows, 54% -> 95%;
+danceconvention 2,792 -> 2,235, 97% -> 98%; scoring.dance 1,281 -> 899,
+56% -> 79%; eepro 94.5%, unchanged. `results` 686,923 -> 682,892 rows;
+WSDC-pointed buckets unchanged (Pro-Am is never WSDC-pointed). Left as is:
+~20 eepro routine entries written "A with B" (not split at all), and
+amateurs who genuinely enter one Pro-Am several times.

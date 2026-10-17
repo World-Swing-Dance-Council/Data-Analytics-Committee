@@ -164,7 +164,104 @@ def partner_of(name_a, name_b):
 
 PRO_AM_RE = re.compile(r"\bpro[\s-]?am\b", re.I)
 HI_LO_RE = re.compile(r"\bhi[\s-]?low?\b", re.I)
-AM_ROLE_RE = re.compile(r"\bam\s+(lead|follow)", re.I)
+# The amateur's role in a Pro-Am division name: "AM Leader", "Am F", "(AmL)"
+# (checked first -- "AM Leader PRO Follower" names both roles), then a
+# shorthand "F"/"L"/"lowF"/"[f]"/a trailing "f" (scoring.dance,
+# danceconvention), then a
+# lone "lead"/"follow" word ("Novice Am Followers", "| follows").
+AM_ROLE_RE = re.compile(r"\bam\s*-?\s*(lead|follow|l\b|f\b)", re.I)
+SHORT_ROLE_RE = re.compile(r"\b(?:low)?([FL])\b|\[([fl])\]|\s([fl])$")
+ROLE_WORD_RE = re.compile(r"\b(lead|follow)", re.I)
+OPPOSITE = {"leader": "follower", "follower": "leader"}
+
+# Filled by main() before any rows are built (DECISIONS.md [90]):
+KNOWN_PROS = {}    # norm_name -> the role that pro dances in Pro-Am
+ROLE_HISTORY = {}  # wscid -> the role they hold most WSDC placements in
+ALIASES = {}
+
+
+def proam_am_role(division):
+    """The amateur's role as a Pro-Am division names it, or None."""
+    m = AM_ROLE_RE.search(division)
+    if m:
+        return "leader" if m.group(1).lower().startswith("l") else "follower"
+    m = SHORT_ROLE_RE.search(division)
+    if m:
+        return "leader" if next(g for g in m.groups() if g).lower() == "l" else "follower"
+    words = {w.lower() for w in ROLE_WORD_RE.findall(division)}
+    if len(words) == 1:
+        return "leader" if words.pop() == "lead" else "follower"
+    return None
+
+
+def proam_pair(source, division, couple):
+    """(amateur, pro, amateur's role) for a Pro-Am couple, where the pro
+    is recorded only as the amateur's partner (Todd's call, [89]/[90]).
+    Role named in the division: eepro, scoring.dance and worlddanceregistry
+    list the amateur first; danceconvention lists the LEADER first, so its
+    amateur is whichever side the named role is. No role named: the
+    partner on KNOWN_PROS is the pro, and the amateur dances the other
+    role. Neither or both known: eepro/scoring.dance/WDR take the first
+    name as the amateur, role from their WSDC history (else blank);
+    danceconvention returns None -- order says nothing there, so the
+    caller keeps both rows as a plain couple."""
+    a, b = couple
+    am_role = proam_am_role(division)
+    if am_role:
+        am, pro = (b, a) if source == "danceconvention" and am_role == "follower" else (a, b)
+        # some scoring.dance routines list the pro first -- a known pro in
+        # the amateur's slot, partnered with someone who isn't, swaps
+        if KNOWN_PROS.get(norm_name(am)) and not KNOWN_PROS.get(norm_name(pro)):
+            am, pro = pro, am
+        return am, pro, am_role
+    a_pro, b_pro = KNOWN_PROS.get(norm_name(a)), KNOWN_PROS.get(norm_name(b))
+    if b_pro and not a_pro:
+        return a, b, OPPOSITE[b_pro]
+    if a_pro and not b_pro:
+        return b, a, OPPOSITE[a_pro]
+    if source == "danceconvention":
+        return None
+    return a, b, ROLE_HISTORY.get(resolve_identity(a, ALIASES))
+
+
+def proam_slots(source, division, couple, bucket, level, place, callback):
+    """The amateur's one slot, or None to treat the entry as a plain couple."""
+    pair = proam_pair(source, division, couple)
+    if not pair:
+        return None
+    am, pro, role = pair
+    return [(bucket, level, role, place, am, callback, partner_of(am, pro))]
+
+
+def load_known_pros(rows_by_source):
+    """Every pro from a Pro-Am contest that names the amateur's role, with
+    the role they danced -- so contests that don't name one ("Pro-Am
+    Routines") can still tell the pro from the amateur. Built fresh from
+    the scraped data every run, not a hand-kept list."""
+    roles = defaultdict(Counter)
+    for source, rows in rows_by_source.items():
+        for row in rows:
+            division, competitors = row.get("division") or "", row.get("competitors")
+            if not competitors or not PRO_AM_RE.search(division) or not proam_am_role(division):
+                continue
+            if source == "danceconvention" and row.get("role") != "couple":
+                continue
+            couple = split_couple(competitors)
+            if not couple:
+                continue
+            _, pro, am_role = proam_pair(source, division, couple)
+            if not is_redacted(pro):
+                roles[norm_name(pro)][OPPOSITE[am_role]] += 1
+    return {name: c.most_common(1)[0][0] for name, c in roles.items()}
+
+
+def load_role_history():
+    """wscid -> the role holding most of their WSDC placements (ties: none)."""
+    counts = defaultdict(Counter)
+    for r in catalog.load("wsdc_placements"):
+        counts[r["wscid"]][r["role"]] += 1
+    return {w: c.most_common(1)[0][0] for w, c in counts.items()
+            if len(c) == 1 or c.most_common(2)[0][1] != c.most_common(2)[1][1]}
 
 
 def eepro_slots(row):
@@ -192,18 +289,14 @@ def eepro_slots(row):
     #  - Hi-Low ("Jack & Jill Hi-Low (Adv AS Ch Leader)"): the role says
     #    which side is the higher level; both dance and compete, listed
     #    leader first like any eepro couple -- split as usual.
-    #  - Pro-Am ("Pro-Am Strictly Swing Novice Am Leader"): the amateur,
-    #    in the named role, then the pro. Only the amateur is judged, so
-    #    only they get a row; the pro is their partner -- matching the
-    #    Pro-Am pages that list amateurs alone (Todd's call).
+    #  - Pro-Am: only the amateur gets a row -- see proam_pair().
     if couple and HI_LO_RE.search(division):
         return [(bucket, level, "leader", place, couple[0], callback, partner_of(couple[0], couple[1])),
                 (bucket, level, "follower", place, couple[1], callback, partner_of(couple[1], couple[0]))]
-    if couple and role and PRO_AM_RE.search(division):
-        # "AM Leader PRO Follower" names both roles -- the amateur's is the one after "AM"
-        am = AM_ROLE_RE.search(division)
-        am_role = ("leader" if am.group(1).lower().startswith("lead") else "follower") if am else role
-        return [(bucket, level, am_role, place, couple[0], callback, partner_of(couple[0], couple[1]))]
+    if couple and PRO_AM_RE.search(division):
+        slots = proam_slots("eepro", division, couple, bucket, level, place, callback)
+        if slots:
+            return slots
     if role:
         return [(bucket, level, role, place, row["competitors"], callback, None)]
     if couple:
@@ -232,6 +325,10 @@ def dc_slots(row):
         return [(bucket, level, "switch", place, row["competitors"], callback, None)]
     if role == "couple":
         couple = split_couple(row["competitors"])
+        if couple and PRO_AM_RE.search(row["division"]):
+            slots = proam_slots("danceconvention", row["division"], couple, bucket, level, place, callback)
+            if slots:
+                return slots
         if couple:
             return [(bucket, level, "leader", place, couple[0], callback, partner_of(couple[0], couple[1])),
                     (bucket, level, "follower", place, couple[1], callback, partner_of(couple[1], couple[0]))]
@@ -258,9 +355,22 @@ def sd_slots(row):
                     (bucket, level, "switch", place, couple[1], callback, partner_of(couple[1], couple[0]))]
         return [(bucket, level, "switch", place, row["competitors"], callback, None)]
     couple = split_couple(row["competitors"])
+    if couple and PRO_AM_RE.search(division):
+        slots = proam_slots("scoringdance", division, couple, bucket, level, place, callback)
+        if slots:
+            return slots
     if couple:
         return [(bucket, level, "leader", place, couple[0], callback, partner_of(couple[0], couple[1])),
                 (bucket, level, "follower", place, couple[1], callback, partner_of(couple[1], couple[0]))]
+    # Pro-Am prelims list each dancer on their own row, pros included: in a
+    # contest naming the amateur's role, a known pro of the other role is
+    # the pro (no row, [90]); anyone else is an amateur in the named role --
+    # resolve_roles() below would copy the final's leader-first split instead.
+    am_role = proam_am_role(division) if PRO_AM_RE.search(division) else None
+    if am_role and not couple:
+        if KNOWN_PROS.get(norm_name(row["competitors"] or "")) == OPPOSITE[am_role]:
+            return []
+        return [(bucket, level, am_role, place, row["competitors"], callback, None)]
     # sd_clean.py's resolve_roles() (DECISIONS.md [41]) already backfills
     # role for non-final rows by cross-referencing the event's own final --
     # prefer it, falling back to the division-text guess only if it's blank
@@ -356,6 +466,10 @@ def wdr_slots(row):
                     (bucket, level, "switch", place, couple[1], callback, partner_of(couple[1], couple[0]))]
         return [(bucket, level, "switch", place, row["competitors"], callback, None)]
     couple = split_couple(row["competitors"])
+    if couple and PRO_AM_RE.search(division):
+        slots = proam_slots("worlddanceregistry", division, couple, bucket, level, place, callback)
+        if slots:
+            return slots
     if couple:
         return [(bucket, level, "leader", place, couple[0], callback, partner_of(couple[0], couple[1])),
                 (bucket, level, "follower", place, couple[1], callback, partner_of(couple[1], couple[0]))]
@@ -385,9 +499,16 @@ def main():
     aliases = load_aliases()
     print("  %d crosswalked instances, %d resolved names" % (len(crosswalk), len(aliases)), flush=True)
 
+    rows_by_source = {source: drop_censored(source, catalog.load(dataset))
+                      for source, dataset in RESULTS.items()}
+    ALIASES.update(aliases)
+    ROLE_HISTORY.update(load_role_history())
+    KNOWN_PROS.update(load_known_pros(rows_by_source))
+    print("  %d known Pro-Am pros, %d dancers with a WSDC role history"
+          % (len(KNOWN_PROS), len(ROLE_HISTORY)), flush=True)
+
     all_rows = []
-    for source, dataset in RESULTS.items():
-        rows = drop_censored(source, catalog.load(dataset))
+    for source, rows in rows_by_source.items():
         print("%s: %d raw rows" % (source, len(rows)), flush=True)
         if source == "worlddanceregistry":
             prelim_rounds = wdr_prelim_rounds(rows)

@@ -1,7 +1,7 @@
 # Competition Results
 
-West Coast Swing Jack & Jill (and other) competition results from 1991 to
-the present: WSDC's own points registry combined with results scraped from
+West Coast Swing (and other) competition results from 1991 to
+the present. These data combine WSDC's own points registry with results scraped from
 four event-scoring platforms (eepro, danceconvention, scoring.dance,
 World Dance Registry).
 
@@ -11,16 +11,16 @@ World Dance Registry).
 in a final is two rows (leader and follower). A dancer who made the final
 has a row for every round they danced (prelim, quarter, semi, final). Note
 that if a competitor competed in a finals twice, they will have two rows for that
-competition.
+round.
 
 Rows come from two kinds of source:
 
-- **Scraped results** (`result_from_other_source` = True): every round, with places,
-  callbacks, judges' marks and field sizes where the platform publishes
-  them. Only events run on one of the four platforms are covered.
-- **WSDC's registry** (`result_from_wsdc` = True): WSDC records **finals only**,
-  for **WSDC-pointed divisions only**, with the points awarded. These rows
-  cover every WSDC event, scraped or not.
+- **WSDC's registry** (`result_from_wsdc` = True): WSDC records **pointed results only**.
+- **Scraped results** (`result_from_other_source` = True): Every round, with places,
+  callbacks, judges' marks and field sizes where a scoring platform publishes
+  them. Only events run on one of the four platforms (eepro, danceconvention, scoring.dance,
+  World Dance Registry) are covered.
+
 
 Where a scraped final and WSDC's record are the same result, they're
 merged into one row (`result_from_wsdc` and `result_from_other_source` both
@@ -30,18 +30,18 @@ true), so nothing is double-counted.
 
 | File | What it is |
 |---|---|
-| `results.parquet` | The dataset, with proper column types (dates, integers, booleans). Use this one. |
-| `results.csv` | The same data as plain text, for spreadsheets. Missing values are blank, dates are `YYYY-MM-DD`. |
+| `results.parquet` | The dataset, with proper column types (dates, integers, booleans). |
+| `results.csv` | The same data as plain text. Missing values are blank, dates are `YYYY-MM-DD`. |
 
 ## Columns
 
 | Column | Type | Description |
 |---|---|---|
-| `event_edition_id` | text | One time an event ran. `wsdc:<id>:<Month YYYY>` when matched to WSDC's registry (e.g. `wsdc:96:June 2024`), otherwise `<source>:<platform's own id>`. Count distinct values to count events. |
+| `event_edition_id` | text | Unique identifier for each time an event ran. `wsdc:<id>:<Month YYYY>` when matched to WSDC's registry (e.g. `wsdc:96:June 2024`), otherwise `<source>:<platform's own id>`. Count distinct values to count events. |
 | `wsdc_event_id` | text | WSDC's id for the event (the same across years). Blank for an event not matched to WSDC. |
-| `event_edition_date` | date | The event's start date where a scraped source has it; otherwise the 1st of the month WSDC files the event under. Blank only for an event with neither -- a non-WSDC World Dance Registry event (that platform publishes no dates); currently just Bama Jamma 2024. |
-| `event_edition_name` | text | The event's name as each row's own source gives it, so it can vary slightly between rows of the same event (WSDC-only rows use WSDC's name). |
-| `raw_division` | text | The division exactly as the source page names it (e.g. "Jack & Jill Leader Novice Prelims"). Blank on WSDC-only rows. |
+| `event_edition_date` | date | The event's start date where a scraped source has it; otherwise the 1st of the month WSDC files the event under. |
+| `event_edition_name` | text | The event's name as each row's own source gives it. This often changes per wsdc_event_id for each editiion. |
+| `raw_division` | text | The division exactly as the source page names it (e.g. "Jack & Jill Leader Novice Prelims"). Blank on rows from the WSDC only. |
 | `wsdc_division` | text | WSDC's division name — `Newcomer`, `Novice`, `Intermediate`, `Advanced`, `All-Stars`, `Champions`, `Masters`, `Sophisticated`, `Juniors`, `Invitational`, `Professional`, `Teacher` — when the competition is one WSDC recognizes. Blank for Strictly, Pro-Am, routines, other dance styles and so on. |
 | `round` | text | `prelim`, `quarter`, `semi` or `final`. |
 | `role` | text | `leader`, `follower`, or `switch` (contests where partners swap roles). |

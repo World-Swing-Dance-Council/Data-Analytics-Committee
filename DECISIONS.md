@@ -3734,3 +3734,27 @@ check reads `place`, which on a WSDC-only row is WSDC's result; the two
 "F"/numeric-result checks read `merged_results`) and
 `wsdc_lookup_app.py` (`COALESCE(callback, place)`). Shared Competition
 Results export regenerated.
+
+**[89]** 2026-10-17 — **eepro Pro-Am and Hi-Low couples split into
+dancers.** `eepro_slots()` treated any division naming a role ("...Am
+Leader") as one dancer per entry, so in two contest types that name a
+role AND list couples, "Sam Lucas and Abi Schneider" became one
+competitor (6,468 rows, ~700 competitions; found by Todd at Derby City
+Swing 2025):
+  - **Hi-Low** ("Jack & Jill Hi-Low (Adv AS Ch Leader)", "Swing Crush
+    Hi-Lo ..."): the role names the higher-level side; both dancers
+    compete, listed leader first like every eepro couple -> split into a
+    leader and a follower row, each the other's partner. 1,487 -> 2,574
+    rows; 98% of roles agree with the dancer's WSDC role history.
+  - **Pro-Am**: the amateur, in the named role, then the pro. Todd's
+    call: only the amateur gets a row, with the pro as `partner_name` --
+    the amateur is the one judged, a pro dances with many amateurs (one
+    person holding several places in a round otherwise), and it matches
+    the eepro Pro-Am pages that list amateurs alone. Row count unchanged.
+    The amateur's role is the one after "AM" when the name gives both
+    ("AM Leader PRO Follower" -- the role check alone read that as
+    follower), else the named role. 94.5% agree with WSDC role history;
+    the rest look genuine (regular followers leading as amateurs).
+`results` 685,836 -> 686,923 rows; no couple names left in eepro Pro-Am
+or Hi-Low contests. Not yet changed: other sources' Pro-Am contests,
+which do give the pro a row (see the follow-up after this entry).

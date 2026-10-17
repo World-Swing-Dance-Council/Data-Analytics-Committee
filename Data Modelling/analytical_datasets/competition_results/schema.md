@@ -7,9 +7,11 @@ World Dance Registry).
 
 ## What one row is
 
-**One competitor per round per competition per event edition.** A couple
+**One row for every result per round per competition per event edition.** A couple
 in a final is two rows (leader and follower). A dancer who made the final
-has a row for every round they danced (prelim, quarter, semi, final).
+has a row for every round they danced (prelim, quarter, semi, final). Note
+that if a competitor competed in a finals twice, they will have two rows for that
+competition.
 
 Rows come from two kinds of source:
 

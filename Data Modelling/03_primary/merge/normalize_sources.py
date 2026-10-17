@@ -162,6 +162,11 @@ def partner_of(name_a, name_b):
     return None if name_a.strip().lower() == name_b.strip().lower() else name_b
 
 
+PRO_AM_RE = re.compile(r"\bpro[\s-]?am\b", re.I)
+HI_LO_RE = re.compile(r"\bhi[\s-]?low?\b", re.I)
+AM_ROLE_RE = re.compile(r"\bam\s+(lead|follow)", re.I)
+
+
 def eepro_slots(row):
     division = row["division"]
     bucket = round_bucket_from_text(division)
@@ -181,9 +186,26 @@ def eepro_slots(row):
                     (bucket, level, "switch", place, couple[1], callback, partner_of(couple[1], couple[0]))]
         return [(bucket, level, "switch", place, row["competitors"], callback, None)]
     role = extract_role(division)
+    couple = split_couple(row["competitors"]) if row["competitors"] else None  # blank = redacted
+    # A role in the division name usually means one dancer per entry, but
+    # two contest types name a role AND list couples (DECISIONS.md [89]):
+    #  - Hi-Low ("Jack & Jill Hi-Low (Adv AS Ch Leader)"): the role says
+    #    which side is the higher level; both dance and compete, listed
+    #    leader first like any eepro couple -- split as usual.
+    #  - Pro-Am ("Pro-Am Strictly Swing Novice Am Leader"): the amateur,
+    #    in the named role, then the pro. Only the amateur is judged, so
+    #    only they get a row; the pro is their partner -- matching the
+    #    Pro-Am pages that list amateurs alone (Todd's call).
+    if couple and HI_LO_RE.search(division):
+        return [(bucket, level, "leader", place, couple[0], callback, partner_of(couple[0], couple[1])),
+                (bucket, level, "follower", place, couple[1], callback, partner_of(couple[1], couple[0]))]
+    if couple and role and PRO_AM_RE.search(division):
+        # "AM Leader PRO Follower" names both roles -- the amateur's is the one after "AM"
+        am = AM_ROLE_RE.search(division)
+        am_role = ("leader" if am.group(1).lower().startswith("lead") else "follower") if am else role
+        return [(bucket, level, am_role, place, couple[0], callback, partner_of(couple[0], couple[1]))]
     if role:
         return [(bucket, level, role, place, row["competitors"], callback, None)]
-    couple = split_couple(row["competitors"])
     if couple:
         return [(bucket, level, "leader", place, couple[0], callback, partner_of(couple[0], couple[1])),
                 (bucket, level, "follower", place, couple[1], callback, partner_of(couple[1], couple[0]))]

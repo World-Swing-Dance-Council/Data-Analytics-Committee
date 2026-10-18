@@ -391,6 +391,9 @@ One row per scraped name where different evidence pointed at genuinely different
 |---|---|---|
 | `scraped_name` | text | The normalized scraped competitor name. |
 | `n_votes` | integer | Total votes across all candidates -- every contested record. The file is sorted by this, most contested first. |
+| `candidate_wscids` | text[] | The candidate wscids, most votes first. |
+| `conflict_type` | text | `possible duplicate registration` (every candidate carries this name and none ever placed in the same role at one event -- one dancer registered twice, or two people who never met; highlighted only), `different people, same name` (two candidates placed in the same role at one event; their rows get a wscid where the row itself says which -- a valid scoring.dance printed id or the WSDC dancer in that final placing), or `id belongs to someone else` (a candidate's WSDC name isn't this name, or the id isn't registered -- a mistyped or misattributed id). `[109]` |
+| `likely_duplicate_registration` | text | For possible duplicate registrations: why, with each candidate's WSDC placement count. Blank otherwise. |
 | `wscid_votes` | text | Every candidate `wscid` with WSDC's name for it and its vote count, e.g. `7758 (Jamie Singley):8 \| 7762 (Jean Paul Marchand):6`, so the split is visible without re-deriving it. An id WSDC's registry doesn't have shows `(not in WSDC registry)`. |
 | `evidence` | text | Example vote sources for each candidate, for spot-checking. |
 

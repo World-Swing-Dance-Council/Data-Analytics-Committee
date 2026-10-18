@@ -4160,3 +4160,31 @@ with WSDC placements (WSDC-only 137,351 -> 137,323; `results` 696,792 ->
 696,764); prelim-only ladder competitions 11 -> 7 (Champions at Capital
 Swing 2025, DCSX 2023, MADjam 2023; Novice at Carnival Swing Cologne
 2019).
+
+**[109]** 2026-10-18 — **Contested names classified; row-level wscids only
+for different people sharing a name.** Todd asked whether rows that say
+outright who they are (Jelena Breuer's scoring.dance rows print 21890) could
+take that wscid, leaving `dancer_aliases_conflicts` only for the rest, and
+to only HIGHLIGHT likely duplicate registrations. `dancer_identity.py`'s
+`classify_conflict()` now gives every conflict a `conflict_type` (new
+columns `candidate_wscids`, `conflict_type`, `likely_duplicate_registration`):
+  - "possible duplicate registration" (40): every candidate's WSDC name is
+    this name (ratio >= 0.85) and none ever placed in the same role at one
+    event -- one dancer registered twice (Jelena Breuer: leader id 21869,
+    follower id 21890, both at D-Town Swing 2023) or two people who never
+    met (Peter Jonsson?). Highlighted with placement counts; rows stay n:.
+  - "different people, same name" (3: Anastasia Andreeva/Anastasiya
+    Andreyeva, Evie Chan, Monique Thepkaisone): two candidates placed in
+    the same role at one event. `normalize_sources.py` gives a row the
+    wscid it states -- a scoring.dance printed id not contradicted ([96]),
+    or the one WSDC dancer in that final placing (partners: the other
+    role's) -- if it's one of the name's candidates; other rows stay n:.
+  - "id belongs to someone else" (49): a candidate's WSDC name isn't this
+    name, or the id isn't registered -- a mistyped or misattributed printed
+    id (16952 Minttu Raudasoja for "anthony lipscomb"; 123459 for 12349;
+    2147483647, a software overflow). Left unresolved.
+Found, not assumed: the first version applied row-level ids to every
+unflagged conflict, and 15 of the ids it attached weren't in WSDC's
+registry -- most unflagged conflicts are wrong ids, not namesakes. Effect:
+33 rows of the 3 namesake pairs carry their wscid; 15 more scraped finals
+merged with WSDC (`results` 696,764 -> 696,749).

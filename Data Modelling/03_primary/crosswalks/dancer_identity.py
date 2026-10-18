@@ -67,6 +67,7 @@ file now.
 
 Usage: py dancer_identity.py
 """
+import difflib
 import os
 import re
 import sys
@@ -491,6 +492,35 @@ def build_wsdc_display_names():
             for r in catalog.load("wsdc_dancers")}
 
 
+def classify_conflict(name, candidates, dancers, n_placements, appearances):
+    """(conflict_type, likely_duplicate_registration) for a contested name
+    (DECISIONS.md [109]):
+      - "id belongs to someone else": some candidate's WSDC name isn't this
+        name (ratio < 0.85) or isn't in WSDC's registry at all -- a mistyped
+        or misattributed id (e.g. 16952, Minttu Raudasoja, for "anthony
+        lipscomb"; 2147483647, a software overflow). Left unresolved.
+      - "different people, same name": every candidate carries this name,
+        and two of them placed in the SAME role at the same event, so they
+        are two people (the two Anastasia Andreevas). normalize_sources.py
+        gives such rows a wscid when the row itself says which.
+      - "possible duplicate registration": every candidate carries this
+        name and none ever placed in the same role at one event -- one
+        dancer registered twice (Jelena Breuer: a leader id and a follower
+        id, both at D-Town Swing 2023) or two people who never met. Todd
+        asked only to highlight these; the hint says why."""
+    names = [dancers.get(w) for w in candidates]
+    if not all(n and difflib.SequenceMatcher(None, name, n).ratio() >= 0.85 for n in names):
+        return "id belongs to someone else", ""
+    for i, a in enumerate(candidates):
+        for b in candidates[i + 1:]:
+            if appearances.get(a, set()) & appearances.get(b, set()):
+                return "different people, same name", ""
+    return "possible duplicate registration", "%s WSDC name on %s; never placed in the same role at one event" % (
+        "same" if len(set(names)) == 1 and names[0] == name else "near-identical",
+        ", ".join("%s (%d placement%s)" % (w, n_placements.get(w, 0), "" if n_placements.get(w, 0) == 1 else "s")
+                  for w in candidates))
+
+
 def build_wsdc_slot_index():
     """(event_id, event_date) -> {(level, role, place): set(wscid)} --
     numeric `result` rows only; 'F' (finalist, no recorded rank) carries no
@@ -691,6 +721,11 @@ def main():
 
     aliases_out, conflicts_out = [], []
     display_names = build_wsdc_display_names()
+    placements = catalog.load("wsdc_placements")
+    n_placements = Counter(p["wscid"] for p in placements)
+    appearances = defaultdict(set)  # wscid -> {(event_id, event_date, role)}
+    for p in placements:
+        appearances[p["wscid"]].add((p["event_id"], p["event_date"], p["role"]))
     n_supermajority = 0
     for name, wscid_votes in votes.items():
         top_wscid, top_n = wscid_votes.most_common(1)[0]
@@ -744,7 +779,10 @@ def main():
                 "wscid_votes": " | ".join("%s (%s):%d" % (w, display_names.get(w) or "not in WSDC registry", n)
                                           for w, n in wscid_votes.most_common()),
                 "evidence": " | ".join(evidence[name]),
+                "candidate_wscids": [w for w, _ in wscid_votes.most_common()],
             })
+            conflicts_out[-1]["conflict_type"], conflicts_out[-1]["likely_duplicate_registration"] = \
+                classify_conflict(name, conflicts_out[-1]["candidate_wscids"], dancers, n_placements, appearances)
 
     catalog.save("dancer_aliases", sorted(aliases_out, key=lambda r: r["scraped_name"]))
     # most contested first, so the conflicts touching the most records are

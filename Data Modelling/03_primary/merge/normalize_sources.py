@@ -90,7 +90,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from dancer_identity import (  # noqa: E402
     level_for, drop_censored, extract_role, split_couple, norm_name, is_redacted, NATIVE_ID_FN)
 from event_crosswalk import HIGH_CONFIDENCE_RECALL  # noqa: E402
-from dancer_identity import fix_sd_couple_order, eepro_round  # noqa: E402
+from dancer_identity import (  # noqa: E402
+    fix_sd_couple_order, eepro_round, contradicted_sd_ids, build_wsdc_slot_index,
+    load_crosswalk as load_identity_crosswalk)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -498,6 +500,59 @@ def rescue_unmatched_events(rows):
     return rescued
 
 
+# Row-level identities for contested names (DECISIONS.md [109]). A name in
+# dancer_aliases_conflicts has no single wscid, so its rows are n:<name> --
+# but some rows say outright who they are. For conflicts of DIFFERENT people
+# sharing a name (conflict_type "different people, same name" -- not the
+# possible duplicate registrations Todd asked only to highlight, nor the
+# conflicts where an id belongs to someone else), such a row gets that wscid:
+#   - a scoring.dance printed id that isn't contradicted ([96]), or
+#   - for a final, the one WSDC dancer recorded in that exact placing,
+# and only when it's one of the name's own candidates. Every other row of
+# the name stays n:.
+ROW_LEVEL = {}  # norm_name -> set of candidate wscids
+
+
+def load_row_level_conflicts():
+    return {r["scraped_name"]: set(r["candidate_wscids"] or [])
+            for r in catalog.load("dancer_aliases_conflicts")
+            if r.get("conflict_type") == "different people, same name"}
+
+
+def explicit_id(raw_name, identity, printed, contradicted, native_id):
+    """The printed wscid for a contested name's row, else the identity it has."""
+    key = norm_name(raw_name) if raw_name else ""
+    if identity.startswith("n:") and key in ROW_LEVEL:
+        wid = printed.get(key)
+        if wid in ROW_LEVEL[key] and (native_id, key, wid) not in contradicted:
+            return wid
+    return identity
+
+
+def placing_ids(rows, slots):
+    """Contested names in a WSDC final take the one WSDC dancer recorded in
+    that placing, when it's one of their candidates (partners: the other
+    role's placing). Returns how many identities were set."""
+    other = {"leader": "follower", "follower": "leader"}
+    n = 0
+    for r in rows:
+        if r["round"] != "final" or not r["wsdc_event_id"] or r["place"] is None:
+            continue
+        slot_map = slots.get((r["wsdc_event_id"], r["wsdc_event_date"]))
+        if not slot_map:
+            continue
+        for id_col, name_col, role in (("identity", "raw_name", r["role"]),
+                                        ("partner_identity", "partner_name", other.get(r["role"]))):
+            key = norm_name(r[name_col]) if r.get(name_col) else ""
+            if not r[id_col].startswith("n:") or key not in ROW_LEVEL or not role:
+                continue
+            holders = slot_map.get((r["division"], role, r["place"]))
+            if holders and len(holders) == 1 and next(iter(holders)) in ROW_LEVEL[key]:
+                r[id_col] = next(iter(holders))
+                n += 1
+    return n
+
+
 def relabel_missing_prelims(rows):
     """The first round of a competition is always a prelim (DECISIONS.md
     [77]/[80]), so a competition with no `prelim` at all had its first
@@ -622,7 +677,10 @@ def main():
 
     rows_by_source = {source: drop_censored(source, catalog.load(dataset))
                       for source, dataset in RESULTS.items()}
-    fixed = fix_sd_couple_order(rows_by_source["scoringdance"])  # DECISIONS.md [97]
+    id_crosswalk, wsdc_slots = load_identity_crosswalk(), build_wsdc_slot_index()
+    fixed = fix_sd_couple_order(rows_by_source["scoringdance"], id_crosswalk, wsdc_slots)  # DECISIONS.md [97]
+    contradicted = contradicted_sd_ids(rows_by_source["scoringdance"], id_crosswalk, wsdc_slots)
+    ROW_LEVEL.update(load_row_level_conflicts())
     print("  scoring.dance follower-first contests put back in leader-first order: %d" % len(fixed), flush=True)
     ALIASES.update(aliases)
     ROLE_HISTORY.update(load_role_history())
@@ -650,10 +708,18 @@ def main():
             else:
                 event_edition_id = "%s:%s" % (source, native_id)
                 wsdc_event_id, wsdc_event_date = None, None
+            # scoring.dance's printed ids, by name -- for contested names ([109])
+            printed = {}
+            if source == "scoringdance" and row.get("wsdc_ids"):
+                couple = split_couple(row["competitors"] or "")
+                printed = {n: w for n, w in zip(couple or [norm_name(row["competitors"] or "")],
+                                                 row["wsdc_ids"]) if w}
             # an optional 8th field is `proam_side` (DECISIONS.md [94])
             for bucket, level, role, place, raw_name, callback, partner_raw_name, *side in slots_fn(row):
-                identity = resolve_identity(raw_name, aliases)
-                partner_identity = resolve_identity(partner_raw_name, aliases) if partner_raw_name else ""
+                identity = explicit_id(raw_name, resolve_identity(raw_name, aliases),
+                                       printed, contradicted, native_id)
+                partner_identity = (explicit_id(partner_raw_name, resolve_identity(partner_raw_name, aliases),
+                                                printed, contradicted, native_id) if partner_raw_name else "")
                 if partner_identity and partner_identity != "redacted" and partner_identity == identity:
                     # partner_of() already ruled out the two RAW NAME
                     # strings being identical -- this is a different,
@@ -684,6 +750,9 @@ def main():
                 })
 
     rescued = rescue_unmatched_events(all_rows)
+    n_placing = placing_ids(all_rows, wsdc_slots)
+    print("contested names of different people sharing a name: %d, %d identities from WSDC placings"
+          % (len(ROW_LEVEL), n_placing), flush=True)
     catalog.save("event_crosswalk_rescued", rescued)
     print("crosswalk second chance: %d events matched by WSDC-id overlap -- %s"
           % (len(rescued), ", ".join("%s -> WSDC %s %s" % (x["scraped_event_name"], x["matched_wsdc_event_id"],

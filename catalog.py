@@ -143,7 +143,10 @@ DATASETS = {
     "dancer_aliases": ("03_primary", "crosswalks", {
         "scraped_name": STR, "wscid": STR, "method": STR, "n_votes": INT, "evidence": STR}),
     "dancer_aliases_conflicts": ("03_primary", "crosswalks", {  # most contested first
-        "scraped_name": STR, "n_votes": INT, "wscid_votes": STR, "evidence": STR}),
+        "scraped_name": STR, "n_votes": INT, "wscid_votes": STR, "evidence": STR,
+        "candidate_wscids": LIST,  # most votes first
+        "conflict_type": STR,  # see dancer_identity.classify_conflict() (DECISIONS.md [109])
+        "likely_duplicate_registration": STR}),  # why it looks like one person twice, else blank (DECISIONS.md [109])
 
     # ---- 03_primary: merge
     "normalized_results": ("03_primary", "merge", {

@@ -309,20 +309,30 @@ ID_SHARE = 0.8
 ID_MARGIN = 0.25
 
 
-def finalist_ids(path):
-    """Every WSDC id in the form's division tabs' "WSDC ID" columns."""
-    ids = set()
-    if not path.lower().endswith(".xlsx"):
-        return ids
+def division_tabs(path):
+    """Each division tab's rows (lists of cells), from an .xlsx or a .numbers
+    form -- same template either way."""
+    if path.lower().endswith(".numbers"):
+        try:
+            doc = Document(path)
+        except Exception:
+            return []
+        return [[list(r) for r in s.tables[0].rows(values_only=True)]
+                for s in doc.sheets if s.name.lower().startswith(DIVISION_TABS) and s.tables]
     try:
         wb = CalamineWorkbook.from_path(path)
     except Exception:
-        return ids
-    for sheet_name in wb.sheet_names:
-        if not sheet_name.lower().startswith(DIVISION_TABS):
-            continue
+        return []
+    return [wb.get_sheet_by_name(n).to_python() for n in wb.sheet_names
+            if n.lower().startswith(DIVISION_TABS)]
+
+
+def finalist_ids(path):
+    """Every WSDC id in the form's division tabs' "WSDC ID" columns."""
+    ids = set()
+    for rows in division_tabs(path):
         cols = None
-        for row in wb.get_sheet_by_name(sheet_name).to_python():
+        for row in rows:
             cells = [str(c).strip().lower() if c is not None else "" for c in row]
             if cols is None:
                 if "wsdc id" in cells:

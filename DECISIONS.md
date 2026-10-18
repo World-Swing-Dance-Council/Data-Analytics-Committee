@@ -4099,3 +4099,11 @@ its few ids suggest). New columns `wsdc_event_date` and `matched_by`. The
 event-name check now only blocks the name fallback (a form with no name
 but matching ids is matched). Unmatched now: 8 with no software anywhere,
 Flowstate, and Avignon City Swing 2024 (no name and no software field).
+
+**[104]** 2026-10-17 — **Finalist ids read from Apple Numbers forms too.**
+The 4 forms [103] still matched by event name were all .numbers files,
+which `finalist_ids()` didn't read (same template, same "WSDC ID"
+columns). New `division_tabs()` reads either format. All 4 now match by
+ids, to the same editions the name had picked (Avignon City Swing 2023,
+Rolling Swing 2023, Sea Sun & Swing 2023, 5280 Westival 2026): all 520
+matched forms are now placed by their finalists.

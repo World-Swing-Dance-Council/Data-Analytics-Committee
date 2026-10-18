@@ -4003,3 +4003,19 @@ preciado 21595 Amber Warder -> 21591, jean-luc jusserand 20876 Marie
 Berthier -> 26029, milena nikolova 25640 -> 26477); 123 names that needed
 a supermajority now have unanimous votes. Printed ids dropped by [96]: 35
 -> 31.
+
+**[98]** 2026-10-17 — **A scraped tie that WSDC broke is not a place
+conflict.** The last 2 rows in `merge_conflicts` (Emil Lau / Amanda Chung,
+wsdc:340 November 2025 Intermediate final) were a tie: danceconvention's
+own data gives them and Keith Lee / Alice Nuryati `"rank": 4, "interval":
+2` -- tied across 4th-5th -- and the page merely lists one couple first;
+WSDC broke the tie, 4th and 5th. merge_wsdc.py saw scraped 4 vs WSDC 5,
+both numeric, and dropped the rows as a conflict. Todd's call: when k
+dancers of one role share scraped place p in the same final, a WSDC place
+from p+1 to p+k-1 is WSDC breaking the tie -- the row takes WSDC's place
+(and points); anything outside that range is still a conflict. Not tied
+to danceconvention's `interval` field, so it holds for any source. The
+page's display order is NOT used as a tiebreak where WSDC has no record
+(it isn't alphabetical and nothing says it reflects the judging).
+Effect: place conflicts 2 -> 0, `merge_conflicts` empty; both rows back
+in `results` as 5th with WSDC's point (696,790 -> 696,792).

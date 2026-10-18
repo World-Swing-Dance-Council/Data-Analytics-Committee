@@ -114,7 +114,7 @@ Usage: py merge_wsdc.py
 """
 import os
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
 import config  # noqa: E402
@@ -268,8 +268,16 @@ def merge_wsdc_source(merged_out, wsdc_index, wsdc_names, wsdc_finals):
     and DISAGREED -- Todd chose not to guess here (unlike the "F vs 11"
     case, where the scraped number is unambiguously more specific), so
     these are dropped from merged_results.csv entirely and written to
-    merge_conflicts.csv instead, same treatment as an identity conflict."""
+    merge_conflicts.csv instead, same treatment as an identity conflict.
+
+    Except a TIE (DECISIONS.md [98]): when k dancers of one role share
+    scraped place p in the same final, a WSDC place from p to p+k-1 is WSDC
+    breaking the tie, not disagreeing -- the row takes WSDC's place. Found
+    at wsdc:340 November 2025 Intermediate: danceconvention ranks two
+    couples 4th ("rank": 4, "interval": 2), WSDC has them 4th and 5th."""
     displaced = wsdc_displaced_rows(merged_out, wsdc_index)
+    tie_size = Counter((r["source"], r["event_edition_id"], r["raw_division"], r["round"], r["role"], r["place"])
+                       for r in merged_out if r["round"] == "final" and r["place"] is not None)
     joins = same_dancer_join_rows(merged_out, wsdc_index, displaced)
     consumed = set()
     out_rows = []
@@ -282,7 +290,11 @@ def merge_wsdc_source(merged_out, wsdc_index, wsdc_names, wsdc_finals):
             own_place = r["place"]  # an int, or None when the scraped row has no place
             own_has_place = own_place is not None
             wsdc_place = wsdc_row["result"]
-            if own_has_place and wsdc_place.isdigit() and int(own_place) != int(wsdc_place):
+            tied = tie_size[(r["source"], r["event_edition_id"], r["raw_division"], r["round"], r["role"], own_place)]
+            if (own_has_place and wsdc_place.isdigit() and tied > 1
+                    and int(own_place) < int(wsdc_place) <= int(own_place) + tied - 1):
+                r["place"] = int(wsdc_place)  # WSDC broke a scraped tie
+            elif own_has_place and wsdc_place.isdigit() and int(own_place) != int(wsdc_place):
                 consumed.add(key)
                 place_conflicts.append({
                     "conflict_type": "place",

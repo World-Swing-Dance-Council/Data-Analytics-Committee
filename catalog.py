@@ -142,6 +142,9 @@ DATASETS = {
         "recall": FLOAT, "n_shared": INT, "n_wsdc_roster": INT}),
     "dancer_aliases": ("03_primary", "crosswalks", {
         "scraped_name": STR, "wscid": STR, "method": STR, "n_votes": INT, "evidence": STR}),
+    "contested_rows_unresolved": ("03_primary", "merge", {  # DECISIONS.md [111]
+        "scraped_name": STR, "event_edition_id": STR, "event": STR, "raw_division": STR, "round": STR,
+        "role": STR, "place": INT, "partner_name": STR, "source": STR, "source_url": STR}),
     "dancer_aliases_conflicts": ("03_primary", "crosswalks", {  # most contested first
         "scraped_name": STR, "n_votes": INT, "wscid_votes": STR, "evidence": STR,
         "candidate_wscids": LIST,  # most votes first

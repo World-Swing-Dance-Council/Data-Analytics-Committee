@@ -4212,3 +4212,23 @@ under the dancer's own name: samantha brauner, debra ramsey, jon skelton,
 jonathan mine, tessa cunningham-munroe). `n:` rows in `results` 61,684 ->
 60,212; 128 more scraped finals merged with WSDC (`results` 696,749 ->
 696,621).
+
+**[111]** 2026-10-18 — **Every contested name: a row that states its wscid
+gets it; the rest are the review list.** Todd: Jelena Breuer's Bavarian
+Open 2023 row prints 21890 -- why not assign it, and highlight only the
+rows that say nothing? [109] had applied row-level ids only to the 3
+"different people, same name" conflicts. Now for every name in
+`dancer_aliases_conflicts`, a row gets the wscid it states -- a scoring.dance
+printed id not contradicted ([96]), or the one WSDC dancer in that final
+placing -- when it's a candidate registered under the dancer's own name
+(`name_matches`, [110]), so a mistyped id (123459 for "jon skelton") is
+never attached. Rows that state nothing stay n:<name> and are written to
+the new review list `contested_rows_unresolved` (03_primary/merge).
+Effect: of the 1,937 scraped rows under the 51 contested names, 698 now
+carry a wscid (Jelena Breuer 95 rows 21890, 2 rows 21869 -- her Newcomer
+leader final at D-Town Swing 2023, which WSDC records under 21869; Peter
+Jonsson 40 and 38 split between his namesakes) and 1,239 remain, across
+48 names. `n:` rows 60,212 -> 59,547; 168 more scraped finals merged with
+WSDC (`results` 696,621 -> 696,453). A dancer can now carry two wscids
+across their rows where WSDC itself registered them twice -- the
+`likely_duplicate_registration` hint still flags those for WSDC.

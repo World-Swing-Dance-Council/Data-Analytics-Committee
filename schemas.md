@@ -383,6 +383,18 @@ One row per distinct scraped name with a resolved WSDC dancer id (`dancer_identi
 | `n_votes` | integer | How many independent pieces of evidence (events/slots) pointed at this `wscid` for this name. |
 | `evidence` | text | Up to 5 example vote sources, pipe-joined, for spot-checking. |
 
+### contested_rows_unresolved (`[111]`)
+
+`03_primary/merge/`, written by `normalize_sources.py`: every scraped row of a name in `dancer_aliases_conflicts` that still has a provisional `n:` identity -- the row itself says nothing about which candidate it is (no valid scoring.dance printed id, no WSDC final placing). Rows that do say are given that wscid when it's registered under the dancer's own name. One row per scraped row; sorted by name, event, division.
+
+| Column | Type | Description |
+|---|---|---|
+| `scraped_name` | text | The contested name (matches `dancer_aliases_conflicts.scraped_name`). |
+| `event_edition_id` / `event` | text | The event. |
+| `raw_division` / `round` / `role` / `place` | text / text / text / integer | The row. |
+| `partner_name` | text | Partner, when known. |
+| `source` / `source_url` | text | Where it was scraped. |
+
 ### dancer_aliases_conflicts
 
 One row per scraped name where different evidence pointed at genuinely different WSDC dancers, left unresolved rather than guessed.
@@ -392,7 +404,7 @@ One row per scraped name where different evidence pointed at genuinely different
 | `scraped_name` | text | The normalized scraped competitor name. |
 | `n_votes` | integer | Total votes across all candidates -- every contested record. The file is sorted by this, most contested first. |
 | `candidate_wscids` | text[] | The candidate wscids, most votes first. |
-| `conflict_type` | text | `possible duplicate registration` (every candidate carries this name and none ever placed in the same role at one event -- one dancer registered twice, or two people who never met; highlighted only), `different people, same name` (two candidates placed in the same role at one event; their rows get a wscid where the row itself says which -- a valid scoring.dance printed id or the WSDC dancer in that final placing), or `id belongs to someone else` (a candidate's WSDC name isn't this name, or the id isn't registered -- a mistyped or misattributed id). `[109]` |
+| `conflict_type` | text | `possible duplicate registration` (every candidate carries this name and none ever placed in the same role at one event -- one dancer registered twice, or two people who never met; highlighted only), `different people, same name` (two candidates placed in the same role at one event), or `id belongs to someone else` (a candidate's WSDC name isn't this name, or the id isn't registered -- a mistyped or misattributed id). For every type, a row that states its wscid -- a valid scoring.dance printed id or the WSDC dancer in that final placing -- gets it when it's registered under this name (`[111]`); the rest are listed in `contested_rows_unresolved`. `[109]` |
 | `likely_duplicate_registration` | text | For possible duplicate registrations: why, with each candidate's WSDC placement count. Blank otherwise. |
 | `wscid_votes` | text | Every candidate `wscid` with WSDC's name for it and its vote count, e.g. `7758 (Jamie Singley):8 \| 7762 (Jean Paul Marchand):6`, so the split is visible without re-deriving it. An id WSDC's registry doesn't have shows `(not in WSDC registry)`. |
 | `evidence` | text | Example vote sources for each candidate, for spot-checking. |

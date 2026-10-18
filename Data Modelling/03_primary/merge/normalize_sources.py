@@ -92,7 +92,7 @@ from dancer_identity import (  # noqa: E402
 from event_crosswalk import HIGH_CONFIDENCE_RECALL  # noqa: E402
 from dancer_identity import (  # noqa: E402
     fix_sd_couple_order, eepro_round, contradicted_sd_ids, build_wsdc_slot_index,
-    load_crosswalk as load_identity_crosswalk)
+    build_wsdc_dancers, name_matches, load_crosswalk as load_identity_crosswalk)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -500,23 +500,28 @@ def rescue_unmatched_events(rows):
     return rescued
 
 
-# Row-level identities for contested names (DECISIONS.md [109]). A name in
-# dancer_aliases_conflicts has no single wscid, so its rows are n:<name> --
-# but some rows say outright who they are. For conflicts of DIFFERENT people
-# sharing a name (conflict_type "different people, same name" -- not the
-# possible duplicate registrations Todd asked only to highlight, nor the
-# conflicts where an id belongs to someone else), such a row gets that wscid:
+# Row-level identities for contested names (DECISIONS.md [109]/[111]). A name
+# in dancer_aliases_conflicts has no single wscid, so its rows are n:<name>
+# -- but some rows say outright who they are (Jelena Breuer's scoring.dance
+# rows print 21890). Any such row gets that wscid:
 #   - a scoring.dance printed id that isn't contradicted ([96]), or
 #   - for a final, the one WSDC dancer recorded in that exact placing,
-# and only when it's one of the name's own candidates. Every other row of
-# the name stays n:.
-ROW_LEVEL = {}  # norm_name -> set of candidate wscids
+# when it's one of the name's candidates AND registered under the dancer's
+# own name (name_matches) -- so a mistyped printed id (123459 for "jon
+# skelton") is never attached. Every other row of the name stays n: and is
+# listed in `contested_rows_unresolved` for review (Todd's call: the rows
+# that say who they are get it; the rest are the issues).
+ROW_LEVEL = {}  # norm_name -> set of candidate wscids registered under that name
 
 
 def load_row_level_conflicts():
-    return {r["scraped_name"]: set(r["candidate_wscids"] or [])
-            for r in catalog.load("dancer_aliases_conflicts")
-            if r.get("conflict_type") == "different people, same name"}
+    dancers = build_wsdc_dancers()
+    out = {}
+    for r in catalog.load("dancer_aliases_conflicts"):
+        ok = {w for w in (r["candidate_wscids"] or []) if name_matches(r["scraped_name"], dancers.get(w))}
+        if ok:
+            out[r["scraped_name"]] = ok
+    return out
 
 
 def explicit_id(raw_name, identity, printed, contradicted, native_id):
@@ -751,8 +756,7 @@ def main():
 
     rescued = rescue_unmatched_events(all_rows)
     n_placing = placing_ids(all_rows, wsdc_slots)
-    print("contested names of different people sharing a name: %d, %d identities from WSDC placings"
-          % (len(ROW_LEVEL), n_placing), flush=True)
+    print("contested names: %d, %d identities from WSDC placings" % (len(ROW_LEVEL), n_placing), flush=True)
     catalog.save("event_crosswalk_rescued", rescued)
     print("crosswalk second chance: %d events matched by WSDC-id overlap -- %s"
           % (len(rescued), ", ".join("%s -> WSDC %s %s" % (x["scraped_event_name"], x["matched_wsdc_event_id"],
@@ -760,6 +764,20 @@ def main():
           flush=True)
 
     relabel_missing_prelims(all_rows)
+
+    # Rows of contested names that still say nothing about who they are --
+    # the review list for dancer_aliases_conflicts ([111]).
+    contested = {r["scraped_name"] for r in catalog.load("dancer_aliases_conflicts")}
+    unresolved = [{"scraped_name": norm_name(r["raw_name"]), "event_edition_id": r["event_edition_id"],
+                   "event": r["event"], "raw_division": r["raw_division"], "round": r["round"],
+                   "role": r["role"], "place": r["place"], "partner_name": r["partner_name"],
+                   "source": r["source"], "source_url": r["source_url"]}
+                  for r in all_rows
+                  if r["identity"].startswith("n:") and r["raw_name"] and norm_name(r["raw_name"]) in contested]
+    catalog.save("contested_rows_unresolved",
+                 sorted(unresolved, key=lambda u: (u["scraped_name"], u["event_edition_id"], u["raw_division"])))
+    print("contested rows still without an identity: %d (of %d names)"
+          % (len(unresolved), len({u["scraped_name"] for u in unresolved})), flush=True)
 
     # How many individuals (this role only, e.g. 50 leaders vs 62
     # followers if uneven -- Todd's direction) competed in this exact

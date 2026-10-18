@@ -121,9 +121,10 @@ def find_label_value(rows, label_prefixes):
 # wins; anything unmatched is kept as written. Each merge was checked
 # against the platform we actually scraped the event from where there was
 # doubt -- "Event Pro" is Event Express Pro (its event's results are on
-# eepro); SwingDancer.net publishes through eepro but is its own service,
-# so it stays separate. None means the value is a placeholder, not a
-# system ("-"). DECISIONS.md [100].
+# eepro). SwingDancer.net (Paul Stoddard), Net2Order and GNDC's "Non
+# Professional Shag" are all eepro under the hood (Todd, DECISIONS.md
+# [106]). None means the value is a placeholder, not a system ("-").
+# DECISIONS.md [100].
 SOFTWARE_NAMES = [
     (r"^-+$", None),
     (r"scoring\.?\s*dance", "scoring.dance"),
@@ -134,7 +135,9 @@ SOFTWARE_NAMES = [
     (r"country\s*dance\s*director|^cdd$", "CountryDanceDirector"),
     (r"step\s*right", "Step Right Solutions"),
     (r"^srsr?dance\.com$", "srsdance.com"),
-    (r"swing\s*dancer", "SwingDancer.net"),
+    (r"swing\s*dancer", "Event Express Pro"),
+    (r"^net\s*2\s*order$", "Event Express Pro"),
+    (r"^non\s*professional\s*shag$", "Event Express Pro"),
     (r"dance\s*place", "DancePlace"),
     (r"swing\s*wars", "SwingWars"),
     (r"swing\s*director", "SwingDirector"),

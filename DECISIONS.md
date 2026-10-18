@@ -4120,3 +4120,11 @@ modified time -- the shared drive's own, preserved by the sync's
 "superseded by a later form for the same edition: <file>". New column
 `filename` on `scoring_software`. Effect: matched 520 -> 518 forms, one
 per edition; unmatched 10 -> 12.
+
+**[106]** 2026-10-17 — **SwingDancer.net, Net2Order and "Non Professional
+Shag" -> Event Express Pro.** Todd: all three are eepro under the hood
+(their events' results are on eepro). SOFTWARE_NAMES maps them to Event
+Express Pro, reversing [100]'s choice to keep SwingDancer.net separate.
+Event Express Pro 100 -> 106 forms (3 SwingDancer.net spellings on 4
+forms, Net2Order, GNDC's "Non Professional Shag"); 20 -> 17 names.
+`scoring_software_raw` still shows what each form wrote.

@@ -489,8 +489,14 @@ def main():
         # apart. Confirmed live: a switch prelim page renders as ONE table
         # (not the two leader/follower tables a regular J&J round has),
         # consistent with there being no role split to render in the
-        # first place.
-        role = "switch" if "switch" in division.lower() else ""
+        # first place. "Role Rotation" contests (bachata events, e.g. Pure
+        # Bachata - Role Rotation Weekend Cologne) are the same idea and get
+        # the same role -- everyone dances both roles, so their prelim
+        # tables matched the final's leaders and followers equally and were
+        # rejected as ambiguous, while their finals were split leader/
+        # follower as if roles were fixed (DECISIONS.md [107]). Unlike a
+        # switch page, they do render two tables.
+        role = "switch" if re.search(r"switch|role\s*rotation", division, re.I) else ""
 
         table_blocks = re.findall(r"<table\b.*?</table>", text, re.S)
         if not table_blocks:

@@ -4128,3 +4128,16 @@ Express Pro, reversing [100]'s choice to keep SwingDancer.net separate.
 Event Express Pro 100 -> 106 forms (3 SwingDancer.net spellings on 4
 forms, Net2Order, GNDC's "Non Professional Shag"); 20 -> 17 names.
 `scoring_software_raw` still shows what each form wrote.
+
+**[107]** 2026-10-17 — **scoring.dance "Role Rotation" contests are
+switch contests.** Todd spotted 5 bachata events in `sd_rejections`
+("Role Rotation Jack&Jill", e.g. Pure Bachata - Role Rotation Weekend
+Cologne 2024/2026): everyone dances both roles, so `resolve_roles()` found
+each prelim/semi table matching the final's leaders and followers equally
+and rejected it as ambiguous. The rows still reached `results` -- 276
+prelim/semi rows with no role, 46 final rows split leader/follower as if
+roles were fixed. `sd_clean.py` now gives "Role Rotation" divisions the
+same role="switch" as "Switch" ones ([48]); only scoring.dance uses the
+name. Effect: all 322 rows are role "switch" (finals keep each other as
+partners), the 5 rejections are gone (sd_rejections 7 -> 2), row count
+unchanged.

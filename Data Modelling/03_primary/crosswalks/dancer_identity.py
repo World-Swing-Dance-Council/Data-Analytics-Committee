@@ -739,6 +739,7 @@ def main():
         else:
             conflicts_out.append({
                 "scraped_name": name,
+                "n_votes": total,  # every contested record, all candidates together
                 # e.g. "7758 (Jamie Singley):8 | 7762 (Jean Paul Marchand):6"
                 "wscid_votes": " | ".join("%s (%s):%d" % (w, display_names.get(w) or "not in WSDC registry", n)
                                           for w, n in wscid_votes.most_common()),
@@ -746,7 +747,9 @@ def main():
             })
 
     catalog.save("dancer_aliases", sorted(aliases_out, key=lambda r: r["scraped_name"]))
-    catalog.save("dancer_aliases_conflicts", sorted(conflicts_out, key=lambda r: r["scraped_name"]))
+    # most contested first, so the conflicts touching the most records are
+    # reviewed first (Todd's request)
+    catalog.save("dancer_aliases_conflicts", sorted(conflicts_out, key=lambda r: (-r["n_votes"], r["scraped_name"])))
 
     print("resolved: %d distinct names (%d by supermajority), conflicts: %d"
           % (len(aliases_out), n_supermajority, len(conflicts_out)))

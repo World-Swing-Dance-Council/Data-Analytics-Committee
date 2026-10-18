@@ -285,7 +285,8 @@ One row per WSDC event edition confidently matched to a results-form file.
 | Column | Type | Description |
 |---|---|---|
 | `wsdc_event_id` | text | The matched WSDC event id — same id space as `wsdc_event_editions.csv`/`merged_results.csv`. |
-| `scoring_software` | text | The value of that file's own "Scoring Software:" field, verbatim. |
+| `scoring_software` | text | The file's "Scoring Software:" (or, on the 2023 template, "Scoring System:") field, with spellings of the same system merged to one name — e.g. `danceConvention.net` for "DanceConvention", "Dance Convention"… (`[100]`). |
+| `scoring_software_raw` | text | That field exactly as the form wrote it. |
 
 ### scoring_software_unmatched
 
@@ -295,7 +296,7 @@ One row per results-form file that couldn't be confidently resolved to a single 
 |---|---|---|
 | `filename` | text | The results-form file's name. |
 | `event_name` | text | The file's own "Event Name:" field value. |
-| `scoring_software` | text | The file's own "Scoring Software:" field value, if present. |
+| `scoring_software` | text | The file's "Scoring Software:"/"Scoring System:" field, merged name as above, if present. |
 | `reason` | text | Why the match wasn't trusted (below `MIN_RATIO`, or too close to the runner-up candidate). |
 
 ---

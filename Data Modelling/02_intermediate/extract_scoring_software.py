@@ -116,6 +116,41 @@ def find_label_value(rows, label_prefixes):
     return None
 
 
+# Forms spell the same system many ways ("danceConvention.net",
+# "DanceConvention", "Dance Convention"...). First pattern that matches
+# wins; anything unmatched is kept as written. Each merge was checked
+# against the platform we actually scraped the event from where there was
+# doubt -- "Event Pro" is Event Express Pro (its event's results are on
+# eepro); SwingDancer.net publishes through eepro but is its own service,
+# so it stays separate. None means the value is a placeholder, not a
+# system ("-"). DECISIONS.md [100].
+SOFTWARE_NAMES = [
+    (r"^-+$", None),
+    (r"scoring\.?\s*dance", "scoring.dance"),
+    (r"dance\s*convention", "danceConvention.net"),
+    (r"event\s*express|^event\s*pro$", "Event Express Pro"),
+    (r"^event\s*(management|mgmt)$", "Event Management"),
+    (r"world\s*dance\s*registry", "World Dance Registry"),
+    (r"country\s*dance\s*director|^cdd$", "CountryDanceDirector"),
+    (r"step\s*right", "Step Right Solutions"),
+    (r"^srsr?dance\.com$", "srsdance.com"),
+    (r"swing\s*dancer", "SwingDancer.net"),
+    (r"dance\s*place", "DancePlace"),
+    (r"swing\s*wars", "SwingWars"),
+    (r"swing\s*director", "SwingDirector"),
+    (r"^call\s*back$", "CallBack"),
+    (r"swing\s*challenge\s*scoring", "Swing Challenge Scoring"),
+]
+
+
+def software_name(raw):
+    """One name per scoring system (see SOFTWARE_NAMES), or None for a placeholder."""
+    for pattern, name in SOFTWARE_NAMES:
+        if re.search(pattern, raw.strip(), re.I):
+            return name
+    return raw.strip()
+
+
 def has_label(rows, label_prefixes):
     """Whether any cell's text starts with one of label_prefixes."""
     return any(any(str(c).strip().lower().startswith(p) for p in label_prefixes)
@@ -260,7 +295,8 @@ def main():
                                "reason": "could not read Info Summary sheet"})
             continue
         event_name = find_label_value(rows, NAME_LABELS)
-        scoring_software = find_label_value(rows, SOFTWARE_LABELS)
+        software_raw = find_label_value(rows, SOFTWARE_LABELS)
+        scoring_software = software_name(software_raw) if software_raw else None
         if not event_name:
             unmatched.append({"filename": fn, "event_name": "", "scoring_software": scoring_software or "",
                                "reason": "no 'Event Name:' label found"})
@@ -276,7 +312,8 @@ def main():
             unmatched.append({"filename": fn, "event_name": event_name, "scoring_software": scoring_software,
                                "reason": reason})
             continue
-        matched.append({"wsdc_event_id": edition["event_id"], "scoring_software": scoring_software})
+        matched.append({"wsdc_event_id": edition["event_id"], "scoring_software": scoring_software,
+                        "scoring_software_raw": software_raw})
 
     catalog.save("scoring_software", matched)
     catalog.save("scoring_software_unmatched", unmatched)

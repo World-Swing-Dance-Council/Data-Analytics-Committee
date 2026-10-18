@@ -116,7 +116,9 @@ DATASETS = {
         "wscid": STR, "dance_style": STR, "reason": STR, "source_url": STR, "count": INT}),
 
     "scoring_software": ("02_intermediate", "wsdc_results_forms", {
-        "wsdc_event_id": STR, "scoring_software": STR}),
+        "wsdc_event_id": STR,
+        "scoring_software": STR,      # one name per system (DECISIONS.md [100])
+        "scoring_software_raw": STR}),  # exactly as the form wrote it
     "scoring_software_unmatched": ("02_intermediate", "wsdc_results_forms", {
         "filename": STR, "event_name": STR, "scoring_software": STR, "reason": STR}),
 

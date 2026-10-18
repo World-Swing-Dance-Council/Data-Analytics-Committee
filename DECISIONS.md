@@ -4034,3 +4034,19 @@ separates a label left blank from no label at all. Effect: matched 447 ->
 488, unmatched 83 -> 42 (23 blank, 4 no label, the rest event-name
 matching). Not done: the values aren't normalised (danceConvention.net /
 DanceConvention / Danceconvention / Dance Convention are listed apart).
+
+**[100]** 2026-10-17 — **Scoring software names merged; form's own text
+kept.** The forms spell one system many ways (danceConvention.net /
+DanceConvention / Danceconvention / Dance Convention; CountryDanceDirector
+/ CountryDanceDirector.com / CDD; ...), so counting events by software
+split them. `extract_scoring_software.py`'s SOFTWARE_NAMES maps each
+spelling to one name (first matching pattern wins, anything else kept as
+written); `scoring_software_raw` keeps the form's text. Where a merge was
+in doubt it was checked against the platform the event was actually
+scraped from: "Event Pro" -> Event Express Pro (Dance Mardi Gras is on
+eepro); "srsrdance.com" -> srsdance.com (typo); "EventMgmt" -> Event
+Management (same event's forms); SwingDancer.net (Paul Stoddard) kept
+separate from Event Express Pro although its results are published on
+eepro. "-" is treated as blank (matched forms 488 -> 487). Left as
+written: "Non Professional Shag" (GNDC's form put a division in the
+field, not a system). 54 spellings -> 20 names.

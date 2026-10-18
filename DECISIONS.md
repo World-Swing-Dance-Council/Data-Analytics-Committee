@@ -4050,3 +4050,23 @@ separate from Event Express Pro although its results are published on
 eepro. "-" is treated as blank (matched forms 488 -> 487). Left as
 written: "Non Professional Shag" (GNDC's form put a division in the
 field, not a system). 40 spellings -> 20 names.
+
+**[101]** 2026-10-17 — **Scoring software from "Form Completed by:" when
+the form gives none.** Todd spotted that SwingVester's form, with no
+software field, is signed "Scoreboard Software ... software@scoring.dance",
+and FloorPlay Swing's "World Dance Registry Pro Score ™ ...
+support@worlddanceregistry.com". Forms a scoring system generates are
+signed by it. Fallback in `extract_scoring_software.py`: when the software
+field is blank or missing, use "Form Completed by:" if it names a known
+system (a SOFTWARE_NAMES pattern) or uses a system's own email domain
+(SYSTEM_DOMAINS: worlddanceregistry.com, scoring.dance,
+countrydancedirector.com, immediate.pl, danceconvention.net, eepro.com).
+A person's name is not taken as their system. New column
+`scoring_software_from` ("label" / "form completed by"). Effect: 16 forms
+-- 11 World Dance Registry, 3 CountryDanceDirector, SwingVester
+(scoring.dance), Winter Coast Swing (Immediate Scoring, as its other form
+says) -- all matched; matched 487 -> 503, unmatched 43 -> 27. Left for
+Todd: 6 forms signed by a person -- Mark Slater (City of Angels, Easter
+Swing, SoSwing, SwingCouver; other forms say "Mark Slater-Step Right
+Solutions") and Paul Stoddard @net2order.com (Countdown Boston, Freedom
+Swing; other forms say "SwingDancer.net (Paul Stoddard)" or "Net2Order").

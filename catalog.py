@@ -118,7 +118,8 @@ DATASETS = {
     "scoring_software": ("02_intermediate", "wsdc_results_forms", {
         "wsdc_event_id": STR,
         "scoring_software": STR,      # one name per system (DECISIONS.md [100])
-        "scoring_software_raw": STR}),  # exactly as the form wrote it
+        "scoring_software_raw": STR,  # exactly as the form wrote it
+        "scoring_software_from": STR}),  # "label", or "form completed by" (DECISIONS.md [101])
     "scoring_software_unmatched": ("02_intermediate", "wsdc_results_forms", {
         "filename": STR, "event_name": STR, "scoring_software": STR, "reason": STR}),
 

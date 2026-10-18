@@ -4070,3 +4070,13 @@ Todd: 6 forms signed by a person -- Mark Slater (City of Angels, Easter
 Swing, SoSwing, SwingCouver; other forms say "Mark Slater-Step Right
 Solutions") and Paul Stoddard @net2order.com (Countdown Boston, Freedom
 Swing; other forms say "SwingDancer.net (Paul Stoddard)" or "Net2Order").
+
+**[102]** 2026-10-17 — **Mark Slater's forms -> Step Right Solutions (Todd's
+call); Paul Stoddard's left alone.** Of the 6 forms [101] left signed only
+by a person, Todd confirmed Mark Slater's (his other forms say "Mark
+Slater-Step Right Solutions"): SYSTEM_PEOPLE in
+`extract_scoring_software.py`, recorded as `scoring_software_from` =
+"form completed by: person". City of Angels, Easter Swing, SoSwing and
+SwingCouver now matched (503 -> 507; unmatched 27 -> 23). Paul Stoddard
+stays out on purpose -- his forms point to both SwingDancer.net and
+Net2Order -- so Countdown Boston and Freedom Swing remain unmatched.

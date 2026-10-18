@@ -154,9 +154,11 @@ def software_name(raw):
 # When the form gives no software, "Form Completed by:" often does: forms a
 # scoring system generates are signed by it, with its own support address
 # ("World Dance Registry Pro Score ™ ... support@worlddanceregistry.com",
-# "Scoreboard Software ... software@scoring.dance"). Only a system's own
-# name or email domain counts -- a person's name ("Mark Slater") is not
-# taken as their system. DECISIONS.md [101].
+# "Scoreboard Software ... software@scoring.dance"). A system's own name or
+# email domain counts; a person only when Todd has confirmed their system
+# (SYSTEM_PEOPLE) -- Mark Slater's other forms say "Mark Slater-Step Right
+# Solutions"; Paul Stoddard's say both SwingDancer.net and Net2Order, so he
+# is left out on purpose. DECISIONS.md [101].
 COMPLETED_BY_LABELS = ("form completed by:", "form completed by")
 SYSTEM_DOMAINS = {
     "worlddanceregistry.com": "World Dance Registry",
@@ -166,11 +168,13 @@ SYSTEM_DOMAINS = {
     "danceconvention.net": "danceConvention.net",
     "eepro.com": "Event Express Pro",
 }
+SYSTEM_PEOPLE = {"mark slater": "Step Right Solutions"}
 
 
 def software_from_completed_by(rows):
-    """A system named by the form's "Form Completed by:" row -- its name
-    (a SOFTWARE_NAMES pattern) or its email domain -- or None."""
+    """(system, how) from the form's "Form Completed by:" row -- its name
+    (a SOFTWARE_NAMES pattern), its email domain, or a SYSTEM_PEOPLE
+    person -- or (None, None)."""
     for row in rows:
         for i, cell in enumerate(row):
             if not str(cell or "").strip().lower().startswith(COMPLETED_BY_LABELS):
@@ -182,11 +186,13 @@ def software_from_completed_by(rows):
                     domain = m.group(1).lower()
                     for d, name in SYSTEM_DOMAINS.items():
                         if domain == d or domain.endswith("." + d):
-                            return name
+                            return name, "form completed by"
             by = next((v for v in rest if not v.endswith(":")), "")
             if by and any(re.search(p, by, re.I) for p, name in SOFTWARE_NAMES if name):
-                return software_name(by)
-    return None
+                return software_name(by), "form completed by"
+            if by.lower() in SYSTEM_PEOPLE:
+                return SYSTEM_PEOPLE[by.lower()], "form completed by: person"
+    return None, None
 
 
 def has_label(rows, label_prefixes):
@@ -337,8 +343,7 @@ def main():
         scoring_software = software_name(software_raw) if software_raw else None
         software_from = "label" if scoring_software else None
         if not scoring_software:
-            scoring_software = software_from_completed_by(rows)
-            software_from = "form completed by" if scoring_software else None
+            scoring_software, software_from = software_from_completed_by(rows)
         if not event_name:
             unmatched.append({"filename": fn, "event_name": "", "scoring_software": scoring_software or "",
                                "reason": "no 'Event Name:' label found"})

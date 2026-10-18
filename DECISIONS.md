@@ -4188,3 +4188,27 @@ unflagged conflict, and 15 of the ids it attached weren't in WSDC's
 registry -- most unflagged conflicts are wrong ids, not namesakes. Effect:
 33 rows of the 3 namesake pairs carry their wscid; 15 more scraped finals
 merged with WSDC (`results` 696,764 -> 696,749).
+
+**[110]** 2026-10-18 — **A contested name resolves to the one candidate whose
+WSDC name it is.** Todd: where a conflict's candidates include exactly one
+wscid registered under this dancer's own name, take it -- the other ids are
+someone else's (16952 Minttu Raudasoja for "anthony lipscomb") or not in
+WSDC's registry at all (1982 for "pj turner", 2147483647 for "elise
+mercier"). `dancer_identity.py` resolves such a name with method
+"name_verified", the dropped ids kept in `evidence`. `name_matches()`
+decides whether a WSDC name is this name: near-identical (ratio >= 0.85),
+the same first and last name with a middle name on either side, or the two
+swapped. The middle-name and swapped forms were added after checking the
+first version's picks: without them "tony nguyen" (22916 Tony Ezio Nguyen,
+21 votes, vs 17194 Tony Nguyen, 16) and "ian cameron" (Ian J vs Ian Gray)
+would have been resolved to one of two plausible people, and "lyudmila
+karpova" would have dropped 13612 "Karpova Lyudmila" -- all three now stay
+contested as possible duplicate registrations. [109]'s classification
+uses the same test.
+
+Effect: 41 names resolved; conflicts 92 -> 51 (43 possible duplicate
+registrations, 3 different people sharing a name, 5 with no candidate
+under the dancer's own name: samantha brauner, debra ramsey, jon skelton,
+jonathan mine, tessa cunningham-munroe). `n:` rows in `results` 61,684 ->
+60,212; 128 more scraped finals merged with WSDC (`results` 696,749 ->
+696,621).

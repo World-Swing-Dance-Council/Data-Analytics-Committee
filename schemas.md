@@ -379,7 +379,7 @@ One row per distinct scraped name with a resolved WSDC dancer id (`dancer_identi
 |---|---|---|
 | `scraped_name` | text | The normalized scraped competitor name (lowercased, accent-stripped). |
 | `wscid` | text | The WSDC dancer id this name resolved to. |
-| `method` | text | `"scraped_id"` (scoring.dance's own linked id, highest confidence), `"placement_triangulation"` (name-blind: exactly one scraped name and one WSDC dancer occupied the identical final slot), `"name_match"` (plain normalized-name lookup, lowest confidence), or `"supermajority"` (conflicting evidence, but one candidate held a dominant majority of the votes). |
+| `method` | text | `"scraped_id"` (scoring.dance's own linked id, highest confidence), `"placement_triangulation"` (name-blind: exactly one scraped name and one WSDC dancer occupied the identical final slot), `"name_match"` (plain normalized-name lookup, lowest confidence), `"supermajority"` (conflicting evidence, but one candidate held a dominant majority of the votes), or `"name_verified"` (conflicting evidence, but exactly one candidate's WSDC name is this name -- the others are someone else's or unregistered ids, listed in `evidence`; `[110]`). |
 | `n_votes` | integer | How many independent pieces of evidence (events/slots) pointed at this `wscid` for this name. |
 | `evidence` | text | Up to 5 example vote sources, pipe-joined, for spot-checking. |
 

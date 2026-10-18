@@ -492,6 +492,19 @@ def build_wsdc_display_names():
             for r in catalog.load("wsdc_dancers")}
 
 
+def name_matches(name, wsdc_name):
+    """Whether a WSDC-registered name is this scraped name: near-identical
+    (ratio >= 0.85), the same first and last name with a middle name on
+    either side ("tony nguyen" / "tony ezio nguyen"), or the two swapped
+    ("lyudmila karpova" / "karpova lyudmila")."""
+    if not wsdc_name:
+        return False
+    if difflib.SequenceMatcher(None, name, wsdc_name).ratio() >= 0.85:
+        return True
+    a, b = name.split(), wsdc_name.split()
+    return len(a) >= 2 and len(b) >= 2 and ((a[0] == b[0] and a[-1] == b[-1]) or (a[0] == b[-1] and a[-1] == b[0]))
+
+
 def classify_conflict(name, candidates, dancers, n_placements, appearances):
     """(conflict_type, likely_duplicate_registration) for a contested name
     (DECISIONS.md [109]):
@@ -509,7 +522,7 @@ def classify_conflict(name, candidates, dancers, n_placements, appearances):
         id, both at D-Town Swing 2023) or two people who never met. Todd
         asked only to highlight these; the hint says why."""
     names = [dancers.get(w) for w in candidates]
-    if not all(n and difflib.SequenceMatcher(None, name, n).ratio() >= 0.85 for n in names):
+    if not all(name_matches(name, n) for n in names):
         return "id belongs to someone else", ""
     for i, a in enumerate(candidates):
         for b in candidates[i + 1:]:
@@ -771,6 +784,23 @@ def main():
                     ", ".join("%s:%d" % (w, n) for w, n in wscid_votes.most_common()[1:]),
                     " | ".join(evidence[name])),
             })
+        elif len([w for w in wscid_votes if name_matches(name, dancers.get(w))]) == 1:
+            # Exactly one candidate's WSDC name is this name; every other
+            # candidate is someone else's id or an unregistered one -- a
+            # mistyped or misattributed printed id ("pj turner": 4152 PJ
+            # Turner vs 1982, not in WSDC's registry). Resolved to the one
+            # whose name matches, the others kept in evidence (Todd,
+            # DECISIONS.md [110]).
+            keep = next(w for w in wscid_votes if name_matches(name, dancers.get(w)))
+            aliases_out.append({
+                "scraped_name": name, "wscid": keep,
+                "method": "name_verified", "n_votes": total,
+                "evidence": "%d/%d votes; WSDC name matches %s; dropped: %s | %s" % (
+                    wscid_votes[keep], total, keep,
+                    ", ".join("%s (%s):%d" % (w, display_names.get(w) or "not in WSDC registry", n)
+                              for w, n in wscid_votes.most_common() if w != keep),
+                    " | ".join(evidence[name])),
+            })
         else:
             conflicts_out.append({
                 "scraped_name": name,
@@ -789,8 +819,9 @@ def main():
     # reviewed first (Todd's request)
     catalog.save("dancer_aliases_conflicts", sorted(conflicts_out, key=lambda r: (-r["n_votes"], r["scraped_name"])))
 
-    print("resolved: %d distinct names (%d by supermajority), conflicts: %d"
-          % (len(aliases_out), n_supermajority, len(conflicts_out)))
+    print("resolved: %d distinct names (%d by supermajority, %d name-verified), conflicts: %d"
+          % (len(aliases_out), n_supermajority, sum(a["method"] == "name_verified" for a in aliases_out),
+             len(conflicts_out)))
     print("wrote %s and %s" % (OUT, CONFLICTS_OUT))
 
 

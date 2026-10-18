@@ -59,7 +59,10 @@ OUT_UNMATCHED = catalog.path("scoring_software_unmatched")
 
 INFO_SHEET = "Info Summary"
 NAME_LABELS = ("event name:", "event name")
-SOFTWARE_LABELS = ("scoring software:", "scoring software")
+# The 2023-era form template calls the field "Scoring System:" (row 48 of
+# Info Summary) -- 64 forms were "no label found" until this was added
+# (DECISIONS.md [99]).
+SOFTWARE_LABELS = ("scoring software:", "scoring software", "scoring system:", "scoring system")
 
 # Below this ratio, or too close to the runner-up, a name match isn't
 # trusted -- left unmatched rather than guessed (see match_event()).
@@ -111,6 +114,12 @@ def find_label_value(rows, label_prefixes):
                         return None
                     return v_str
     return None
+
+
+def has_label(rows, label_prefixes):
+    """Whether any cell's text starts with one of label_prefixes."""
+    return any(any(str(c).strip().lower().startswith(p) for p in label_prefixes)
+               for row in rows for c in row if c is not None)
 
 
 # A handful of confirmed real cases, not a speculative general-purpose
@@ -257,8 +266,10 @@ def main():
                                "reason": "no 'Event Name:' label found"})
             continue
         if not scoring_software:
+            reason = ("'Scoring Software:'/'Scoring System:' left blank" if has_label(rows, SOFTWARE_LABELS)
+                      else "no 'Scoring Software:'/'Scoring System:' label found")
             unmatched.append({"filename": fn, "event_name": event_name, "scoring_software": "",
-                               "reason": "no 'Scoring Software:' label found"})
+                               "reason": reason})
             continue
         edition, ratio, reason = match_event(event_name, year, editions_by_year)
         if edition is None:

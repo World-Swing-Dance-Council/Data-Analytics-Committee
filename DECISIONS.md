@@ -4019,3 +4019,18 @@ page's display order is NOT used as a tiebreak where WSDC has no record
 (it isn't alphabetical and nothing says it reflects the judging).
 Effect: place conflicts 2 -> 0, `merge_conflicts` empty; both rows back
 in `results` as 5th with WSDC's point (696,790 -> 696,792).
+
+**[99]** 2026-10-17 — **WSDC Results Forms: the 2023 template's "Scoring
+System:" label.** Todd noticed BTO's form (`Bytown Ontario Open - BTO
+wsdc_event_report_7252340.xlsx`) states its software in row 48 --
+"Scoring System: danceConvention.net" -- while
+`extract_scoring_software.py` reported "no 'Scoring Software:' label
+found". Of the 69 forms with that reason, 64 used the 2023-era template's
+"Scoring System:" label (43 filled in, 21 blank); 4 have no scoring label
+at all (Countdown Boston, FloorPlay Swing, SwingCouver, SwingVester); 2
+are the Colorado Country Classic 2026 forms, whose "Scoring Software:" is
+blank. SOFTWARE_LABELS now accepts "Scoring System:" too, and the reason
+separates a label left blank from no label at all. Effect: matched 447 ->
+488, unmatched 83 -> 42 (23 blank, 4 no label, the rest event-name
+matching). Not done: the values aren't normalised (danceConvention.net /
+DanceConvention / Danceconvention / Dance Convention are listed apart).

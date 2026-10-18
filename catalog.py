@@ -117,6 +117,8 @@ DATASETS = {
 
     "scoring_software": ("02_intermediate", "wsdc_results_forms", {
         "wsdc_event_id": STR,
+        "wsdc_event_date": DATE,      # the matched WSDC edition (DECISIONS.md [103])
+        "matched_by": STR,            # "finalist ids" or "event name"
         "scoring_software": STR,      # one name per system (DECISIONS.md [100])
         "scoring_software_raw": STR,  # exactly as the form wrote it
         "scoring_software_from": STR}),  # "label", or "form completed by" (DECISIONS.md [101])

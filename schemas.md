@@ -285,6 +285,8 @@ One row per WSDC event edition confidently matched to a results-form file.
 | Column | Type | Description |
 |---|---|---|
 | `wsdc_event_id` | text | The matched WSDC event id — same id space as `wsdc_event_editions.csv`/`merged_results.csv`. |
+| `wsdc_event_date` | date | The matched WSDC edition (1st of its month), so forms can be counted by year (`[103]`). |
+| `matched_by` | text | `finalist ids` — the WSDC IDs on the form's division tabs, matched to the edition whose own placements hold >= 80% of them, 25+ points clear of the next edition — or `event name`, the name fallback when a form has no ids or they're inconclusive (`[103]`). |
 | `scoring_software` | text | The file's "Scoring Software:" (or, on the 2023 template, "Scoring System:") field, with spellings of the same system merged to one name — e.g. `danceConvention.net` for "DanceConvention", "Dance Convention"… (`[100]`). |
 | `scoring_software_raw` | text | That field exactly as the form wrote it (blank when the value came from "Form Completed by:"). |
 | `scoring_software_from` | text | `label` (the form's software field), or `form completed by` — the field was blank or missing, and the form's "Form Completed by:" row names a scoring system or uses its support email — or `form completed by: person`, signed by someone confirmed to run one system (Mark Slater → Step Right Solutions) (`[101]`). |

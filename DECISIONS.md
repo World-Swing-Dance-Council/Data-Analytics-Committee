@@ -4080,3 +4080,22 @@ Slater-Step Right Solutions"): SYSTEM_PEOPLE in
 SwingCouver now matched (503 -> 507; unmatched 27 -> 23). Paul Stoddard
 stays out on purpose -- his forms point to both SwingDancer.net and
 Net2Order -- so Countdown Boston and Freedom Swing remain unmatched.
+
+**[103]** 2026-10-17 — **Results forms matched to events by their
+finalists' WSDC ids, not just the event name.** Todd's suggestion: the
+forms carry each WSDC division's final on its own tab, with every
+finalist's WSDC ID. `extract_scoring_software.py` now collects those ids
+and matches the form to the WSDC edition (folder year +/-1) whose own
+placements hold the largest share of them -- accepted at >= 0.80 and >=
+0.25 clear of the runner-up; otherwise the old name matching decides.
+Validated before switching: 526 of 530 forms carry ids (median 79); of
+the 511 forms the name matching placed, the ids agreed on 508 (lowest
+agreeing share 0.83, lowest margin 0.32). The other 3 were D-Town Swing
+2024-2026, which the NAME had sent to WSDC event 264 -- UpTown Swing,
+Stockholm -- every id on them is D-Town Swing's (220). Effect: matched 507
+-> 520 (516 by ids, 4 by name); the event-name failures went from 15 to 1
+(Flowstate: ids inconclusive, 0.50 vs 0.40 -- likely not the WSDC event
+its few ids suggest). New columns `wsdc_event_date` and `matched_by`. The
+event-name check now only blocks the name fallback (a form with no name
+but matching ids is matched). Unmatched now: 8 with no software anywhere,
+Flowstate, and Avignon City Swing 2024 (no name and no software field).

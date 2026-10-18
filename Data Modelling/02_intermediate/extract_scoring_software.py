@@ -295,6 +295,67 @@ def score_match(target, candidate):
     return max(scores)
 
 
+# Finalist-id matching (DECISIONS.md [103]): every division tab lists each
+# finalist's WSDC ID, so the form can be matched to the WSDC edition whose
+# own placements hold most of those ids -- far stronger than the event name.
+# Checked against name matching before switching: of 511 forms both could
+# place, 508 agreed (median share 1.0, runner-up ~0.35); the other 3 were
+# D-Town Swing, which the NAME sent to UpTown Swing (Stockholm). Accepted at
+# ID_SHARE (the lowest agreeing form: 0.83) and ID_MARGIN over the
+# runner-up (lowest agreeing: 0.32); otherwise the name decides.
+DIVISION_TABS = ("newcomer", "novice", "intermediate", "advanced", "all-stars", "champions",
+                 "masters", "sophisticated", "juniors")
+ID_SHARE = 0.8
+ID_MARGIN = 0.25
+
+
+def finalist_ids(path):
+    """Every WSDC id in the form's division tabs' "WSDC ID" columns."""
+    ids = set()
+    if not path.lower().endswith(".xlsx"):
+        return ids
+    try:
+        wb = CalamineWorkbook.from_path(path)
+    except Exception:
+        return ids
+    for sheet_name in wb.sheet_names:
+        if not sheet_name.lower().startswith(DIVISION_TABS):
+            continue
+        cols = None
+        for row in wb.get_sheet_by_name(sheet_name).to_python():
+            cells = [str(c).strip().lower() if c is not None else "" for c in row]
+            if cols is None:
+                if "wsdc id" in cells:
+                    cols = [i for i, c in enumerate(cells) if c == "wsdc id"]
+                continue
+            for i in cols:
+                v = row[i] if i < len(row) else None
+                if isinstance(v, (int, float)) and v > 0 and float(v).is_integer():
+                    ids.add(str(int(v)))
+                elif isinstance(v, str) and v.strip().isdigit():
+                    ids.add(v.strip())
+    return ids
+
+
+def load_rosters():
+    """(event_id, event_date) -> set of wscids WSDC records placements for."""
+    rosters = {}
+    for p in catalog.load("wsdc_placements"):
+        rosters.setdefault((p["event_id"], p["event_date"]), set()).add(p["wscid"])
+    return rosters
+
+
+def match_by_ids(ids, year, rosters):
+    """((event_id, event_date) or None, share, runner-up share)."""
+    scored = sorted(((len(ids & r) / float(len(ids)), k) for k, r in rosters.items()
+                     if abs(k[1].year - year) <= 1), key=lambda t: -t[0]) if ids else []
+    if not scored:
+        return None, 0.0, 0.0
+    share, key = scored[0]
+    runner = scored[1][0] if len(scored) > 1 else 0.0
+    return (key if share >= ID_SHARE and share - runner >= ID_MARGIN else None), share, runner
+
+
 def match_event(event_name_raw, year, editions_by_year):
     """(matched_row_or_None, score, reason_or_None)."""
     candidates = editions_by_year.get(year, [])
@@ -316,6 +377,7 @@ def match_event(event_name_raw, year, editions_by_year):
 
 def main():
     editions_by_year = load_editions_by_year()
+    rosters = load_rosters()
     print("wsdc_event_editions.csv: %d rows across %d distinct years"
           % (sum(len(v) for v in editions_by_year.values()), len(editions_by_year)), flush=True)
 
@@ -344,22 +406,32 @@ def main():
         software_from = "label" if scoring_software else None
         if not scoring_software:
             scoring_software, software_from = software_from_completed_by(rows)
-        if not event_name:
-            unmatched.append({"filename": fn, "event_name": "", "scoring_software": scoring_software or "",
-                               "reason": "no 'Event Name:' label found"})
-            continue
         if not scoring_software:
             reason = ("'Scoring Software:'/'Scoring System:' left blank" if has_label(rows, SOFTWARE_LABELS)
                       else "no 'Scoring Software:'/'Scoring System:' label found")
             unmatched.append({"filename": fn, "event_name": event_name, "scoring_software": "",
                                "reason": reason})
             continue
-        edition, ratio, reason = match_event(event_name, year, editions_by_year)
-        if edition is None:
-            unmatched.append({"filename": fn, "event_name": event_name, "scoring_software": scoring_software,
-                               "reason": reason})
+        ids = finalist_ids(path)
+        by_ids, share, runner = match_by_ids(ids, year, rosters)
+        if by_ids:
+            event_id, event_date, matched_by = by_ids[0], by_ids[1], "finalist ids"
+        elif not event_name:  # only the name fallback needs it
+            unmatched.append({"filename": fn, "event_name": "", "scoring_software": scoring_software,
+                               "reason": "no 'Event Name:' label found, finalist ids inconclusive"})
             continue
-        matched.append({"wsdc_event_id": edition["event_id"], "scoring_software": scoring_software,
+        else:
+            edition, ratio, reason = match_event(event_name, year, editions_by_year)
+            if edition is None:
+                if ids:
+                    reason = "finalist ids inconclusive (%d ids, best %.2f, runner-up %.2f); name: %s" % (
+                        len(ids), share, runner, reason)
+                unmatched.append({"filename": fn, "event_name": event_name, "scoring_software": scoring_software,
+                                   "reason": reason})
+                continue
+            event_id, event_date, matched_by = edition["event_id"], edition["event_date"], "event name"
+        matched.append({"wsdc_event_id": event_id, "wsdc_event_date": event_date, "matched_by": matched_by,
+                        "scoring_software": scoring_software,
                         "scoring_software_raw": software_raw, "scoring_software_from": software_from})
 
     catalog.save("scoring_software", matched)

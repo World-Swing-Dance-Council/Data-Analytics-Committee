@@ -440,10 +440,26 @@ def main():
                                    "reason": reason})
                 continue
             event_id, event_date, matched_by = edition["event_id"], edition["event_date"], "event name"
-        matched.append({"wsdc_event_id": event_id, "wsdc_event_date": event_date, "matched_by": matched_by,
+        matched.append({"filename": fn, "_mtime": os.path.getmtime(path),
+                        "wsdc_event_id": event_id, "wsdc_event_date": event_date, "matched_by": matched_by,
                         "scoring_software": scoring_software,
                         "scoring_software_raw": software_raw, "scoring_software_from": software_from})
 
+    # One form per WSDC edition (DECISIONS.md [105]): an event sometimes
+    # files twice -- a corrected "(Updated)" form, or the same file saved
+    # under two names. Keep the most recently saved (the shared drive's own
+    # modified time, kept by the sync's copy2); list the rest as superseded.
+    latest = {}
+    for m in matched:
+        key = (m["wsdc_event_id"], m["wsdc_event_date"])
+        if key not in latest or m["_mtime"] > latest[key]["_mtime"]:
+            latest[key] = m
+    for m in matched:
+        keep = latest[(m["wsdc_event_id"], m["wsdc_event_date"])]
+        if keep is not m:
+            unmatched.append({"filename": m["filename"], "event_name": "", "scoring_software": m["scoring_software"],
+                               "reason": "superseded by a later form for the same edition: %s" % keep["filename"]})
+    matched = [{k: v for k, v in m.items() if k != "_mtime"} for m in latest.values()]
     catalog.save("scoring_software", matched)
     catalog.save("scoring_software_unmatched", unmatched)
 

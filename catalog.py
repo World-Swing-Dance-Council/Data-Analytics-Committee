@@ -116,6 +116,7 @@ DATASETS = {
         "wscid": STR, "dance_style": STR, "reason": STR, "source_url": STR, "count": INT}),
 
     "scoring_software": ("02_intermediate", "wsdc_results_forms", {
+        "filename": STR,              # the form; one per WSDC edition, the latest saved (DECISIONS.md [105])
         "wsdc_event_id": STR,
         "wsdc_event_date": DATE,      # the matched WSDC edition (DECISIONS.md [103])
         "matched_by": STR,            # "finalist ids" or "event name"

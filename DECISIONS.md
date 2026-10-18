@@ -4107,3 +4107,16 @@ columns). New `division_tabs()` reads either format. All 4 now match by
 ids, to the same editions the name had picked (Avignon City Swing 2023,
 Rolling Swing 2023, Sea Sun & Swing 2023, 5280 Westival 2026): all 520
 matched forms are now placed by their finalists.
+
+**[105]** 2026-10-17 — **One results form per WSDC edition: the latest
+saved.** Two editions had two forms: Colorado Country Classic June 2026
+(`...v2026.1B.xlsx` and `...v2026.1B (Updated).xlsx`, saved ~10.5 hours
+later, one more finalist id) and Honey Fest April 2024 (`Honey Fest.xlsx`
+and `Honey Fest wsdc_event_report_8196920.xlsx`, byte-identical). Todd
+asked that only the official one go through. `extract_scoring_software.py`
+now keeps, per (wsdc_event_id, wsdc_event_date), the form with the latest
+modified time -- the shared drive's own, preserved by the sync's
+`shutil.copy2` -- and lists the others in `scoring_software_unmatched` as
+"superseded by a later form for the same edition: <file>". New column
+`filename` on `scoring_software`. Effect: matched 520 -> 518 forms, one
+per edition; unmatched 10 -> 12.

@@ -284,6 +284,7 @@ One row per WSDC event edition confidently matched to a results-form file.
 
 | Column | Type | Description |
 |---|---|---|
+| `filename` | text | The form. One per WSDC edition: when an event filed more than one, the most recently saved is kept and the others are listed in `scoring_software_unmatched` as superseded (`[105]`). |
 | `wsdc_event_id` | text | The matched WSDC event id — same id space as `wsdc_event_editions.csv`/`merged_results.csv`. |
 | `wsdc_event_date` | date | The matched WSDC edition (1st of its month), so forms can be counted by year (`[103]`). |
 | `matched_by` | text | `finalist ids` — the WSDC IDs on the form's division tabs, matched to the edition whose own placements hold >= 80% of them, 25+ points clear of the next edition — or `event name`, the name fallback when a form has no ids or they're inconclusive (`[103]`). |

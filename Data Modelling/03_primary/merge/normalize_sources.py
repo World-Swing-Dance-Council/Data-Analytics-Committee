@@ -90,7 +90,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from dancer_identity import (  # noqa: E402
     level_for, drop_censored, extract_role, split_couple, norm_name, is_redacted, NATIVE_ID_FN)
 from event_crosswalk import HIGH_CONFIDENCE_RECALL  # noqa: E402
-from dancer_identity import fix_sd_couple_order  # noqa: E402
+from dancer_identity import fix_sd_couple_order, eepro_round  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -316,7 +316,7 @@ def load_role_history(strong=False):
 
 def eepro_slots(row):
     division = row["division"]
-    bucket = round_bucket_from_text(division)
+    bucket = eepro_round(division, row.get("source_url"))  # DECISIONS.md [108]
     place = row["place"]  # already an integer (or None) -- cast in 02_intermediate
     level = level_for("eepro", row)
     callback = row.get("callback", "")

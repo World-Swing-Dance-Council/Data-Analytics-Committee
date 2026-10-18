@@ -4141,3 +4141,22 @@ same role="switch" as "Switch" ones ([48]); only scoring.dance uses the
 name. Effect: all 322 rows are role "switch" (finals keep each other as
 partners), the 5 rejections are gone (sd_rejections 7 -> 2), row count
 unchanged.
+
+**[108]** 2026-10-18 — **eepro finals read from the page name when the
+division text doesn't say.** Todd found two "prelim-only" competitions in
+the Data Quality Check (1.1) that were really finals: SwingCouver 2026
+"Jack & Jill AdvancedFinals" (no space, so `\bfinals?\b` missed it) and
+Swingover 2022 "Jack & Jill All Stars (WSDC)" on `jackjillfinals.html`
+(no round word at all). Both were read as prelims, so their finals never
+met WSDC's placements. New `eepro_round()` in `dancer_identity.py`, used
+by both `eepro_slots()` and `eepro_final_slots()`: quarter/semi/final/
+prelim from the division text ("final" also when stuck to the previous
+word), else from the page's file name. Every changed row went prelim ->
+final, all on finals pages -- mostly Pro-Am, Hustle, Shag and Strictly
+contests whose divisions never name the round (`allfinals.html`,
+`proamfinals.html`, `sundayfinals.html`), plus "...Finalists"/"Finalss".
+Effect: eepro final rows 43,063 -> 44,187; 28 more scraped finals merged
+with WSDC placements (WSDC-only 137,351 -> 137,323; `results` 696,792 ->
+696,764); prelim-only ladder competitions 11 -> 7 (Champions at Capital
+Swing 2025, DCSX 2023, MADjam 2023; Novice at Carnival Swing Cologne
+2019).

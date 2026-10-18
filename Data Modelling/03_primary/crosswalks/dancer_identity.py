@@ -369,9 +369,32 @@ def level_for(source, row):
 
 # --------------------------------------------------- per-source finals rows
 
+def eepro_round(division, source_url=""):
+    """prelim / quarter / semi / final for an eepro row (DECISIONS.md [108]).
+    From the division text -- quarter and semi checked before final, and
+    "final" also caught when stuck to the previous word ("Jack & Jill
+    AdvancedFinals", SwingCouver 2026); when the text names no round at all
+    ("Jack & Jill All Stars (WSDC)", Swingover 2022), from the page's own
+    file name instead (jackjillfinals.html). Both had been read as prelims."""
+    text = division or ""
+    if re.search(r"quarter", text, re.I):
+        return "quarter"
+    if re.search(r"semi", text, re.I):
+        return "semi"
+    if re.search(r"finals?\b", text, re.I):
+        return "final"
+    if re.search(r"prelim", text, re.I):
+        return "prelim"
+    page = (source_url or "").rsplit("/", 1)[-1].lower()
+    for word, bucket in (("quarter", "quarter"), ("semi", "semi"), ("final", "final")):
+        if word in page:
+            return bucket
+    return "prelim"
+
+
 def eepro_final_slots(row):
     division = row["division"]
-    if not re.search(r"\bfinals?\b", division, re.I) or re.search(r"\b(semi|quarter)", division, re.I):
+    if eepro_round(division, row.get("source_url")) != "final":
         return []
     place = row["place"]
     if place is None:

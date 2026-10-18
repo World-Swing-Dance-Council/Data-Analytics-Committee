@@ -4049,4 +4049,4 @@ Management (same event's forms); SwingDancer.net (Paul Stoddard) kept
 separate from Event Express Pro although its results are published on
 eepro. "-" is treated as blank (matched forms 488 -> 487). Left as
 written: "Non Professional Shag" (GNDC's form put a division in the
-field, not a system). 54 spellings -> 20 names.
+field, not a system). 40 spellings -> 20 names.

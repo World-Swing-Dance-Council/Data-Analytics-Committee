@@ -4334,3 +4334,20 @@ prelim -> 10 leaders, 20 followers; ladder-division rows without a role
 30 -> 0. Also labelled ~1,000 rows of non-WSDC contests with no final page
 (High-Low, Icebreaker, All-European/All-Mediterranean, Sepp & Heidi, Crazy
 Canuck prelims/semis). Row count unchanged.
+
+**[119]** 2026-10-19 — **A final's field size from WSDC when the scraped page
+lists fewer.** Todd: Korea Westival 2018's Novice final should have 15
+competitors, not 5. danceconvention's own data has only the 5 ranked
+couples; WSDC records 15 followers (10 as "F", unranked finalists), so the
+scraped `total_competitors` undercounted and the 10 WSDC-only rows had
+none. `calculated_fields.py`'s `final_field_sizes()`: for a WSDC-pointed
+final (edition, wsdc_division, role) with a scraped page, if WSDC records
+more finalists than the page lists, every row of that final -- scraped and
+WSDC-only -- gets WSDC's count. The larger of the two counts, never their
+sum: an unmatched scraped name's WSDC record is a WSDC-only row of its
+own, so summing (1,115 finals would have changed) double-counts. Effect:
+21 finals (247 rows), mostly danceconvention top-5 pages -- Korea
+Westival 2018, Best of the Best 2017/2018, Fall in Swing 2018, NZ Open
+2015, Odyssey 2024. WSDC-only finals with no scraped page stay blank
+(WSDC lists only point earners, maybe not the whole field). Both
+schema.md descriptions updated.

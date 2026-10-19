@@ -45,7 +45,7 @@ true), so nothing is double-counted.
 | `wsdc_division` | text | WSDC's division name — `Newcomer`, `Novice`, `Intermediate`, `Advanced`, `All-Stars`, `Champions`, `Masters`, `Sophisticated`, `Juniors`, `Invitational`, `Professional`, `Teacher` — when the competition is one WSDC recognizes. Blank for Strictly, Pro-Am, routines, other dance styles and so on. |
 | `round` | text | `prelim`, `quarter`, `semi` or `final`. |
 | `role` | text | `leader`, `follower`, or `switch` (contests where partners swap roles). |
-| `total_competitors` | integer | How many dancers of this role danced this round. Blank on rows from the WSDC only. |
+| `total_competitors` | integer | How many dancers of this role danced this round. Blank on rows from the WSDC only -- except in a final whose results page lists fewer finalists than WSDC records (some pages show only the top 5); there it's WSDC's count, on every row of that final. |
 | `place` | text | The result: a number, or `F` when WSDC records only that the dancer was a finalist. Text because of the `F`; use `TRY_CAST(place AS INTEGER)` for numbers. In prelims, dancers who advanced are often all shown as place 1. |
 | `callback` | text | For prelim/quarter/semi rows: `Y` (called back), `A1`/`A2`/`A3` (alternates) or `N`. Blank for finals. Some platforms only give Y/N. |
 | `points` | integer | WSDC points awarded. Blank unless WSDC recorded points for this placement. |

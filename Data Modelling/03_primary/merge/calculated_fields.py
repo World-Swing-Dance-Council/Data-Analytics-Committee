@@ -141,6 +141,26 @@ def edition_names(rows):
     return names
 
 
+def final_field_sizes(rows):
+    """(event_edition_id, wsdc_division, role) -> size of a WSDC-pointed final whose
+    scraped page lists fewer finalists than WSDC records (DECISIONS.md [119]). Some
+    platforms publish only the ranked top 5 -- danceconvention's Korea Westival 2018
+    Novice final has 5 couples, WSDC 15 followers (10 as "F") -- so the scraped
+    total_competitors (5) undercounts. The size is the larger of the two counts, never
+    their sum: an unmatched scraped name's WSDC record is a WSDC-only row of its own,
+    and adding them would count that dancer twice."""
+    scraped, wsdc = {}, {}
+    for r in rows:
+        if r["round"] != "final" or r["role"] not in ("leader", "follower") or not r["wsdc_division"]:
+            continue
+        key = (r["event_edition_id"], r["wsdc_division"], r["role"])
+        if r["source"] and r["total_competitors"] is not None:
+            scraped[key] = max(scraped.get(key, 0), r["total_competitors"])
+        if r["result_from_wsdc"]:
+            wsdc[key] = wsdc.get(key, 0) + 1
+    return {k: wsdc[k] for k in scraped if wsdc.get(k, 0) > scraped[k]}
+
+
 def main():
     print("loading merged rows, WSDC index...", flush=True)
     merged_rows = catalog.load("merged_results")
@@ -167,12 +187,16 @@ def main():
 
     starts = edition_start_dates()
     names = edition_names(merged_rows)
+    sizes = final_field_sizes(merged_rows)
     results = []
     for r in merged_rows:
         row = {col: r[src] for col, src in RESULTS_COLUMNS.items() if src}
+        if r["round"] == "final" and (r["event_edition_id"], r["wsdc_division"], r["role"]) in sizes:
+            row["total_competitors"] = sizes[(r["event_edition_id"], r["wsdc_division"], r["role"])]
         row["event_edition_name"] = names.get(r["event_edition_id"], r["event"])
         row["event_edition_date"] = starts.get(r["event_edition_id"]) or r["wsdc_event_date"]
         results.append(row)
+    print("  finals sized from WSDC's own count (scraped page lists fewer): %d" % len(sizes), flush=True)
     dated = sum(1 for r in merged_rows if r["event_edition_id"] in starts)
     print("  event_edition_date: %d rows from a scraped start date, %d from WSDC's month, %d blank"
           % (dated, sum(1 for r in results if r["event_edition_date"]) - dated,

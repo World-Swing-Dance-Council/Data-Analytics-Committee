@@ -503,7 +503,7 @@ The pipeline's final, consumer-facing table (stage 3, `calculated_fields.py`; `[
 | `wsdc_division` (`[63]`) | text | WSDC's own division name (`"Novice"`, `"All-Stars"`, ...) when the division is one WSDC recognizes, else blank. |
 | `round` | text | `prelim`, `quarter`, `semi` or `final` (`[77]`/`[80]`). |
 | `role` | text | `leader`, `follower` or `switch`. |
-| `total_competitors` | integer | Individuals of this role in this exact round (`[61]`); blank on WSDC-only rows. |
+| `total_competitors` | integer | Individuals of this role in this exact round (`[61]`); blank on WSDC-only rows -- except in a WSDC-pointed final whose scraped page lists fewer finalists than WSDC records, where every row of that final (scraped and WSDC-only) carries WSDC's count (`[119]`). |
 | `place` | text | A number, or WSDC's `"F"` (finalist, unranked) when that's all that's known; a scraped numeric place is never overwritten. |
 | `callback` (`[59]`) | text | Advancement signal for non-final rounds (`Y`/`A1`../`N`); blank for finals. |
 | `points` | integer | WSDC points for this placement; blank unless WSDC recorded one. |

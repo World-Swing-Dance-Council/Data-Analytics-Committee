@@ -20,8 +20,9 @@ just named. Numbered references like `[41]` point to that entry in
 -- are written to the data root's `Data Quality Checks/` folder rather than
 beside their stage, named `<layer>_<folder>_<name>` to keep their
 provenance, e.g. `Data Quality Checks/03_primary_merge_merge_conflicts.csv`
-(`catalog.REVIEW_DATASETS`, DECISIONS.md `[112]`). They're still documented
-below under the stage that writes them.
+(`catalog.REVIEW_DATASETS`, DECISIONS.md `[112]`), as CSV only -- no
+parquet; `catalog.load()` casts them back to their declared types
+(`[113]`). They're still documented below under the stage that writes them.
 
 This file describes what pipeline code actually writes today. Run
 `readme.ipynb` for current row counts; this file doesn't carry numbers

@@ -198,9 +198,11 @@ REVIEW_DATASETS = {
 }
 
 
-def path(name, fmt="parquet"):
-    """Full path to a dataset's file (fmt "parquet" or "csv"), creating its folder."""
+def path(name, fmt=None):
+    """Full path to a dataset's file (fmt "parquet" or "csv"; by default the dataset's own
+    format -- CSV for the review datasets, which are written as CSV only), creating its folder."""
     layer, folder, _ = DATASETS[name]
+    fmt = fmt or ("csv" if name in REVIEW_DATASETS else "parquet")
     if name in REVIEW_DATASETS:
         return os.path.join(config.dest_dir(REVIEW_DIR), "%s_%s_%s.%s" % (layer, folder, name, fmt))
     return os.path.join(config.dest_dir(layer, folder), "%s.%s" % (name, fmt))
@@ -339,11 +341,29 @@ def _csv_copy(table):
 
 
 def save(name, rows):
-    """Cast, validate and write a dataset: <name>.parquet (typed) plus a <name>.csv copy for reading."""
+    """Cast, validate and write a dataset: <name>.parquet (typed) plus a <name>.csv copy for reading.
+    A review dataset (REVIEW_DATASETS) is written as the CSV only -- it's for reading, and load()
+    re-casts it (Todd's call, DECISIONS.md [113])."""
     table = to_table(name, rows)
-    pq.write_table(table, path(name))
+    if name not in REVIEW_DATASETS:
+        pq.write_table(table, path(name, "parquet"))
     pacsv.write_csv(_csv_copy(table), path(name, "csv"))
     return path(name)
+
+
+def _read(name):
+    """The dataset as a typed pyarrow Table -- from its parquet, or for a review dataset from its
+    CSV, read as text and cast to the declared schema (list columns split back on "|")."""
+    if name not in REVIEW_DATASETS:
+        return pq.read_table(path(name))
+    sch = schema(name)
+    text = pacsv.read_csv(path(name), convert_options=pacsv.ConvertOptions(
+        column_types={c: pa.string() for c in sch}, strings_can_be_null=True)).to_pylist()
+    for r in text:
+        for c, typ in sch.items():
+            if typ == LIST and r.get(c) is not None:
+                r[c] = [x or None for x in r[c].split("|")]
+    return to_table(name, text)
 
 
 def load(name):
@@ -351,9 +371,9 @@ def load(name):
     if not exists(name):
         print("  missing %s -- skipping" % path(name), flush=True)
         return []
-    return pq.read_table(path(name)).to_pylist()
+    return _read(name).to_pylist()
 
 
 def load_df(name):
     """A dataset as a pandas DataFrame."""
-    return pq.read_table(path(name)).to_pandas()
+    return _read(name).to_pandas()

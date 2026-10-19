@@ -4247,3 +4247,13 @@ by dataset name) follows. Existing files moved, not regenerated. The
 one-off Pro-Am review list ([90]/[95]) moved there as
 `03_primary_merge_proam_unresolved_couples.csv` (built from `results`;
 no script regenerates it). "Review Lists" removed.
+
+**[113]** 2026-10-19 — **Data quality outputs written as CSV only.** Todd:
+the review files don't need a parquet copy. `catalog.save()` writes only
+the CSV for REVIEW_DATASETS ([112]); `catalog.load()`/`load_df()` read that
+CSV back as text and cast it to the declared schema (list columns split on
+"|") -- checked against the old parquet files before deleting them: all 10
+identical. `catalog.path(name)` defaults to the dataset's own format. The
+notebooks that load every catalog table (Data Quality Check, SQL workspace,
+Division Eligibility, Division Progression) now use `read_csv_auto` for a
+.csv path, `read_parquet` otherwise. Existing parquet copies deleted.

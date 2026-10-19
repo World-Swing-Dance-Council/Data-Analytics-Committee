@@ -4301,3 +4301,18 @@ each other at the best remaining place). Left alone when WSDC kept them
 tied or placed none. Effect: 3 rows -- Ba Dang and Anna Tereshchenko
 (Holy Land Open 2016, leader and follower) and Antony Hamer (Shakedown
 Swing 2019, Intermediate), each 5th -> 6th. Row count unchanged.
+
+**[117]** 2026-10-19 — **A tied dancer takes their partner's place.** Todd:
+Shakedown Swing 2019 Intermediate ties followers Aneta Miskova and Brianna
+Want at 5th, while their partners are 5th (Thomas Sturman, WSDC) and 6th
+(Antony Hamer, via [116]) -- a Jack & Jill final couple shares one
+placing, so Brianna is 6th. WSDC records followers only to 3rd there, so
+[116] can't see it. `break_ties_by_partner()` (run by
+`break_remaining_ties()`): a tied dancer whose partner names them back and
+holds a distinct place inside the tie's range takes it; the tied dancers'
+new places must all differ, else the tie stands. Only in finals where no
+name repeats within a role: the first version also "broke" SwingCouver
+2025's "Strictly Champions final" -- which lists every couple TWICE at
+different places (two sets of placings on one page; a data issue of its
+own, not touched here) -- and a Russian Open 2019 Pro-Am with repeated
+pros and hidden names. Effect: 1 row, Brianna Want 5th -> 6th.

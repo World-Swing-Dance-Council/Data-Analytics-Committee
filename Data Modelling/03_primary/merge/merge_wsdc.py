@@ -285,6 +285,45 @@ def break_remaining_ties(rows):
             if free and r["place"] != free[0]:
                 r["place"] = free[0]
                 moved += 1
+    return moved + break_ties_by_partner(groups)
+
+
+def break_ties_by_partner(groups):
+    """A Jack & Jill final couple shares one placing, so a tied dancer whose
+    partner holds a distinct place inside the tie's range takes it (DECISIONS.md
+    [117]): Shakedown Swing 2019 Intermediate, Aneta Miskova and Brianna Want
+    tied 5th -- their partners are 5th (Thomas Sturman) and 6th (Antony Hamer,
+    via [116]), so Brianna is 6th. The partner must name this dancer back, and
+    the tied dancers' new places must all differ, else the tie stands. Only in
+    finals where no name appears twice in a role -- a final listing every couple
+    twice at different places (SwingCouver 2025 "Strictly Champions final"), a
+    Pro-Am pro with several amateurs, or hidden names would otherwise be
+    "broken" into nonsense."""
+    by_name, seen = {}, Counter()
+    for members in groups.values():
+        for r in members:
+            k = (r["source"], r["event_edition_id"], r["raw_division"], r["role"], r["raw_name"])
+            by_name[k] = r
+            seen[k] += 1
+    repeated = {k[:3] for k, n in seen.items() if n > 1 or not k[4] or set(k[4]) <= set("* ")}
+    other = {"leader": "follower", "follower": "leader"}
+    moved = 0
+    for (source, event, division, role, p), members in groups.items():
+        if (len(members) < 2 or role not in other or (source, event, division) in repeated
+                or len({r["place"] for r in members}) == len(members)):
+            continue
+        new = {}
+        for r in members:
+            partner = by_name.get((source, event, division, other[role], r.get("partner_name")))
+            if (partner and partner.get("partner_name") == r["raw_name"]
+                    and partner["place"] is not None and p <= int(partner["place"]) < p + len(members)):
+                new[id(r)] = int(partner["place"])
+        if len(set(new.values())) != len(new):
+            continue
+        for r in members:
+            if id(r) in new and r["place"] != new[id(r)]:
+                r["place"] = new[id(r)]
+                moved += 1
     return moved
 
 

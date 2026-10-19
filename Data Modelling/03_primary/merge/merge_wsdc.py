@@ -113,6 +113,7 @@ principle as every other ambiguous case in this pipeline.
 Usage: py merge_wsdc.py
 """
 import os
+import re
 import sys
 from collections import Counter, defaultdict
 
@@ -254,6 +255,54 @@ def same_dancer_join_rows(merged_out, wsdc_index, displaced):
                       and int(merged_out[i]["place"]) == int(wsdc_place)]
         joins[key] = (same_place or idxs)[0]
     return joins
+
+
+def _hidden(name):
+    return not name or bool(re.match(r"^[*\s]+$", str(name)))
+
+
+def merge_hidden_finalists(rows):
+    """A scraped final row whose name the platform hid ("******* *******") and
+    WSDC's record of the same placing were two rows for one result (DECISIONS.md
+    [120]): Odyssey West Coast Swing 2024 Novice had a hidden 3rd and 5th beside
+    WSDC-only Stephanie Wray (3rd) and Aimee Vulinovich (5th). Hidden names are
+    kept out of name matching (the placeholder is one shared string), so the
+    merge never joined them. Merged when, for one WSDC-pointed final (edition,
+    division, role, place): the hidden row is the ONLY scraped row in that
+    placing, WSDC has exactly one record there not already on a scraped row, and
+    -- if both name a partner -- the partners agree. The hidden row takes WSDC's
+    id, name, points and result; the WSDC-only row is dropped; a scraped partner
+    row that pointed at the hidden name points at this dancer. In place; returns
+    how many merged."""
+    scraped, wsdc = defaultdict(list), defaultdict(list)
+    for i, r in enumerate(rows):
+        if r["round"] != "final" or not r["division"] or r["role"] not in ("leader", "follower") \
+                or not str(r["place"] or "").isdigit():
+            continue
+        key = (r["event_edition_id"], r["division"], r["role"], int(r["place"]))
+        (scraped if r["source"] else wsdc)[key].append(i)
+    other = {"leader": "follower", "follower": "leader"}
+    drop, merged = set(), 0
+    for key, w in wsdc.items():
+        s = scraped.get(key, [])
+        if len(w) != 1 or len(s) != 1 or rows[s[0]]["identity"] != "redacted":
+            continue
+        sr, wr = rows[s[0]], rows[w[0]]
+        sp, wp = sr.get("partner_name"), wr.get("partner_name")
+        if not _hidden(sp) and wp and sp.strip().lower() != wp.strip().lower():
+            continue
+        sr["identity"], sr["raw_name"] = wr["identity"], wr["raw_name"]
+        sr["points"], sr["wsdc_result"], sr["result_from_wsdc"] = wr["points"], wr["wsdc_result"], True
+        if _hidden(sp) and wr.get("partner_name"):
+            sr["partner_name"], sr["partner_identity"] = wr["partner_name"], wr["partner_identity"]
+        partners = [rows[i] for i in scraped.get(key[:2] + (other[key[2]], key[3]), [])
+                    if _hidden(rows[i].get("partner_name")) and rows[i].get("partner_name")]
+        if len(partners) == 1:
+            partners[0]["partner_name"], partners[0]["partner_identity"] = sr["raw_name"], sr["identity"]
+        drop.add(w[0])
+        merged += 1
+    rows[:] = [r for i, r in enumerate(rows) if i not in drop]
+    return merged
 
 
 def break_remaining_ties(rows):
@@ -508,6 +557,9 @@ def main():
     n_before = len(merged_out)
     n_displaced = len(wsdc_displaced_rows(merged_out, wsdc_index))
     merged_out, place_conflicts = merge_wsdc_source(merged_out, wsdc_index, wsdc_names, wsdc_finals)
+    n_hidden = merge_hidden_finalists(merged_out)
+    print("  hidden-name finalists merged with WSDC's record of their placing (DECISIONS.md [120]): %d"
+          % n_hidden, flush=True)
     n_ties = break_remaining_ties(merged_out)
     for r in merged_out:
         r.pop("_scraped_place", None)

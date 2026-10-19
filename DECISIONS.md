@@ -4351,3 +4351,21 @@ Westival 2018, Best of the Best 2017/2018, Fall in Swing 2018, NZ Open
 2015, Odyssey 2024. WSDC-only finals with no scraped page stay blank
 (WSDC lists only point earners, maybe not the whole field). Both
 schema.md descriptions updated.
+
+**[120]** 2026-10-19 — **Hidden-name finalists merged with WSDC's record of
+their placing.** Todd: Odyssey West Coast Swing 2024's Novice final showed
+3rd and 5th twice -- danceconvention's hidden "******* *******" rows and
+WSDC-only rows for Stephanie Wray (3rd) and Aimee Vulinovich (5th, partner
+Bianca Davis on both sides). Hidden names are kept out of name matching
+(one shared placeholder string), so the WSDC merge never joined them.
+`merge_hidden_finalists()` in `merge_wsdc.py`, for one WSDC-pointed final
+(edition, division, role, place): when the hidden row is the ONLY scraped
+row in that placing, WSDC has exactly one record there not already on a
+scraped row, and -- if both name a partner -- the partners agree, the
+hidden row takes WSDC's id, name, points and result, the WSDC-only row is
+dropped, and a scraped partner row that pointed at the hidden name points
+at this dancer. Todd went ahead with WSDC's name on the row (it was already
+in `results` via the WSDC-only row). Effect: 526 merged across 158
+editions (52 more matched on placing but their partners disagree -- left
+alone); `results` 696,450 -> 695,924; hidden-name finalists in WSDC
+divisions 1,412 -> 886.

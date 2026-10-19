@@ -4271,3 +4271,19 @@ scraped rows carry (ties alphabetical), or WSDC's name for an edition with
 no scraped rows. Now 0 editions with more than one name. Each row's own
 source name is still `event` in `merged_results`. The shared schema.md's
 description of the column updated to match.
+
+**[115]** 2026-10-19 — **A split Masters' lower contest gets no WSDC
+division.** Todd noticed Palm Springs NYE 2018 runs "Masters Level 1" and
+"Masters Level 2" and asked whether to add a "Masters Level 2" division.
+About 30 editions split Masters in two, nearly all "Masters Novice" +
+"Masters Open" -- already handled: "Masters Novice" holds two level
+keywords and gets none, "Masters Open" is Masters. But "Masters-Nov"
+(MADjam 2020/2022, Swing Fling 2022) and "Masters Level 1" (Palm Springs
+NYE 2018, Palm Springs Classic 2019) were labelled Masters too. Checked
+against WSDC's own Masters placements at those 5 events: none of the
+lower contest's finalists appear; the "Masters-Open"/"Level 2" finals
+match (6-21 finalists each, merged with WSDC). WSDC has one Masters
+division, so no new division: `extract_level()`'s LOWER_MASTERS_RE gives a
+Masters division marked Novice/Nov/Level 1 no WSDC division (Todd: if WSDC
+doesn't record it, it shouldn't carry one). 6 division names, 156 rows,
+now `wsdc_event_other`; Masters rows 30,928 -> 30,769.

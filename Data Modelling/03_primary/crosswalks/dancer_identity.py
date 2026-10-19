@@ -190,6 +190,16 @@ EXCLUSION_TERMS = [
 # these two phrasings, no false positives).
 PRO_AM_RE = re.compile(r"pro[\s-]*am|\bpro\b.*\bam\b", re.I)
 
+# Events that split Masters in two run a lower contest WSDC doesn't record
+# beside the real Masters: "Masters Novice" (already left out -- two level
+# keywords), "Masters-Nov" (MADjam 2020/2022, Swing Fling 2022) and
+# "Masters Level 1" (Palm Springs, 2019). Checked against WSDC's own Masters
+# placements at those 5 events: not one of the lower contest's finalists is
+# there, while the "Masters-Open"/"Level 2" final matches it. So a Masters
+# division marked Novice/Nov/Level 1 gets no WSDC division (Todd's call,
+# DECISIONS.md [115]).
+LOWER_MASTERS_RE = re.compile(r"\bnov(ice)?\b|\blevel\s*(1|i)\b")
+
 
 def is_excluded_division(d):
     """True when division text (already lowercased) signals a
@@ -250,6 +260,8 @@ def extract_level(division, source=None, division_type=None):
     elif not any(m in d for m in JNJ_MARKERS):
         return None
     found = {abbr for kw, abbr in LEVEL_KEYWORDS if kw in d}
+    if "MSTR" in found and LOWER_MASTERS_RE.search(d):
+        return None
     if len(found) > 1:
         return "ALS" if found == {"ALS", "CHMP"} else None
     return found.pop() if found else None

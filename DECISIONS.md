@@ -4316,3 +4316,21 @@ name repeats within a role: the first version also "broke" SwingCouver
 different places (two sets of placings on one page; a data issue of its
 own, not touched here) -- and a Russian Open 2019 Pro-Am with repeated
 pros and hidden names. Effect: 1 row, Brianna Want 5th -> 6th.
+
+**[118]** 2026-10-19 — **scoring.dance prelim roles from WSDC histories when
+there's no final.** The Data Quality Check flagged Carnival Swing Cologne
+2019's Novice prelim: 30 rows with no role. `sd_clean.py`'s
+`resolve_roles()` labels each prelim/semi table (one per role) by matching
+it against the division's final -- and scoring.dance publishes no Novice
+final for that event. But the page prints WSDC ids: in its first table all
+6 dancers with a WSDC history mostly lead, in the second 15 of 18 mostly
+follow. New fallback `roles_from_history()`, only for a division with no
+final at all: each table gets the role most of its dancers hold most of
+their WSDC placements in, under the same majority_role() guard (>= 3
+dancers, >= 75%); the division must have exactly two tables, coming out as
+opposite roles, else they stay role-less. Reads `wsdc_placements`
+(without it, nothing changes). Effect: Carnival Swing Cologne 2019 Novice
+prelim -> 10 leaders, 20 followers; ladder-division rows without a role
+30 -> 0. Also labelled ~1,000 rows of non-WSDC contests with no final page
+(High-Low, Icebreaker, All-European/All-Mediterranean, Sepp & Heidi, Crazy
+Canuck prelims/semis). Row count unchanged.

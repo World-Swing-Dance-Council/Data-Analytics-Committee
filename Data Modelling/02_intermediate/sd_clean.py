@@ -414,6 +414,7 @@ def resolve_roles(rows_out, rej):
                 finals_leader_names[key].add(lname)
                 finals_follower_names[key].add(fname)
 
+    no_final = defaultdict(list)  # (event, root) -> tables with no final to compare against
     groups = defaultdict(list)
     for r in rows_out:
         if is_final_page(r["division"]) or r["role"] == "switch":
@@ -447,6 +448,45 @@ def resolve_roles(rows_out, rej):
                 rej[(event, root, "prelim/semi table role ambiguous by name (tied leader/follower overlap)", urls)] += 1
                 continue
         if role:
+            for r in group_rows:
+                r["role"] = role
+        elif not (lset or fset or finals_leader_names.get((event, root)) or finals_follower_names.get((event, root))):
+            no_final[(event, root)].append((t_idx, group_rows, wids))
+
+    roles_from_history(no_final, rej)
+
+
+def roles_from_history(no_final, rej):
+    """Fallback for a division with NO final to compare against (DECISIONS.md
+    [118]): label each prelim/semi table from its dancers' own WSDC role
+    histories, via the ids scoring.dance prints. Carnival Swing Cologne 2019
+    publishes a Novice prelim but no Novice final; of its two tables, all 6
+    dancers with a WSDC history in the first mostly lead, and 15 of 18 in the
+    second mostly follow. Same majority_role() guard as the final-based
+    paths (>= MAJORITY_MIN_MATCHES dancers, >= MAJORITY_MIN_SHARE of them),
+    and a division must have exactly two tables (one per role) that come
+    out as opposite roles -- else they stay role-less. Needs wsdc_placements (wsdc_clean.py); without it,
+    nothing changes."""
+    if not no_final:
+        return
+    counts = defaultdict(Counter)
+    for p in catalog.load("wsdc_placements"):
+        counts[p["wscid"]][p["role"]] += 1
+    usual = {w: ("leader" if c["leader"] > c["follower"] else "follower")
+             for w, c in counts.items() if c["leader"] != c["follower"]}
+    for (event, root), tables in no_final.items():
+        if len(tables) != 2:
+            continue
+        decided = []
+        for t_idx, group_rows, wids in tables:
+            leads = sum(1 for w in wids if usual.get(w) == "leader")
+            follows = sum(1 for w in wids if usual.get(w) == "follower")
+            role, ambiguous = majority_role(leads, follows)
+            decided.append((role if not ambiguous else None, group_rows))
+        roles = [role for role, _ in decided]
+        if None in roles or len(set(roles)) != len(roles):
+            continue  # a table undecided, or two tables claiming one role
+        for role, group_rows in decided:
             for r in group_rows:
                 r["role"] = role
 

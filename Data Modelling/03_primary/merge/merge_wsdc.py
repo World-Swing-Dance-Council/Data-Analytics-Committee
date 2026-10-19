@@ -256,6 +256,38 @@ def same_dancer_join_rows(merged_out, wsdc_index, displaced):
     return joins
 
 
+def break_remaining_ties(rows):
+    """The rest of a scraped tie WSDC broke (DECISIONS.md [116]). [98] gives
+    each tied dancer WSDC places its own place; a tied dancer WSDC doesn't
+    place -- often no WSDC id at all -- then takes what's left of the tie's
+    range: Holy Land Open 2016 Newcomer, danceconvention ties Nir Karkovsky
+    and Ba Dang at 5th, WSDC has Nir 5th, so Ba Dang is 6th. Several left
+    over stay tied with each other at the best remaining place. Only when
+    WSDC placed the tied dancers it records at DIFFERENT places (it broke
+    the tie); left alone if WSDC kept them tied or placed none of them.
+    Returns how many rows moved."""
+    groups = defaultdict(list)
+    for r in rows:
+        if r["source"] and r["round"] == "final" and r.get("_scraped_place") is not None:
+            groups[(r["source"], r["event_edition_id"], r["raw_division"], r["role"], r["_scraped_place"])].append(r)
+    moved = 0
+    for (_, _, _, _, p), members in groups.items():
+        if len(members) < 2:
+            continue
+        placed = [int(r["wsdc_result"]) for r in members
+                  if r["result_from_wsdc"] and str(r.get("wsdc_result") or "").isdigit()]
+        if not placed or len(set(placed)) != len(placed) or not all(p <= q < p + len(members) for q in placed):
+            continue
+        left = [r for r in members
+                if not (r["result_from_wsdc"] and str(r.get("wsdc_result") or "").isdigit())]
+        free = sorted(set(range(p, p + len(members))) - set(placed))
+        for r in left:
+            if free and r["place"] != free[0]:
+                r["place"] = free[0]
+                moved += 1
+    return moved
+
+
 def merge_wsdc_source(merged_out, wsdc_index, wsdc_names, wsdc_finals):
     """Attach WSDC's own placement records as a fifth source. See the
     module docstring's "WSDC as a fifth source" section for the join-key
@@ -284,6 +316,7 @@ def merge_wsdc_source(merged_out, wsdc_index, wsdc_names, wsdc_finals):
     place_conflicts = []
     for i, r in enumerate(merged_out):
         r = dict(r)
+        r["_scraped_place"] = r["place"]  # before any WSDC tie-break, for break_remaining_ties()
         key = wsdc_join_key(r)
         wsdc_row = wsdc_index.get(key) if key and joins.get(key) == i else None
         if wsdc_row:
@@ -436,6 +469,10 @@ def main():
     n_before = len(merged_out)
     n_displaced = len(wsdc_displaced_rows(merged_out, wsdc_index))
     merged_out, place_conflicts = merge_wsdc_source(merged_out, wsdc_index, wsdc_names, wsdc_finals)
+    n_ties = break_remaining_ties(merged_out)
+    for r in merged_out:
+        r.pop("_scraped_place", None)
+    print("  rest of WSDC-broken ties placed (DECISIONS.md [116]): %d rows" % n_ties, flush=True)
     conflicts_out.extend(place_conflicts)
     n_both = sum(1 for r in merged_out if r["result_from_wsdc"] and r["result_from_other_source"])
     n_wsdc_only = sum(1 for r in merged_out if r["result_from_wsdc"] and not r["result_from_other_source"])

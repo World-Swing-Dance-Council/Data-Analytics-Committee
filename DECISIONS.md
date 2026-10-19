@@ -4287,3 +4287,17 @@ division, so no new division: `extract_level()`'s LOWER_MASTERS_RE gives a
 Masters division marked Novice/Nov/Level 1 no WSDC division (Todd: if WSDC
 doesn't record it, it shouldn't carry one). 6 division names, 156 rows,
 now `wsdc_event_other`; Masters rows 30,928 -> 30,769.
+
+**[116]** 2026-10-19 — **The rest of a tie WSDC broke takes the remaining
+places.** Todd: at Holy Land Open 2016 (Newcomer), danceconvention ties Nir
+Karkovsky and Ba Dang at 5th; WSDC records Nir 5th (it lists the top five
+only), so Ba Dang is 6th. [98] gives each tied dancer WSDC places its own
+place, but Ba Dang has no WSDC id, so nothing told the pipeline. New
+`break_remaining_ties()` in `merge_wsdc.py`: in a scraped final tie of k
+dancers at place p, when WSDC placed the members it records at DIFFERENT
+places within p..p+k-1, the members WSDC doesn't place take what's left of
+that range (one left over: the single remaining place; several: tied with
+each other at the best remaining place). Left alone when WSDC kept them
+tied or placed none. Effect: 3 rows -- Ba Dang and Anna Tereshchenko
+(Holy Land Open 2016, leader and follower) and Antony Hamer (Shakedown
+Swing 2019, Intermediate), each 5th -> 6th. Row count unchanged.

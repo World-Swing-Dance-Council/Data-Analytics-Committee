@@ -82,7 +82,7 @@ One row per `(event, division, reason, source_url)` combination that was silentl
 
 ### dc_results
 
-One row per individual competitor per division per round. Every `divisionType` is captured, not just Jack & Jill (`[38]`).
+One row per individual competitor per division per round. Every `divisionType` is captured, not just Jack & Jill (`[38]`). For Jack & Jill (`RANDOM_PARTNER`) contests, each round's parsed scoresheet completes the results page (`[121]`): competitors the page leaves out are added (finalists at their sheet place, prelim/semi dancers not called back ranked as the page ranks them), a hidden-name final entry takes the sheet's names, and alternates and judge marks are filled in. Names already on the page are kept.
 
 | Column | Type | Description |
 |---|---|---|
@@ -94,8 +94,8 @@ One row per individual competitor per division per round. Every `divisionType` i
 | `role` | text | `"leaders"` / `"followers"` (individual entries), `"couple"` (a final-round row combining both partners into one row, split downstream), or `"switch"` (`[48]` — leader/follower swaps dynamically within the dance; one row per person, never merged into a couple row, since DC's own `competitorRole` field is unreliable for these divisions — confirmed live it's literally always `"LEADER"` regardless of who actually led). |
 | `place` | integer | For a competitor's own elimination round: their real overall standing rank, straight from the site. For every EARLIER round they also danced (i.e. they advanced past it): `1` for everyone, not their eventual standing (`[51]`) — the raw data has no real per-round rank for these rows, only the fact that they advanced, so reusing the eventual number would imply precision that was never actually captured. |
 | `competitors` | text | Competitor name, or `"name1 and name2"` when `role="couple"`. |
-| `callback` (`[59]`) | text | A plain advanced-or-not flag, not the real Y/A1/A2/A3/N vocabulary the other three sources get from actual judge marks (this source has none — module docstring): `"N"` for a competitor's own elimination round, `"Y"` for every earlier round they also danced (mirrors `place`'s own `[51]` logic), blank for the final. |
-| `judge_marks` | text | Always empty — this source never carries judge marks on the page it scrapes (only in per-round PDF scoresheets, deliberately not built; `DECISIONS.md` [2]). Blank here means "not available," not "no marks." |
+| `callback` (`[59]`) | text | `"N"` for a competitor's own elimination round, `"Y"` for every earlier round they also danced (mirrors `place`'s own `[51]` logic), blank for the final. Where the round's scoresheet parsed (`[121]`), an alternate reads `"A1"`/`"A2"`/… instead of `"N"`. |
+| `judge_marks` | text | Each judge's mark as JSON (`{"Judge name": "10", ...}`), from the round's scoresheet PDF (`[121]`) — Jack & Jill rounds whose sheet parsed cleanly. Blank where there's no usable sheet, and on prelim/semi couple rows (a couple row can't hold two people's separate marks). |
 | `source_url` | text | The event's results page (one page holds every contest for the whole event — this is a Nuxt.js SPA, so all rounds/divisions live on one URL). |
 | `proam_amateur` (`[92]`) | text | Couple rows of PROAM_* contests only: `"leader"` or `"follower"`, whichever side of `competitors` is the amateur (the page's own Leaders/Followers header — the ranked competitor is always the amateur). Blank elsewhere, including PERM_COUPLE/OPEN_COUPLE "Pro-Am" contests, which carry no role. |
 
@@ -123,6 +123,50 @@ One row per distinct event instance (native id = the numeric `eventId`).
 | `reason` | text | e.g. `"contest has no rankings"`, `"ranking row missing rank/role/name"`, `"unrecoverable event date"`, `"no results payload on page"`. |
 | `source_url` | text | The event's results page (`[45]`). |
 | `count` | integer | Occurrences of this exact combination. |
+
+---
+
+## 02_intermediate/danceconvention_scores/ (`[121]`)
+
+Parsed from each round's scoresheet PDF (`/eventdirector/en/roundscores/<roundId>.pdf`, fetched by `01_raw/dc_scores_scrape.py` into `01_raw/danceconvention_scores/`) by `02_intermediate/dc_scores_clean.py` — the parser is wcs_elo's `dc_scores_parse.py`, ported unchanged. Consumed by `dc_clean.py` (above).
+
+### dc_score_sections
+
+One row per scoresheet section (a prelim's Leaders and Followers are two sections of one PDF).
+
+| Column | Type | Description |
+|---|---|---|
+| `pdf_id` / `section_index` | integer | The PDF (= danceconvention's round id) and the section within it. |
+| `event_id` / `contest_id` / `contest_name` / `division_type` | text | From the event cache's own round entry. |
+| `round_id` / `round_name` / `is_final` | text / text / boolean | The round this sheet belongs to — joins to the event cache's `roundId`. |
+| `section_title` / `event_name` / `score_legend` | text | As printed. |
+| `judge_count` / `judges` | integer / text | Judges, as `initials=Full Name` pipe-joined. |
+| `n_competitors` / `n_pages` | integer | |
+| `omits_no_marks` | boolean | The sheet says dancers with no Yes/Alternate marks are omitted. |
+| `parse_status` / `fail_reason` | text | `ok`, or `fail` and why (e.g. `no-legend`, `row-pattern`, `bad-mark-vocab`). Only `ok` sections feed the other two tables. |
+
+### dc_score_competitors
+
+| Column | Type | Description |
+|---|---|---|
+| `pdf_id` / `section_index` / `event_id` / `round_id` | | As above. |
+| `bib` | integer | Competitor (finals: couple) number. |
+| `name` | text | Prelims: the dancer. Finals: `"leader\|follower"`. |
+| `leader_name` / `follower_name` | text | Finals (and couple-format prelims) only. |
+| `sum` | text | Prelims: the judges' total, as printed. |
+| `result_raw` / `result` | text | As printed / normalized: finals the place; prelims `callback`, `alt` or `none`. |
+| `matrix` | text | Finals: the relative-placement tally, pipe-joined. |
+| `field_size` | integer | Competitors in the section. |
+
+### dc_score_marks
+
+One row per competitor per judge.
+
+| Column | Type | Description |
+|---|---|---|
+| `pdf_id` / `section_index` / `event_id` / `round_id` / `bib` | | As above. |
+| `judge_initials` / `judge_name` | text | From the sheet's judge legend. |
+| `mark_raw` / `mark_num` | text / float | The mark as printed (`"10"`, `"4.3"`, `"0"`, a placement) and its number. |
 
 ---
 

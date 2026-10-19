@@ -69,11 +69,13 @@ applied uniformly instead of hardcoded to round_idx == 0 only.
 Usage: py dc_clean.py
 """
 import datetime
+import difflib
 import html
 import json
 import os
 import re
 import sys
+import unicodedata
 from collections import Counter, OrderedDict
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
@@ -130,6 +132,219 @@ def event_name_date(rec):
     return event_name, event_date
 
 
+# ------------------------------------------------ scoresheets (DECISIONS.md [121])
+# The results page is not the whole record: each round links a scoresheet PDF
+# listing every competitor with every judge's mark, and the page leaves people
+# out (Odyssey West Coast Swing 2024 Novice: 5 of 10 final couples, and some
+# prelim dancers who weren't called back). 01_raw/dc_scores_scrape.py fetches
+# the PDFs and dc_scores_clean.py parses them; here a parsed sheet COMPLETES its
+# round's `standing` before rows are emitted -- so added finalists are carried
+# into the earlier rounds by the code below exactly as page finalists are:
+#   - finals: a sheet couple missing from the page is added at its place; a
+#     hidden-name page entry at that place takes the sheet's names;
+#   - prelims/semis (Jack & Jill only -- one dancer per line, one section per
+#     role): a dancer the sheet has NOT called back and the page lacks is added,
+#     ranked the page's own way: everyone who advanced, plus their position by
+#     judges' total among those cut, ties shared (reproduces the page's ranks);
+#   - alternates' callback becomes A1/A2.. (the page only says N), and every
+#     matched row carries its judges' marks as judge_marks JSON.
+# Names already on the page are kept as they are -- sheets fill only hidden or
+# missing dancers. A round without a cleanly parsed sheet is left as before.
+SHEETS = {}  # round_id -> [section dicts]
+ADDED = Counter()  # competitors added from scoresheets
+
+
+def load_sheets():
+    """round_id -> sections parsed cleanly from its scoresheet, each with its
+    competitors and their marks. Empty when the scoresheet datasets don't exist."""
+    if not catalog.exists("dc_score_sections"):
+        return {}
+    marks = {}
+    for m in catalog.load("dc_score_marks"):
+        marks.setdefault((m["pdf_id"], m["section_index"], m["bib"]), {})[m["judge_name"] or m["judge_initials"]] = m["mark_raw"]
+    comps = {}
+    for c in catalog.load("dc_score_competitors"):
+        c["marks"] = marks.get((c["pdf_id"], c["section_index"], c["bib"]), {})
+        comps.setdefault((c["pdf_id"], c["section_index"]), []).append(c)
+    out = {}
+    for s in catalog.load("dc_score_sections"):
+        if s["parse_status"] == "ok" and s["round_id"]:
+            s["competitors"] = comps.get((s["pdf_id"], s["section_index"]), [])
+            out.setdefault(s["round_id"], []).append(s)
+    return out
+
+
+def _key(name):
+    return re.sub(r"\s+", " ", str(name or "").strip().lower())
+
+
+def _plain(name):
+    """Name with accents, apostrophes and transliteration marks dropped ("Olʹga" -> "olga")."""
+    s = unicodedata.normalize("NFKD", str(name or ""))
+    s = "".join(ch for ch in s if not unicodedata.combining(ch))
+    s = re.sub(r"[\u02b9\u02bc'`’]", "", s.lower())
+    return re.sub(r"[^a-z0-9\u0400-\u04ff]+", " ", s).strip()
+
+
+def _similar(a, b, cutoff=0.85):
+    pa, pb = _plain(a), _plain(b)
+    return bool(pa and pb) and (pa == pb or difflib.SequenceMatcher(None, pa, pb).ratio() >= cutoff)
+
+
+def _orient(sections, standing):
+    """A final sheet that lists couples FOLLOWER first (some events do), turned
+    leader-first: if more of its couples match the page's couple at the same place
+    swapped than straight, swap every couple in it."""
+    page = {}
+    for s in standing:
+        if s[0] == 0 and s[4]:
+            page.setdefault(s[3], set()).add((s[1], _plain(s[2])))
+    for sec in sections:
+        straight = swapped = 0
+        for c in sec["competitors"]:
+            p = page.get(int(c["result"]) if str(c["result"] or "").isdigit() else None, set())
+            lead, follow = _plain(c["leader_name"]), _plain(c["follower_name"])
+            straight += ("LEADER", lead) in p or ("FOLLOWER", follow) in p
+            swapped += ("LEADER", follow) in p or ("FOLLOWER", lead) in p
+        if swapped > straight:
+            for c in sec["competitors"]:
+                c["leader_name"], c["follower_name"] = c["follower_name"], c["leader_name"]
+
+
+def _sheet_role(section):
+    """LEADER/FOLLOWER from a prelim section's title ("... Prelim - Leaders"; Russian
+    sheets say "Партнеры" for leaders, "Партнерши" for followers; French "Cavaliers" /
+    "Cavalières"), or None."""
+    t = (section["section_title"] or "").lower()
+    if re.search(r"партн[её]рши|cavali[eè]res", t):  # French: Cavalières = followers
+        return "FOLLOWER"
+    if re.search(r"\bcavaliers\b", t):
+        return "LEADER"
+    if re.search(r"партн[её]ры", t):
+        return "LEADER"
+    if re.search(r"\bleader|\bleads?\b", t) and not re.search(r"follow", t):
+        return "LEADER"
+    if re.search(r"follow", t) and not re.search(r"\bleader", t):
+        return "FOLLOWER"
+    return None
+
+
+def complete_from_sheets(rounds, standing, extras):
+    """Add the sheet-only competitors to `standing` and fill `extras`
+    ((round_idx, role, name_key) -> {"callback", "judge_marks"}). Returns how
+    many competitors were added."""
+    added = 0
+    by_place = {}
+    for i, s in enumerate(standing):
+        by_place.setdefault((s[0], s[1], s[3]), []).append(i)
+    known = {(s[1], _key(s[2])) for s in standing}
+    for idx, rnd in enumerate(rounds):
+        sections = SHEETS.get(str(rnd.get("roundId")), [])
+        if idx == 0:  # final: couples
+            _orient(sections, standing)
+            page_names = {_plain(s[2]) for s in standing if s[0] == 0}
+            sheet_names = {_plain(n) for sec in sections for c in sec["competitors"]
+                           for n in (c["leader_name"], c["follower_name"]) if n}
+            for sec in sections:
+                for c in sec["competitors"]:
+                    place = int(c["result"]) if str(c["result"] or "").isdigit() else None
+                    lead, follow = c["leader_name"], c["follower_name"]
+                    if not place or not lead or not follow:
+                        continue
+                    marks = json.dumps(c["marks"], ensure_ascii=False) if c["marks"] else ""
+                    for role, name, partner in (("LEADER", lead, follow), ("FOLLOWER", follow, lead)):
+                        at = by_place.get((0, role, place), [])
+                        hidden = [i for i in at if is_redacted(standing[i][2])]
+                        if (role, _key(name)) in known:
+                            pass
+                        elif len(at) == 1 and hidden and not is_redacted(name):
+                            e = standing[hidden[0]]   # hidden name at this place: take the sheet's
+                            standing[hidden[0]] = (e[0], e[1], name, e[3], e[4] if not is_redacted(e[4] or "x") else partner, e[5])
+                            other = "FOLLOWER" if role == "LEADER" else "LEADER"
+                            for i in by_place.get((0, other, place), []):  # the partner's entry names them too
+                                o = standing[i]
+                                if o[4] and is_redacted(o[4]):
+                                    standing[i] = (o[0], o[1], o[2], o[3], name, o[5])
+                        elif not at:
+                            standing.append((0, role, name, place, partner, ""))
+                            added += 1
+                        elif len(at) == 1 and not hidden:
+                            # the page has one dancer at this place under another name. The
+                            # same person spelled differently when the names are near-identical,
+                            # or when the partner matches and neither name appears anywhere on
+                            # the other source ("Jaffa -" / "David Jaffit", partner Emma Pearce);
+                            # otherwise the two sources just disagree -- leave the page alone
+                            page_name, page_partner = standing[at[0]][2], standing[at[0]][4]
+                            if _similar(page_name, name) or (
+                                    _similar(page_partner, partner, 0.999) and _plain(name) not in page_names
+                                    and _plain(page_name) not in sheet_names):
+                                extras[(0, role, _key(page_name))] = {"judge_marks": marks, "alt_name": name}
+                            continue
+                        else:
+                            continue
+                        known.add((role, _key(name)))
+                        extras[(0, role, _key(name))] = {"judge_marks": marks}
+            continue
+        for sec in sections:  # prelim/semi: one dancer per line, one section per role
+            role = _sheet_role(sec)
+            if not role:  # title in another language: the role most of its dancers have on the page
+                votes = Counter(s[1] for s in standing if _key(s[2]) in {_key(c["name"]) for c in sec["competitors"]})
+                top = votes.most_common(2)
+                if top and top[0][1] >= 3 and (len(top) == 1 or top[0][1] >= 3 * top[1][1]):
+                    role = top[0][0]
+            if not role:
+                continue
+            advanced = sum(1 for s in standing if s[1] == role and s[0] < idx)
+            cut = [c for c in sec["competitors"] if c["result"] in ("none", "alt")]
+            sheet_names = {_key(c["name"]) for c in sec["competitors"] if c["name"]}
+            sums = {}
+            for c in cut:
+                m = re.match(r"^\d+(?:\.\d+)?", str(c["sum"] or ""))
+                sums[c["bib"]] = float(m.group(0)) if m else None
+            for c in sec["competitors"]:
+                name = c["name"]
+                if not name or c["leader_name"] or c["follower_name"]:
+                    continue
+                marks = json.dumps(c["marks"], ensure_ascii=False) if c["marks"] else ""
+                cb = None
+                if c["result"] == "alt":
+                    m = re.search(r"(\d+)", c["result_raw"] or "")
+                    cb = "A%s" % (m.group(1) if m else "")
+                extra = {"judge_marks": marks, **({"callback": cb} if cb else {})}
+                if (role, _key(name)) not in known and c["result"] in ("none", "alt") and sums.get(c["bib"]) is not None:
+                    rank = advanced + 1 + sum(1 for b, v in sums.items() if v is not None and v > sums[c["bib"]])
+                    page_at = [s for s in standing if s[0] == idx and s[1] == role and s[3] == rank
+                               and _key(s[2]) not in sheet_names and not is_redacted(s[2])]
+                    if len(page_at) == 1:  # the page's own dancer at this rank, spelled differently?
+                        if _similar(page_at[0][2], name, 0.6):
+                            extras[(idx, role, _key(page_at[0][2]))] = dict(extra, alt_name=name)
+                        known.add((role, _key(name)))  # dissimilar: neither alternate nor added (no double count)
+                        continue
+                    standing.append((idx, role, name, rank, None, ""))
+                    known.add((role, _key(name)))
+                    added += 1
+                extras[(idx, role, _key(name))] = extra
+    return added
+
+
+def _apply_extras(row, round_idx, role_word, name, extras, fallback=None):
+    role_key = {"leaders": "LEADER", "followers": "FOLLOWER"}.get(role_word, role_word)
+    e = extras.get((round_idx, role_key, _key(name)))
+    if fallback:  # a couple row: alternate spellings for both partners, "leader and follower"
+        f = extras.get((round_idx, fallback[0], _key(fallback[1])))
+        if (e or {}).get("alt_name") or (f or {}).get("alt_name"):
+            row["alt_competitors"] = "%s and %s" % ((e or {}).get("alt_name") or name,
+                                                    (f or {}).get("alt_name") or fallback[1])
+        e = e or f  # the follower's name may match where the leader's doesn't
+    elif e and e.get("alt_name"):
+        row["alt_competitors"] = e["alt_name"]
+    if e:
+        row["judge_marks"] = e.get("judge_marks") or row["judge_marks"]
+        if e.get("callback") and row["callback"] == "N":
+            row["callback"] = e["callback"]
+    return row
+
+
 def process_contest(event_name, event_date, url, contest, rows_out, rej):
     """Emit every row for one contest (any divisionType) -- see module
     docstring for the partner-per-entry / carry-forward-is-always-
@@ -183,6 +398,11 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
                 other_role = "FOLLOWER" if role == "LEADER" else "LEADER"
                 standing.append((idx, other_role, partner, rank, name, am_side))
 
+    extras = {}
+    if SHEETS and div_type == "RANDOM_PARTNER" and not is_switch:
+        n_added = complete_from_sheets(rounds, standing, extras)
+        ADDED[div_type] += n_added
+
     for round_idx, label in enumerate(labels):
         own_round = [s for s in standing if s[0] == round_idx]
         carried_forward = [s for s in standing if s[0] < round_idx]
@@ -222,21 +442,21 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
                 seen_couples.add(couple_key)
                 leader = name if role == "LEADER" else partner
                 follower = partner if role == "LEADER" else name
-                rows_out.append({
+                rows_out.append(_apply_extras({
                     "event": event_name, "event_date": event_date,
                     "division": base_div, "division_type": div_type, "round": label, "role": "couple",
                     "place": rank, "competitors": "%s and %s" % (leader, follower),
                     "callback": own_callback, "proam_amateur": am_side,
                     "judge_marks": "", "source_url": url,
-                })
+                }, round_idx, "LEADER", leader, extras, ("FOLLOWER", follower)))
             else:
-                rows_out.append({
+                rows_out.append(_apply_extras({
                     "event": event_name, "event_date": event_date,
                     "division": base_div, "division_type": div_type, "round": label,
                     "role": ROLE_WORD[role], "place": rank, "competitors": name,
                     "callback": own_callback,
                     "judge_marks": "", "source_url": url,
-                })
+                }, round_idx, ROLE_WORD[role], name, extras))
 
         for elim, role, name, rank, partner, am_side in carried_forward:
             # `place=1`, not this person's eventual overall standing rank
@@ -273,13 +493,13 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
                     "judge_marks": "", "source_url": url,
                 })
             else:
-                rows_out.append({
+                rows_out.append(_apply_extras({
                     "event": event_name, "event_date": event_date,
                     "division": base_div, "division_type": div_type, "round": label,
                     "role": ROLE_WORD[role], "place": 1, "competitors": name,
                     "callback": "Y",
                     "judge_marks": "", "source_url": url,
-                })
+                }, round_idx, ROLE_WORD[role], name, extras))
 
 
 def main():
@@ -291,6 +511,8 @@ def main():
     rows_out = []
     rej = Counter()
     events_no_date = 0
+    SHEETS.update(load_sheets())
+    print("round scoresheets loaded: %d rounds" % len(SHEETS), flush=True)
 
     for fn in sorted(files, key=lambda s: int(s.split(".")[0])):
         rec = json.load(open(os.path.join(CACHE, fn), encoding="utf-8"))
@@ -319,6 +541,7 @@ def main():
         for (ev, div, why, u), c in sorted(rej.items())])
 
     catalog.save("dc_results", rows_out)
+    print("competitors added from round scoresheets: %d" % sum(ADDED.values()), flush=True)
 
     # one row per distinct event instance (native id = the numeric eventId)
     editions = OrderedDict()

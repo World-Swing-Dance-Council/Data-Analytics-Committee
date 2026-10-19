@@ -704,6 +704,16 @@ SLOTS_FN = {
 }
 
 
+def alt_fallback(identity, raw_name, alt, aliases):
+    """A provisional n: identity tries the scoresheet's alternate spelling
+    (DECISIONS.md [121]); kept when that spelling resolves to a wscid."""
+    if identity.startswith("n:") and alt.get(norm_name(raw_name or "")):
+        alt_identity = resolve_identity(alt[norm_name(raw_name)], aliases)
+        if not alt_identity.startswith("n:") and alt_identity != "redacted":
+            return alt_identity
+    return identity
+
+
 def resolve_identity(raw_name, aliases):
     name = norm_name(raw_name)
     if is_redacted(raw_name):
@@ -757,14 +767,26 @@ def main():
                 couple = split_couple(row["competitors"] or "")
                 printed = {n: w for n, w in zip(couple or [norm_name(row["competitors"] or "")],
                                                  row["wsdc_ids"]) if w}
+            # danceconvention: the round scoresheet's spelling of a name the page
+            # spells differently -- tried only when the page's spelling doesn't
+            # resolve to a wscid (DECISIONS.md [121])
+            alt = {}
+            if row.get("alt_competitors"):
+                page, sheet = split_couple(row["competitors"] or ""), split_couple(row["alt_competitors"])
+                pairs = zip(page, sheet) if page and sheet else [(norm_name(row["competitors"] or ""),
+                                                                   norm_name(row["alt_competitors"]))]
+                alt = {p: s for p, s in pairs if p != s}
             # an optional 8th field is `proam_side` (DECISIONS.md [94])
             for bucket, level, role, place, raw_name, callback, partner_raw_name, *side in slots_fn(row):
                 identity = explicit_id(raw_name, resolve_identity(raw_name, aliases),
                                        printed, contradicted, native_id)
+                identity = alt_fallback(identity, raw_name, alt, aliases)
                 name_key = norm_name(raw_name) if raw_name else ""
                 seen = (printed.get(name_key), (native_id, name_key, printed.get(name_key)) in contradicted)
                 partner_identity = (explicit_id(partner_raw_name, resolve_identity(partner_raw_name, aliases),
                                                 printed, contradicted, native_id) if partner_raw_name else "")
+                if partner_raw_name:
+                    partner_identity = alt_fallback(partner_identity, partner_raw_name, alt, aliases)
                 if partner_identity and partner_identity != "redacted" and partner_identity == identity:
                     # partner_of() already ruled out the two RAW NAME
                     # strings being identical -- this is a different,

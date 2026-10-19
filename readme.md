@@ -308,7 +308,8 @@ Per-source scrape + clean (any order, independent of each other):
 
 ```
 py 01_raw/eepro_scrape.py               && py 02_intermediate/eepro_clean.py
-py 01_raw/dc_scrape.py                  && py 02_intermediate/dc_clean.py
+py 01_raw/dc_scrape.py && py 01_raw/dc_scores_scrape.py inventory && py 01_raw/dc_scores_scrape.py harvest \
+    && py 02_intermediate/dc_scores_clean.py && py 02_intermediate/dc_clean.py   # scoresheets: DECISIONS.md [121]
 py 01_raw/sd_scrape.py                  && py 02_intermediate/sd_clean.py
 py 01_raw/wdr_discover.py && py 01_raw/wdr_scrape.py && py 02_intermediate/wdr_clean.py
 py 01_raw/wsdc_scrape.py                && py 02_intermediate/wsdc_clean.py

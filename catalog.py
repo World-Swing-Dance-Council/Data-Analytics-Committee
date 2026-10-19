@@ -81,7 +81,8 @@ DATASETS = {
     "dc_results": ("02_intermediate", "danceconvention", {
         "event": STR, "event_date": DATE, "division": STR, "division_type": STR, "round": STR, "role": STR,
         "place": INT, "competitors": STR, "callback": STR, "judge_marks": STR, "source_url": STR,
-        "proam_amateur": STR}),  # couple rows of PROAM_* contests: "leader"/"follower", the amateur's side
+        "proam_amateur": STR,  # couple rows of PROAM_* contests: "leader"/"follower", the amateur's side
+        "alt_competitors": STR}),  # the round scoresheet's spelling, where it differs ([121]); same form as competitors
     "dc_event_editions": ("02_intermediate", "danceconvention", EDITIONS_BY_DATE),
     "dc_rejections": ("02_intermediate", "danceconvention", REJECTIONS),
 
@@ -104,6 +105,25 @@ DATASETS = {
         "wscid": STR, "first_name": STR, "last_name": STR, "dominate_role": STR, "non_dominate_role": STR,
         "dominate_required": STR, "dominate_allowed": STR, "dominate_role_highest_level": STR,
         "non_dominate_role_highest_level": STR, "is_pro": BOOL, "recent_year": INT}),
+    # danceconvention scoresheet PDFs, parsed (02_intermediate/dc_scores_clean.py, DECISIONS.md [121])
+    "dc_score_sections": ("02_intermediate", "danceconvention_scores", {
+        "pdf_id": INT, "section_index": INT, "event_id": STR, "contest_id": STR, "contest_name": STR,
+        "division_type": STR, "round_id": STR, "round_name": STR, "is_final": BOOL,
+        "section_title": STR, "event_name": STR, "score_legend": STR, "judge_count": INT,
+        "judges": STR, "n_competitors": INT, "n_pages": INT, "omits_no_marks": BOOL,
+        "parse_status": STR, "fail_reason": STR}),
+    "dc_score_competitors": ("02_intermediate", "danceconvention_scores", {
+        "pdf_id": INT, "section_index": INT, "event_id": STR, "round_id": STR, "bib": INT,
+        "name": STR,           # finals: "leader|follower"
+        "leader_name": STR, "follower_name": STR,
+        "sum": STR,            # prelim mark total, as printed
+        "result_raw": STR,
+        "result": STR,         # finals: the place; prelims: callback / alt / none
+        "matrix": STR,         # finals: the relative-placement tally, pipe-joined
+        "field_size": INT}),
+    "dc_score_marks": ("02_intermediate", "danceconvention_scores", {
+        "pdf_id": INT, "section_index": INT, "event_id": STR, "round_id": STR, "bib": INT,
+        "judge_initials": STR, "judge_name": STR, "mark_raw": STR, "mark_num": FLOAT}),
     "wsdc_placements": ("02_intermediate", "wsdc_registry", {
         "wscid": STR, "role": STR, "dance_style": STR, "division_abbr": STR, "division_name": STR,
         "event_id": STR, "event_name": STR, "event_location": STR,

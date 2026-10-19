@@ -4369,3 +4369,62 @@ in `results` via the WSDC-only row). Effect: 526 merged across 158
 editions (52 more matched on placing but their partners disagree -- left
 alone); `results` 696,450 -> 695,924; hidden-name finalists in WSDC
 divisions 1,412 -> 886.
+
+**[121]** 2026-10-19 — **danceconvention round scoresheets harvested, parsed
+and used to complete each Jack & Jill round (supersedes [2]).** Todd found
+Odyssey West Coast Swing 2024's Novice final and prelims missing
+competitors and pointed at the round's scoresheet PDF. danceconvention's
+results page is not the whole record: its final listed 5 of 10 couples,
+and its prelim only some of the dancers not called back; the scoresheet
+(`/eventdirector/en/roundscores/<roundId>.pdf`) has everyone, with every
+judge's mark, alternates, and the names the page hides. [2] had declined
+the PDFs as too costly to parse; wcs_elo has since solved it, so it was
+ported:
+  - `01_raw/dc_scores_scrape.py` (from wcs_elo's dc_scores_scrape.py):
+    queue built from our event caches, 1 request/s, backoff, per-resource
+    403s recorded (2013-era sheets), canary probe against a site-wide
+    block. 3,338 sheets queued, 3,324 fetched (225.7 MB, ~72 min), 14
+    refused -- all 2013-era.
+  - `02_intermediate/dc_scores_clean.py`: wcs_elo's parser ported
+    UNCHANGED (column rebinning by header x-position; finals 3 lines per
+    couple; layout told structurally, never from localized titles) into
+    `dc_score_sections` / `dc_score_competitors` / `dc_score_marks`. New
+    dependency: pdfplumber. 4,342 of 4,463 sections parse cleanly (97.3%;
+    Jack & Jill 98.4%); 121 fail with a recorded reason (no-legend 63,
+    row-pattern 30, ...) and those rounds keep page data only. 77,714
+    competitors, 379,815 marks.
+  - `dc_clean.py` completes each Jack & Jill (RANDOM_PARTNER) round's
+    `standing` from its sheet before emitting rows, so added finalists
+    flow into earlier rounds as callbacks like page finalists: a sheet
+    couple missing from the final is added at its place; a hidden-name
+    final entry takes the sheet's names; a prelim/semi dancer not called
+    back and missing from the page is added, ranked as the page ranks
+    (everyone who advanced + their position by judges' total, ties
+    shared -- reproduces Odyssey's 11, 12, 12, 14, 15 and continues 16,
+    16, 16, 19); alternates become A1/A2 instead of N; matched rows get
+    `judge_marks` JSON (blank on prelim couple rows, which can't hold two
+    people's marks). Prelim roles from the section title (English
+    Leaders/Followers, Russian Партнеры/Партнерши, French
+    Cavaliers/Cavalières), else the role most of its dancers hold on the
+    page.
+  - Names on the page are kept; where the sheet spells a dancer
+    differently, the sheet's spelling goes in new `alt_competitors` (Todd:
+    keep it to catch missed identity matches), and `normalize_sources.py`
+    tries it only when the page spelling doesn't resolve to a wscid
+    (partners too). Guards, each found by reading every alternate: a final
+    sheet listing couples FOLLOWER first (some events do) is detected per
+    sheet and flipped; at one place, names count as one person only when
+    near-identical after dropping accents/marks, or when the partner
+    matches and neither name appears anywhere on the other source ("Jaffa
+    -" / "David Jaffit") -- page and sheet that simply disagree on a
+    partner (Mateusz Karabela's at 3rd) are left alone; a prelim dancer
+    spelled differently counts as the page's dancer at that rank only if
+    the names are similar, else is neither aliased nor added (no double
+    count).
+Effect: danceconvention rows 109,316 -> 112,747 (+2,754 competitors the
+pages omitted); hidden names 8,311 -> 6,237; 41,093 rows with judge marks
+(were 0); 2,567 alternates; Odyssey's Novice final 1-10 with places and
+WSDC points (6-10 had been WSDC "F" only). [120]'s hidden-name merges fall
+526 -> 83 and [119]'s WSDC-sized finals 21 -> 6, as the sheets now fill
+those finals themselves. `results` 695,924 -> 698,981; new unresolved
+(`n:`) danceconvention rows +2,559, mostly prelim dancers with no WSDC id.

@@ -4232,3 +4232,18 @@ Jonsson 40 and 38 split between his namesakes) and 1,239 remain, across
 WSDC (`results` 696,621 -> 696,453). A dancer can now carry two wscids
 across their rows where WSDC itself registered them twice -- the
 `likely_duplicate_registration` hint still flags those for WSDC.
+
+**[112]** 2026-10-19 — **Data quality outputs gathered into one folder,
+named by provenance.** Todd: for easier exploration, put every data
+quality output in one folder (the data root's "Review Lists", renamed
+"Data Quality Checks"), each named for where it comes from. `catalog.py`'s
+REVIEW_DATASETS -- the 5 `*_rejections`, `scoring_software_unmatched`,
+`event_crosswalk_unmatched`, `dancer_aliases_conflicts`, `merge_conflicts`,
+`contested_rows_unresolved` -- now resolve to `Data Quality Checks/
+<layer>_<folder>_<name>.parquet` (+ .csv), e.g.
+`03_primary_merge_merge_conflicts.csv`, so every pipeline run writes there
+and every reader (normalize_sources reads the conflicts; the notebooks load
+by dataset name) follows. Existing files moved, not regenerated. The
+one-off Pro-Am review list ([90]/[95]) moved there as
+`03_primary_merge_proam_unresolved_couples.csv` (built from `results`;
+no script regenerates it). "Review Lists" removed.

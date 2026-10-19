@@ -186,9 +186,23 @@ def schema(name):
     return DATASETS[name][2]
 
 
+# Data quality outputs -- rejections, unmatched lists, conflicts -- all live in
+# one folder for review instead of beside their stage's data, each named with
+# its provenance: <layer>_<folder>_<name>, e.g.
+# "Data Quality Checks/03_primary_merge_merge_conflicts.csv" (Todd's request).
+REVIEW_DIR = "Data Quality Checks"
+REVIEW_DATASETS = {
+    "eepro_rejections", "dc_rejections", "sd_rejections", "wdr_rejections", "wsdc_rejections",
+    "scoring_software_unmatched", "event_crosswalk_unmatched", "dancer_aliases_conflicts",
+    "merge_conflicts", "contested_rows_unresolved",
+}
+
+
 def path(name, fmt="parquet"):
     """Full path to a dataset's file (fmt "parquet" or "csv"), creating its folder."""
     layer, folder, _ = DATASETS[name]
+    if name in REVIEW_DATASETS:
+        return os.path.join(config.dest_dir(REVIEW_DIR), "%s_%s_%s.%s" % (layer, folder, name, fmt))
     return os.path.join(config.dest_dir(layer, folder), "%s.%s" % (name, fmt))
 
 

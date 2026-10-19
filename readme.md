@@ -42,6 +42,8 @@ paths below are relative to it.
 2. `02_intermediate/<source>_clean.py` — data root's `01_raw/<source>/` → `02_intermediate/<source>/` (`<source>_results.csv`, `<source>_event_editions.csv`)
 3. `01_raw/fetch_wsdc_results_forms.py` and `01_raw/fetch_wsdc_mysql_backup.py` — sync the WSDC shared drive's files to the data root's `01_raw/wsdc_results_forms/` and `01_raw/wsdc_mysql_backup/` (incremental — only new/changed files are copied)
 4. `02_intermediate/extract_scoring_software.py` and `02_intermediate/load_wsdc_clone_backup.py` — process the local `01_raw/` copy, write to the data root's `02_intermediate/wsdc_results_forms/` and `02_intermediate/wsdc_mysql_backup/`
+
+Every stage's data quality output (rejections, unmatched lists, conflicts) is written to one folder, the data root's `Data Quality Checks/`, named with its provenance — e.g. `03_primary_merge_merge_conflicts.csv` ([DECISIONS.md](DECISIONS.md) [112]).
 5. `03_primary/crosswalks/event_crosswalk.py` — match scraped events to WSDC editions
 6. `03_primary/crosswalks/dancer_identity.py` — resolve scraped names to WSDC dancer ids
 7. `03_primary/merge/normalize_sources.py` — normalize all 4 scraped sources into one common schema

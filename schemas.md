@@ -394,6 +394,7 @@ One row per distinct scraped name with a resolved WSDC dancer id (`dancer_identi
 | `raw_division` / `round` / `role` / `place` | text / text / text / integer | The row. |
 | `partner_name` | text | Partner, when known. |
 | `source` / `source_url` | text | Where it was scraped. |
+| `reason` | text | Why the row states no usable wscid, in two parts: what scoring.dance printed beside the name (or that the platform prints no ids), and what WSDC records for that final placing (or that WSDC records finals only, the event isn't matched to WSDC, nobody/a tie/someone else holds the placing). |
 
 ### dancer_aliases_conflicts
 

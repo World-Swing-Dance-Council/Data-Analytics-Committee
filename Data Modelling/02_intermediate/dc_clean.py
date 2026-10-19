@@ -147,11 +147,17 @@ def event_name_date(rec):
 #     ranked the page's own way: everyone who advanced, plus their position by
 #     judges' total among those cut, ties shared (reproduces the page's ranks);
 #   - alternates' callback becomes A1/A2.. (the page only says N), and every
-#     matched row carries its judges' marks as judge_marks JSON.
+#     matched row carries its judges' marks as judge_marks JSON;
+#   - sheet lines are matched to page dancers by name across scripts and
+#     spellings (Cyrillic transliterated; one-to-one; callback must agree), and a
+#     sheet that omits dancers with no Yes/Alternate marks gives the page dancers
+#     it left out every judge's NO mark (DECISIONS.md [124]).
 # Names already on the page are kept as they are -- sheets fill only hidden or
 # missing dancers. A round without a cleanly parsed sheet is left as before.
 SHEETS = {}  # round_id -> [section dicts]
 ADDED = Counter()  # competitors added from scoresheets
+FILLED = Counter()  # hidden prelim names filled from a sheet
+ZEROED = Counter()  # page dancers given NO marks by a sheet that leaves them out
 
 
 def load_sheets():
@@ -178,17 +184,127 @@ def _key(name):
     return re.sub(r"\s+", " ", str(name or "").strip().lower())
 
 
+# Russian-language sheets print names in Cyrillic while the results page prints
+# them in Latin letters ("Владимир Протасов" / "Vladimir Protasov"), so names are
+# compared transliterated (DECISIONS.md [124])
+CYRILLIC = dict(zip("абвгдеёжзийклмнопрстуфхцчшщъыьэюяіїєґ",
+                    ["a", "b", "v", "g", "d", "e", "e", "zh", "z", "i", "y", "k", "l", "m", "n", "o", "p",
+                     "r", "s", "t", "u", "f", "kh", "ts", "ch", "sh", "shch", "", "y", "", "e", "yu", "ya",
+                     "i", "yi", "ye", "g"]))
+
+
+def _is_cyrillic(name):
+    return bool(re.search(r"[Ѐ-ӿ]", str(name or "")))
+
+
 def _plain(name):
-    """Name with accents, apostrophes and transliteration marks dropped ("Olʹga" -> "olga")."""
-    s = unicodedata.normalize("NFKD", str(name or ""))
+    """Name in plain Latin letters: accents, apostrophes and transliteration marks
+    dropped ("Olʹga" -> "olga"), Cyrillic transliterated ("Ольга" -> "olga")."""
+    s = str(name or "").lower()
+    if _is_cyrillic(s):
+        s = "".join(CYRILLIC.get(ch, ch) for ch in s)
+    s = unicodedata.normalize("NFKD", s)
     s = "".join(ch for ch in s if not unicodedata.combining(ch))
-    s = re.sub(r"[\u02b9\u02bc'`’]", "", s.lower())
-    return re.sub(r"[^a-z0-9\u0400-\u04ff]+", " ", s).strip()
+    s = re.sub(r"[ʹʼ'`’]", "", s)
+    return re.sub(r"[^a-z0-9]+", " ", s).strip()
+
+
+def _skeleton(plain):
+    """Spelling-insensitive form: transliteration choices (y/j/i, kh/h, ks/x) and
+    doubled letters folded together ("yuriy lyubomirskiy" ~ "yuri lubomirski")."""
+    s = re.sub(r"kh", "h", plain)
+    s = re.sub(r"ks", "x", s)
+    s = re.sub(r"[yji]+", "i", s)
+    s = re.sub(r"iu", "u", s)
+    return re.sub(r"(\w)\1+", r"\1", s)
+
+
+def _name_sim(a, b):
+    """0..1 likeness of two names, in either script and either name order."""
+    pa, pb = _plain(a), _plain(b)
+    if not pa or not pb:
+        return 0.0
+    if pa == pb:
+        return 1.0
+    best = 0.0
+    sa, sb = _skeleton(pa), _skeleton(pb)
+    for x, y in ((pa, pb), (sa, sb), (" ".join(sorted(sa.split())), " ".join(sorted(sb.split())))):
+        sm = difflib.SequenceMatcher(None, x, y)
+        if sm.real_quick_ratio() > best and sm.quick_ratio() > best:
+            best = max(best, sm.ratio())
+    return best
 
 
 def _similar(a, b, cutoff=0.85):
-    pa, pb = _plain(a), _plain(b)
-    return bool(pa and pb) and (pa == pb or difflib.SequenceMatcher(None, pa, pb).ratio() >= cutoff)
+    return _name_sim(a, b) >= cutoff
+
+
+def _parts_alike(a, b, cutoff=0.65):
+    """Every part of the shorter name resembles some part of the other -- so a
+    shared first name alone can't pair "Mikhail Popov" with "Mikhail Petrov"."""
+    ta, tb = _skeleton(_plain(a)).split(), _skeleton(_plain(b)).split()
+    if not ta or not tb:
+        return False
+    if len(ta) > len(tb):
+        ta, tb = tb, ta
+    return all(max(difflib.SequenceMatcher(None, x, y).ratio() for y in tb) >= cutoff for x in ta)
+
+
+def _alt(sheet_name, page_name):
+    """The sheet's spelling as an alternate for the page's -- only a Latin-letter
+    one that differs (a Cyrillic spelling doesn't help identity matching)."""
+    if _is_cyrillic(sheet_name) or _plain(sheet_name) == _plain(page_name):
+        return None
+    return sheet_name
+
+
+def _status_ok(result, advanced):
+    """Can a sheet line with this result be the page dancer who did (not) advance?"""
+    if result == "callback":
+        return advanced
+    if result == "none":
+        return not advanced
+    return True  # alternates (sometimes promoted) and anything unrecognised
+
+
+def _pair(comps, field, idx, cutoff=0.8):
+    """Sheet lines -> the page dancers they are, one-to-one: exact names first,
+    then the most alike remaining pairs (>= cutoff) whose callback agrees with the
+    page. `comps` are (key, name, result); returns {key: standing entry}."""
+    out, used = {}, set()
+    by_key = {}
+    for i, s in enumerate(field):
+        by_key.setdefault(_key(s[2]), []).append(i)
+    for k, name, _ in comps:
+        for i in by_key.get(_key(name), []):
+            if i not in used:
+                out[k] = field[i]
+                used.add(i)
+                break
+    cands = []
+    for k, name, result in comps:
+        if k in out or not name:
+            continue
+        for i, s in enumerate(field):
+            if i not in used and _status_ok(result, s[0] < idx):
+                sc = _name_sim(name, s[2])
+                if sc >= cutoff and _parts_alike(name, s[2]):
+                    cands.append((sc, k, i))
+    for sc, k, i in sorted(cands, key=lambda c: -c[0]):
+        if k not in out and i not in used:
+            out[k] = field[i]
+            used.add(i)
+    return out
+
+
+def _no_mark(section):
+    """{judge: the legend's NO mark} for a sheet that leaves out dancers with no
+    Yes/Alternate marks, or None when the legend doesn't say what NO is."""
+    m = re.search(r"(\d+)\s*=\s*NO\b", section.get("score_legend") or "", re.I)
+    judges = [j.split("=", 1) for j in (section.get("judges") or "").split("|") if j]
+    if not m or not judges:
+        return None
+    return {(j[1] if len(j) == 2 and j[1] else j[0]): m.group(1) for j in judges}
 
 
 def _orient(sections, standing, idx=0):
@@ -198,61 +314,160 @@ def _orient(sections, standing, idx=0):
     page = {}
     for s in standing:
         if s[0] == idx and s[4]:
-            page.setdefault(s[3], set()).add((s[1], _plain(s[2])))
+            page.setdefault(s[3], []).append((s[1], s[2]))
     for sec in sections:
         straight = swapped = 0
         for c in sec["competitors"]:
-            p = page.get(int(c["result"]) if str(c["result"] or "").isdigit() else None, set())
-            lead, follow = _plain(c["leader_name"]), _plain(c["follower_name"])
-            straight += ("LEADER", lead) in p or ("FOLLOWER", follow) in p
-            swapped += ("LEADER", follow) in p or ("FOLLOWER", lead) in p
+            p = page.get(int(c["result"]) if str(c["result"] or "").isdigit() else None, [])
+            lead, follow = c["leader_name"], c["follower_name"]
+
+            def on_page(role, name):
+                return any(r == role and _similar(n, name, 0.9) for r, n in p)
+            straight += on_page("LEADER", lead) or on_page("FOLLOWER", follow)
+            swapped += on_page("LEADER", follow) or on_page("FOLLOWER", lead)
         if swapped > straight:
             for c in sec["competitors"]:
                 c["leader_name"], c["follower_name"] = c["follower_name"], c["leader_name"]
 
 
+def _sums(comps, sec, couples=False):
+    """bib -> judges' total for each line not called back (None when unreadable),
+    scored so that HIGHER is better: sheets marking "1 = YES, 3 = NO" rank by the
+    lowest total, so theirs are negated."""
+    legend = sec.get("score_legend") or ""
+    yes, no = re.search(r"(\d+)\s*=\s*YES", legend, re.I), re.search(r"(\d+)\s*=\s*NO\b", legend, re.I)
+    sign = -1 if yes and no and float(yes.group(1)) < float(no.group(1)) else 1
+    out = {}
+    for c in comps:
+        if c["result"] not in ("none", "alt"):
+            continue
+        m = re.match(r"^\d+(?:\.\d+)?", str(c["sum"] or ""))
+        out[c["bib"]] = sign * float(m.group(0)) if m else None
+    return out
+
+
+def _extra(c):
+    """A sheet line's judge marks, plus A1/A2.. for an alternate (the page only says N)."""
+    extra = {"judge_marks": json.dumps(c["marks"], ensure_ascii=False) if c["marks"] else ""}
+    if c["result"] == "alt":
+        m = re.search(r"(\d+)", c["result_raw"] or "")
+        extra["callback"] = "A%s" % (m.group(1) if m else "")
+    return extra
+
+
 def _couple_prelim(idx, sec, standing, known, extras, am):
-    """A prelim/semi sheet of COUPLES (Strictly, Pro-Am, fixed couples): add the
-    couples the page lacks that weren't called back, ranked the page's way (couples
-    who advanced + their position by judges' total, ties shared), and give both
-    partners the couple's marks. Returns how many dancers were added."""
+    """A prelim/semi sheet of COUPLES (Strictly, Pro-Am, fixed couples). Each sheet
+    couple is matched to the page's couple by either partner's name (transliterated,
+    spelling variants allowed -- _pair) and both partners get the couple's marks.
+    Couples the page lacks that weren't called back are added, ranked the page's
+    way (couples who advanced + their position by judges' total, ties shared).
+    Returns how many dancers were added."""
     _orient([sec], standing, idx)
     advanced = sum(1 for s in standing if s[1] == "LEADER" and s[0] < idx)
-    sums = {}
-    for c in sec["competitors"]:
-        m = re.match(r"^\d+(?:\.\d+)?", str(c["sum"] or ""))
-        sums[c["bib"]] = float(m.group(0)) if m and c["result"] in ("none", "alt") else None
-    sheet_names = {_plain(n) for c in sec["competitors"] for n in (c["leader_name"], c["follower_name"]) if n}
+    comps = [c for c in sec["competitors"] if c["leader_name"] and c["follower_name"]]
+    sums = _sums(comps, sec)
+    field = {r: [s for s in standing if s[0] <= idx and s[1] == r and not is_redacted(s[2])]
+             for r in ("LEADER", "FOLLOWER")}
+    # prelim lines carry no place for _orient to go by, so orient by names: a sheet
+    # whose first-named partners are mostly the page's followers is follower-first
+    names = {r: {_plain(s[2]) for s in field[r]} for r in field}
+    straight = sum(_plain(c["leader_name"]) in names["LEADER"] or _plain(c["follower_name"]) in names["FOLLOWER"] for c in comps)
+    swapped = sum(_plain(c["leader_name"]) in names["FOLLOWER"] or _plain(c["follower_name"]) in names["LEADER"] for c in comps)
+    if swapped > straight:
+        for c in comps:
+            c["leader_name"], c["follower_name"] = c["follower_name"], c["leader_name"]
+    lp = _pair([(j, c["leader_name"], c["result"]) for j, c in enumerate(comps)], field["LEADER"], idx)
+    fp = _pair([(j, c["follower_name"], c["result"]) for j, c in enumerate(comps)], field["FOLLOWER"], idx)
+    matched = {(s[1], _key(s[2])) for s in list(lp.values()) + list(fp.values())}
     added = 0
-    for c in sec["competitors"]:
+    for j, c in enumerate(comps):
         lead, follow = c["leader_name"], c["follower_name"]
-        if not lead or not follow:
-            continue
-        marks = json.dumps(c["marks"], ensure_ascii=False) if c["marks"] else ""
-        extra = {"judge_marks": marks}
-        if c["result"] == "alt":
-            m = re.search(r"(\d+)", c["result_raw"] or "")
-            extra["callback"] = "A%s" % (m.group(1) if m else "")
-        if ("LEADER", _key(lead)) in known or ("FOLLOWER", _key(follow)) in known:
-            for role, name in (("LEADER", lead), ("FOLLOWER", follow)):
-                extras[(idx, role, _key(name))] = extra
+        extra = _extra(c)
+        if j in lp or j in fp:
+            for role, p, sheet in (("LEADER", lp.get(j), lead), ("FOLLOWER", fp.get(j), follow)):
+                if p:
+                    extras[(idx, role, _key(p[2]))] = dict(extra, alt_name=_alt(sheet, p[2]))
             continue
         if sums.get(c["bib"]) is None:
             continue  # called back but not on the page: a page/sheet mismatch -- leave it
         rank = advanced + 1 + sum(1 for v in sums.values() if v is not None and v > sums[c["bib"]])
-        page_at = [s for s in standing if s[0] == idx and s[1] == "LEADER" and s[3] == rank
-                   and _plain(s[2]) not in sheet_names and not is_redacted(s[2])]
+        page_at = [s for s in field["LEADER"] if s[0] == idx and s[3] == rank and ("LEADER", _key(s[2])) not in matched]
         if page_at:  # the page has an unmatched couple at this rank: same couple spelled differently, or a mismatch
             p = page_at[0]
             if len(page_at) == 1 and (_similar(p[2], lead, 0.6) or _similar(p[4], follow, 0.6)):
-                extras[(idx, "LEADER", _key(p[2]))] = dict(extra, alt_name=lead)
-                extras[(idx, "FOLLOWER", _key(p[4]))] = dict(extra, alt_name=follow)
+                extras[(idx, "LEADER", _key(p[2]))] = dict(extra, alt_name=_alt(lead, p[2]))
+                if p[4]:
+                    extras[(idx, "FOLLOWER", _key(p[4]))] = dict(extra, alt_name=_alt(follow, p[4]))
+                matched.add(("LEADER", _key(p[2])))
             continue
+        if ("LEADER", _key(lead)) in known or ("FOLLOWER", _key(follow)) in known:
+            continue  # danced an earlier round on the page but not this one: a mismatch
         for role, name, partner in (("LEADER", lead, follow), ("FOLLOWER", follow, lead)):
             standing.append((idx, role, name, rank, partner, am))
             known.add((role, _key(name)))
             extras[(idx, role, _key(name))] = extra
         added += 2
+    return added
+
+
+def _individual_prelim(idx, sec, role, standing, known, extras, am):
+    """A prelim/semi section of one role, one dancer per line (Jack & Jill). Each
+    sheet dancer is matched to the page dancer they are (_pair: exact name, else
+    transliterated / spelling variant whose callback agrees) and that page row gets
+    their marks. A dancer the page lacks who wasn't called back is added, ranked the
+    page's way -- unless an unmatched page dancer already holds that rank, who then
+    takes the sheet's marks when the names are alike (else neither is touched), or
+    a hidden page dancer at that rank, who takes the sheet's name.
+    A sheet that leaves out dancers with no Yes/Alternate marks, once every one of
+    its lines not called back is accounted for, gives each page dancer cut here that it left out the
+    NO mark from every judge (DECISIONS.md [124]). Returns how many were added."""
+    advanced = sum(1 for s in standing if s[1] == role and s[0] < idx)
+    comps = [c for c in sec["competitors"] if c["name"] and not c["leader_name"] and not c["follower_name"]]
+    sums = _sums(comps, sec)
+    field = [s for s in standing if s[0] <= idx and s[1] == role and not is_redacted(s[2])]
+    pairs = _pair([(j, c["name"], c["result"]) for j, c in enumerate(comps)], field, idx)
+    matched = {_key(p[2]) for p in pairs.values()}
+    added = unresolved = 0
+    for j, c in enumerate(comps):
+        name, extra = c["name"], _extra(c)
+        p = pairs.get(j)
+        if p:
+            extras[(idx, role, _key(p[2]))] = dict(extra, alt_name=_alt(name, p[2]))
+            continue
+        if sums.get(c["bib"]) is None:
+            # called back (or no total) but not on the page: a mismatch. Only a line NOT
+            # called back could be a cut page dancer spelled beyond recognition
+            unresolved += c["result"] != "callback"
+            continue
+        rank = advanced + 1 + sum(1 for v in sums.values() if v is not None and v > sums[c["bib"]])
+        page_at = [s for s in field if s[0] == idx and s[3] == rank and _key(s[2]) not in matched]
+        if page_at:
+            if len(page_at) == 1 and _similar(page_at[0][2], name, 0.6):
+                extras[(idx, role, _key(page_at[0][2]))] = dict(extra, alt_name=_alt(name, page_at[0][2]))
+                matched.add(_key(page_at[0][2]))
+            else:
+                unresolved += 1  # can't tell which page dancer this is: touch neither
+            continue
+        if (role, _key(name)) in known:
+            unresolved += 1  # on the page, but not in this round's field: a mismatch
+            continue
+        hidden = [i for i, s in enumerate(standing) if s[0] == idx and s[1] == role and s[3] == rank and is_redacted(s[2])]
+        if hidden:  # the page hides a dancer at this rank: that's them -- take the sheet's name, as finals do
+            e = standing[hidden[0]]
+            standing[hidden[0]] = (e[0], e[1], name, e[3], e[4], e[5])
+            FILLED[role] += 1
+        else:
+            standing.append((idx, role, name, rank, None, role.lower() if am else ""))
+            added += 1
+        known.add((role, _key(name)))
+        extras[(idx, role, _key(name))] = extra
+    no = _no_mark(sec) if sec.get("omits_no_marks") and not unresolved else None
+    if no:  # every line not called back is accounted for: the dancers cut here still unmatched were left off
+        zero = json.dumps(no, ensure_ascii=False)
+        for s in standing:
+            if s[0] == idx and s[1] == role and _key(s[2]) not in matched and (idx, role, _key(s[2])) not in extras:
+                extras[(idx, role, _key(s[2]))] = {"judge_marks": zero}
+                ZEROED[role] += 1
     return added
 
 
@@ -332,49 +547,64 @@ def complete_from_sheets(rounds, standing, extras):
                         known.add((role, _key(name)))
                         extras[(0, role, _key(name))] = {"judge_marks": marks}
             continue
-        for sec in sections:  # prelim/semi: one dancer per line, one section per role
-            if any(c["leader_name"] and c["follower_name"] for c in sec["competitors"]):
+        for sec in sections:  # prelim/semi
+            lines = [c for c in sec["competitors"] if c["name"] or c["leader_name"]]
+            if sum(1 for c in lines if c["leader_name"] and c["follower_name"]) * 2 > len(lines):
                 added += _couple_prelim(idx, sec, standing, known, extras, am)
                 continue
             role = _sheet_role(sec)
             if not role:  # title in another language: the role most of its dancers have on the page
-                votes = Counter(s[1] for s in standing if _key(s[2]) in {_key(c["name"]) for c in sec["competitors"]})
+                names = {_plain(c["name"]) for c in sec["competitors"]}
+                votes = Counter(s[1] for s in standing if _plain(s[2]) in names)
                 top = votes.most_common(2)
                 if top and top[0][1] >= 3 and (len(top) == 1 or top[0][1] >= 3 * top[1][1]):
                     role = top[0][0]
             if not role:
                 continue
-            advanced = sum(1 for s in standing if s[1] == role and s[0] < idx)
-            cut = [c for c in sec["competitors"] if c["result"] in ("none", "alt")]
-            sheet_names = {_key(c["name"]) for c in sec["competitors"] if c["name"]}
-            sums = {}
-            for c in cut:
-                m = re.match(r"^\d+(?:\.\d+)?", str(c["sum"] or ""))
-                sums[c["bib"]] = float(m.group(0)) if m else None
-            for c in sec["competitors"]:
-                name = c["name"]
-                if not name or c["leader_name"] or c["follower_name"]:
-                    continue
-                marks = json.dumps(c["marks"], ensure_ascii=False) if c["marks"] else ""
-                cb = None
-                if c["result"] == "alt":
-                    m = re.search(r"(\d+)", c["result_raw"] or "")
-                    cb = "A%s" % (m.group(1) if m else "")
-                extra = {"judge_marks": marks, **({"callback": cb} if cb else {})}
-                if (role, _key(name)) not in known and c["result"] in ("none", "alt") and sums.get(c["bib"]) is not None:
-                    rank = advanced + 1 + sum(1 for b, v in sums.items() if v is not None and v > sums[c["bib"]])
-                    page_at = [s for s in standing if s[0] == idx and s[1] == role and s[3] == rank
-                               and _key(s[2]) not in sheet_names and not is_redacted(s[2])]
-                    if len(page_at) == 1:  # the page's own dancer at this rank, spelled differently?
-                        if _similar(page_at[0][2], name, 0.6):
-                            extras[(idx, role, _key(page_at[0][2]))] = dict(extra, alt_name=name)
-                        known.add((role, _key(name)))  # dissimilar: neither alternate nor added (no double count)
-                        continue
-                    standing.append((idx, role, name, rank, None, role.lower() if am else ""))
-                    known.add((role, _key(name)))
-                    added += 1
-                extras[(idx, role, _key(name))] = extra
+            added += _individual_prelim(idx, sec, role, standing, known, extras, am)
     return added
+
+
+def latinize_sheets(results):
+    """Russian sheets print names in Cyrillic; the same people are usually on the
+    event's results page in Latin letters. Before matching, give each Cyrillic sheet
+    name the page's spelling when exactly one name anywhere on the event's page is
+    clearly it (transliterated likeness >= 0.9, every part alike, no runner-up within
+    0.05) -- so a dancer the sheet adds or a hidden name it fills reads as the page
+    would print it (DECISIONS.md [124]). Others keep the sheet's spelling."""
+    pool = set()
+    for contest in results:
+        for rnd in contest.get("rounds") or []:
+            for rk in rnd.get("rankings") or []:
+                for n in (rk.get("competitorName"), rk.get("partnerName")):
+                    n = str(n or "").strip()
+                    if n and not _is_cyrillic(n) and not is_redacted(n):
+                        pool.add(n)
+    if not pool:
+        return
+    cache = {}
+
+    def initials(n):
+        return frozenset(t[0] for t in _skeleton(_plain(n)).split())
+    by_initials = {}
+    for p in pool:
+        by_initials.setdefault(initials(p), []).append(p)
+
+    def latin(name):
+        if name not in cache:
+            scored = sorted(((_name_sim(name, p), p) for p in by_initials.get(initials(name), [])), reverse=True)[:2]
+            best = scored[0] if scored and scored[0][0] >= 0.9 and _parts_alike(name, scored[0][1]) else None
+            if best and len(scored) > 1 and scored[1][0] >= best[0] - 0.05 and _plain(scored[1][1]) != _plain(best[1]):
+                best = None
+            cache[name] = best[1] if best else name
+        return cache[name]
+    for contest in results:
+        for rnd in contest.get("rounds") or []:
+            for sec in SHEETS.get(str(rnd.get("roundId")), []):
+                for c in sec["competitors"]:
+                    for k in ("name", "leader_name", "follower_name"):
+                        if c[k] and _is_cyrillic(c[k]):
+                            c[k] = latin(c[k])
 
 
 def _apply_extras(row, round_idx, role_word, name, extras, fallback=None):
@@ -586,6 +816,7 @@ def main():
             rej[(event_name, "-", "no results payload on page", url)] += 1
             continue
 
+        latinize_sheets(results)
         for contest in results:
             process_contest(event_name, event_date, url, contest, rows_out, rej)
 
@@ -596,6 +827,8 @@ def main():
 
     catalog.save("dc_results", rows_out)
     print("competitors added from round scoresheets: %d" % sum(ADDED.values()), flush=True)
+    print("hidden prelim names filled from sheets: %d" % sum(FILLED.values()), flush=True)
+    print("dancers given NO marks (left off a no-votes sheet): %d" % sum(ZEROED.values()), flush=True)
 
     # one row per distinct event instance (native id = the numeric eventId)
     editions = OrderedDict()

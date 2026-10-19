@@ -15,6 +15,9 @@ Parses the PDFs dc_scores_scrape.py (01_raw/) cached under
 The parsing itself is wcs_elo's tools/dc_scores_parse.py (its DECISIONS
 [37]/[43]), ported UNCHANGED from `LINE_TOL` through `parse_pdf()` -- the
 layout rules were hard-won and are documented in its own comments below.
+Since changed here, each marked [122]/[124] where it is: sheets with no judge
+legend kept; Russian/French result words, dotted or numeric judge initials,
+"- 59" non-callbacks, and wrapped names in one-dancer-per-line sections.
 In short: the PDFs carry no table structure, so columns are rebuilt by
 binning every word to the nearest header x-position; finals print each
 couple across 3 lines (leader / data / follower) and prelims one line per
@@ -49,6 +52,10 @@ FOOTER_EXACT = {"danceconvention.net"}  # matched case-insensitively; both cases
 RESULT_NORM_PREFIXES = {
     "callback": "callback", "rappel": "callback", "richiamo": "callback",
     "alternate": "alt", "alt": "alt",
+    # Russian sheets (DECISIONS.md [124]): "-> след.тур" = to the next round,
+    # "альт. 2" / "альтер." = alternate
+    "-> след": "callback", "->след": "callback", "альт": "alt",
+    "remplaçant": "alt",  # French
 }
 
 
@@ -94,7 +101,12 @@ def parse_header_line(words):
         # judge initials are short (<=5 chars) and letter-bearing, but can
         # mix in digits to disambiguate ("J0" alongside "J6") -- a pure
         # isalpha() test wrongly stops the scan at the first such token.
-        if len(t) <= JUDGE_TOKEN_MAX_LEN and t.isalnum() and any(c.isalpha() for c in t):
+        # This port also takes dotted initials ("K.A.C.", Capital Swing 2023)
+        # and a bare judge number ("5", Shakedown Swing 2019): stopping there
+        # shifted every later column one place left (DECISIONS.md [124]).
+        bare = t.replace(".", "")
+        if len(bare) <= JUDGE_TOKEN_MAX_LEN and bare.isalnum() and (
+                any(c.isalpha() for c in bare) or (bare.isdigit() and len(bare) <= 2)):
             judge_tokens.append((t, words[idx]["x0"]))
             idx += 1
         else:
@@ -194,6 +206,8 @@ def _norm_prelim_result(raw):
     for prefix, norm in RESULT_NORM_PREFIXES.items():
         if low.startswith(prefix):
             return norm
+    if re.match(r"^-\s+\d+$", low):  # "- 59": not called back, with a ranking beside it
+        return "none"
     return low
 
 
@@ -288,6 +302,14 @@ def _parse_prelim_rows(row_lines, anchors, info):
             row = {"bib": bib, "name": inline_name, "leader_name": "", "follower_name": ""}
         row.update({"judge_vals": judge_vals, "sum_raw": sum_raw, "result_raw": result_raw})
         rows.append(row)
+    # In a one-dancer-per-line section, a long name wrapped above and below its
+    # data line ("ANDRE LUIZ LEITE DA" / "SILVA") reads like a couple -- join it
+    # back into one name (DECISIONS.md [124])
+    if sum(1 for r in rows if r["name"] and not r["leader_name"]) * 2 > len(rows):
+        for r in rows:
+            if r["leader_name"] and r["follower_name"]:
+                r["name"] = "%s %s" % (r["leader_name"], r["follower_name"])
+                r["leader_name"] = r["follower_name"] = ""
     return rows, omits
 
 

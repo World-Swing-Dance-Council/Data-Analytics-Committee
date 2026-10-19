@@ -4473,3 +4473,57 @@ finals 84%, earlier rounds 66%); competitors added from sheets 2,754 ->
 3,650; `results` 698,981 -> 699,757. Known gap: a finalist whose sheet
 spelling differs ("Anjelika Thieves"/"Thwaites") gets marks in the final
 but not in the prelim, where sheet and page are matched by exact name.
+
+**[124]** 2026-10-19 — **Scoresheet marks matched across scripts and
+spellings; hidden prelim names filled; no-votes dancers get NO marks.** Todd
+asked why 29% of danceconvention rows still had no judge marks after [123],
+then for every fix found. The causes, measured on `results`: Russian sheets
+print names in Cyrillic while the page prints them in Latin letters
+(~15,400 rows); older sheets leave out dancers with no Yes/Alternate marks
+(7,114); hidden page names (3,391); names on a sheet whose marks weren't
+attached (3,006); spelling variants (783); unparsed/refused sheets and
+Switch/Team formats (1,873, left as they are). Fixes:
+  - **Parser** (`dc_scores_clean.py`): Russian results ("-> след.тур" =
+    callback, "альт. N" = alternate N) were read as neither callback nor
+    cut (French "remplaçant" = alternate, 12 lines, added too -- takes
+    effect on the next parse); dotted ("K.A.C.", Capital Swing 2023) and
+    numeric ("5", Shakedown Swing 2019) judge initials stopped the header
+    scan, shifting every later column one place (a judge's mark read as the
+    sum, the sum inside the result); "- 59" (cut, ranking beside it) now
+    reads as cut; a long name wrapped above and below its line ("ANDRE LUIZ
+    LEITE DA" / "SILVA", The After Party 2025) read as a couple, which turned
+    the whole Advanced leaders section into a couple sheet -- 0 of 86
+    leaders got marks. Sections parsed are unchanged (4,393 of 4,463).
+  - **Matching** (`dc_clean.py`): names compare transliterated (Cyrillic ->
+    Latin, transliteration choices like y/j/i and kh/h folded, either name
+    order). Every prelim/semi sheet line, individual or couple, is matched
+    to a page dancer of that round and role one-to-one: exact name first,
+    then the most alike pairs (likeness >= 0.8, every part of the name
+    alike -- so "Mikhail Popov" never pairs with "Mikhail Petrov") whose
+    callback agrees with the page. Couple prelim sheets listing followers
+    first are turned round by name. Before matching, a Cyrillic sheet name
+    takes the event page's Latin spelling when exactly one page name is
+    clearly it.
+  - **Fewer false additions**: before, a Cyrillic sheet dancer matched no
+    one and was ADDED as a new person -- 2,337 Cyrillic-named duplicates
+    in `dc_results`. A sheet dancer is now added only when no unmatched page
+    dancer holds their rank; a hidden page dancer at that rank takes the
+    sheet's name instead (1,221 hidden prelim names filled, as finals
+    already did). Ranks from "1 = YES, 3 = NO" sheets now count a LOWER
+    total as better (they were ranked backwards).
+  - **No-votes dancers**: on a sheet that says it omits dancers with no
+    Yes/Alternate marks, once every line not called back is matched, each
+    page dancer cut in that round whom the sheet left out gets every
+    judge's NO mark (the legend's: 0 or 3) -- 2,919 dancers. Where any such
+    line is unaccounted for, nothing is inferred.
+Effect: danceconvention rows with marks in `results` 80,850 of 113,523
+(71.2%) -> 98,367 of 110,016 (89.4%; finals 95.2%, earlier rounds 86.9%);
+competitors added from sheets 3,650 -> 625; Cyrillic names in `dc_results`
+2,337 -> 830 (sheet names with no Latin spelling anywhere on their event's
+page -- mostly omitted cut dancers and hidden finalists); `results`
+699,757 -> 696,248. Still without marks: page dancers missing from their
+round's sheet (~2,900, e.g. St.Petersburg WCS Nights 2026 Novice prelims
+list more leaders than its sheet), no-votes dancers where a sheet line
+couldn't be matched (~1,770), hidden names (2,138), unparsed or refused
+sheets and Switch/Team as before. Judges' names on Russian sheets stay in
+Cyrillic in `judge_marks`.

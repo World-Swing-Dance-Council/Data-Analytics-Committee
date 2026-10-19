@@ -4448,3 +4448,28 @@ competitors, 381,457 marks. New review list `dc_score_failures`
 the 70 sections plus the 14 sheets the site refused (2013-era HTTP
 403s), with sheet and results-page links; added to the Data Quality
 Check notebook as section 0.2.
+
+**[123]** 2026-10-19 — **Scoresheets complete every couple format, and Jack &
+Jill finalists get their own prelim rows.** After [121]/[122] only 36% of
+danceconvention rows carried judge marks; Todd asked for both fixes:
+  - A Jack & Jill (RANDOM_PARTNER) finalist was carried back into the
+    earlier rounds as a COUPLE row with their final partner -- but Jack &
+    Jill prelims rotate partners every heat, so that partner was wrong, and
+    one couple row can't hold two people's separate prelim marks. Now one
+    row per dancer (role leaders/followers, no partner), each with their
+    own marks. Fixed-couple formats keep couple rows, since the couple
+    danced every round together. (`results` already had one row per
+    dancer; what changes is the partner and the marks -- non-final
+    danceconvention rows with a partner 41,336 -> 20,176.)
+  - Sheet completion now covers every format but Switch and Team
+    (Strictly, Pro-Am, random/permanent couples): finals as before; couple
+    prelim/semi sheets via `_couple_prelim()` -- orientation checked per
+    round, couples the page lacks and didn't call back added and ranked
+    the page's way, a page couple at that rank spelled differently kept
+    as alternates, both partners carrying the couple's marks; Pro-Am
+    couples added from a sheet take the contest's amateur side.
+Effect: danceconvention rows with marks 41,124 -> 80,850 (36% -> 71%;
+finals 84%, earlier rounds 66%); competitors added from sheets 2,754 ->
+3,650; `results` 698,981 -> 699,757. Known gap: a finalist whose sheet
+spelling differs ("Anjelika Thieves"/"Thwaites") gets marks in the final
+but not in the prelim, where sheet and page are matched by exact name.

@@ -191,13 +191,13 @@ def _similar(a, b, cutoff=0.85):
     return bool(pa and pb) and (pa == pb or difflib.SequenceMatcher(None, pa, pb).ratio() >= cutoff)
 
 
-def _orient(sections, standing):
-    """A final sheet that lists couples FOLLOWER first (some events do), turned
+def _orient(sections, standing, idx=0):
+    """A sheet that lists couples FOLLOWER first (some events do), turned
     leader-first: if more of its couples match the page's couple at the same place
-    swapped than straight, swap every couple in it."""
+    (in this round) swapped than straight, swap every couple in it."""
     page = {}
     for s in standing:
-        if s[0] == 0 and s[4]:
+        if s[0] == idx and s[4]:
             page.setdefault(s[3], set()).add((s[1], _plain(s[2])))
     for sec in sections:
         straight = swapped = 0
@@ -209,6 +209,51 @@ def _orient(sections, standing):
         if swapped > straight:
             for c in sec["competitors"]:
                 c["leader_name"], c["follower_name"] = c["follower_name"], c["leader_name"]
+
+
+def _couple_prelim(idx, sec, standing, known, extras, am):
+    """A prelim/semi sheet of COUPLES (Strictly, Pro-Am, fixed couples): add the
+    couples the page lacks that weren't called back, ranked the page's way (couples
+    who advanced + their position by judges' total, ties shared), and give both
+    partners the couple's marks. Returns how many dancers were added."""
+    _orient([sec], standing, idx)
+    advanced = sum(1 for s in standing if s[1] == "LEADER" and s[0] < idx)
+    sums = {}
+    for c in sec["competitors"]:
+        m = re.match(r"^\d+(?:\.\d+)?", str(c["sum"] or ""))
+        sums[c["bib"]] = float(m.group(0)) if m and c["result"] in ("none", "alt") else None
+    sheet_names = {_plain(n) for c in sec["competitors"] for n in (c["leader_name"], c["follower_name"]) if n}
+    added = 0
+    for c in sec["competitors"]:
+        lead, follow = c["leader_name"], c["follower_name"]
+        if not lead or not follow:
+            continue
+        marks = json.dumps(c["marks"], ensure_ascii=False) if c["marks"] else ""
+        extra = {"judge_marks": marks}
+        if c["result"] == "alt":
+            m = re.search(r"(\d+)", c["result_raw"] or "")
+            extra["callback"] = "A%s" % (m.group(1) if m else "")
+        if ("LEADER", _key(lead)) in known or ("FOLLOWER", _key(follow)) in known:
+            for role, name in (("LEADER", lead), ("FOLLOWER", follow)):
+                extras[(idx, role, _key(name))] = extra
+            continue
+        if sums.get(c["bib"]) is None:
+            continue  # called back but not on the page: a page/sheet mismatch -- leave it
+        rank = advanced + 1 + sum(1 for v in sums.values() if v is not None and v > sums[c["bib"]])
+        page_at = [s for s in standing if s[0] == idx and s[1] == "LEADER" and s[3] == rank
+                   and _plain(s[2]) not in sheet_names and not is_redacted(s[2])]
+        if page_at:  # the page has an unmatched couple at this rank: same couple spelled differently, or a mismatch
+            p = page_at[0]
+            if len(page_at) == 1 and (_similar(p[2], lead, 0.6) or _similar(p[4], follow, 0.6)):
+                extras[(idx, "LEADER", _key(p[2]))] = dict(extra, alt_name=lead)
+                extras[(idx, "FOLLOWER", _key(p[4]))] = dict(extra, alt_name=follow)
+            continue
+        for role, name, partner in (("LEADER", lead, follow), ("FOLLOWER", follow, lead)):
+            standing.append((idx, role, name, rank, partner, am))
+            known.add((role, _key(name)))
+            extras[(idx, role, _key(name))] = extra
+        added += 2
+    return added
 
 
 def _sheet_role(section):
@@ -234,6 +279,8 @@ def complete_from_sheets(rounds, standing, extras):
     ((round_idx, role, name_key) -> {"callback", "judge_marks"}). Returns how
     many competitors were added."""
     added = 0
+    am = Counter(s[5] for s in standing if s[5]).most_common(1)  # Pro-Am: the amateur's side
+    am = am[0][0] if am else ""
     by_place = {}
     for i, s in enumerate(standing):
         by_place.setdefault((s[0], s[1], s[3]), []).append(i)
@@ -266,7 +313,7 @@ def complete_from_sheets(rounds, standing, extras):
                                 if o[4] and is_redacted(o[4]):
                                     standing[i] = (o[0], o[1], o[2], o[3], name, o[5])
                         elif not at:
-                            standing.append((0, role, name, place, partner, ""))
+                            standing.append((0, role, name, place, partner, am))
                             added += 1
                         elif len(at) == 1 and not hidden:
                             # the page has one dancer at this place under another name. The
@@ -286,6 +333,9 @@ def complete_from_sheets(rounds, standing, extras):
                         extras[(0, role, _key(name))] = {"judge_marks": marks}
             continue
         for sec in sections:  # prelim/semi: one dancer per line, one section per role
+            if any(c["leader_name"] and c["follower_name"] for c in sec["competitors"]):
+                added += _couple_prelim(idx, sec, standing, known, extras, am)
+                continue
             role = _sheet_role(sec)
             if not role:  # title in another language: the role most of its dancers have on the page
                 votes = Counter(s[1] for s in standing if _key(s[2]) in {_key(c["name"]) for c in sec["competitors"]})
@@ -320,7 +370,7 @@ def complete_from_sheets(rounds, standing, extras):
                             extras[(idx, role, _key(page_at[0][2]))] = dict(extra, alt_name=name)
                         known.add((role, _key(name)))  # dissimilar: neither alternate nor added (no double count)
                         continue
-                    standing.append((idx, role, name, rank, None, ""))
+                    standing.append((idx, role, name, rank, None, role.lower() if am else ""))
                     known.add((role, _key(name)))
                     added += 1
                 extras[(idx, role, _key(name))] = extra
@@ -399,7 +449,7 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
                 standing.append((idx, other_role, partner, rank, name, am_side))
 
     extras = {}
-    if SHEETS and div_type == "RANDOM_PARTNER" and not is_switch:
+    if SHEETS and not is_switch and div_type not in ("SWITCH_JNJ", "TEAM"):
         n_added = complete_from_sheets(rounds, standing, extras)
         ADDED[div_type] += n_added
 
@@ -478,20 +528,24 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
                     "callback": "Y",
                     "judge_marks": "", "source_url": url,
                 })
-            elif partner:
+            elif partner and div_type != "RANDOM_PARTNER":
+                # a fixed couple danced every round together: one couple row. A Jack
+                # & Jill couple met only in the FINAL -- its earlier rounds rotate
+                # partners -- so its finalists fall through to one row per dancer,
+                # each with their own marks and no partner (DECISIONS.md [123])
                 couple_key = (elim, rank, frozenset((name, partner)))
                 if couple_key in seen_couples:
                     continue
                 seen_couples.add(couple_key)
                 leader = name if role == "LEADER" else partner
                 follower = partner if role == "LEADER" else name
-                rows_out.append({
+                rows_out.append(_apply_extras({
                     "event": event_name, "event_date": event_date,
                     "division": base_div, "division_type": div_type, "round": label, "role": "couple",
                     "place": 1, "competitors": "%s and %s" % (leader, follower),
                     "callback": "Y", "proam_amateur": am_side,
                     "judge_marks": "", "source_url": url,
-                })
+                }, round_idx, "LEADER", leader, extras, ("FOLLOWER", follower)))
             else:
                 rows_out.append(_apply_extras({
                     "event": event_name, "event_date": event_date,

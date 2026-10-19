@@ -111,7 +111,11 @@ DATASETS = {
         "division_type": STR, "round_id": STR, "round_name": STR, "is_final": BOOL,
         "section_title": STR, "event_name": STR, "score_legend": STR, "judge_count": INT,
         "judges": STR, "n_competitors": INT, "n_pages": INT, "omits_no_marks": BOOL,
+        "judge_names_listed": BOOL,  # False: the sheet prints judges' initials only ([122])
         "parse_status": STR, "fail_reason": STR}),
+    "dc_score_failures": ("02_intermediate", "danceconvention_scores", {  # review list ([122])
+        "pdf_id": INT, "section_index": INT, "event_id": STR, "event_name": STR, "contest_name": STR,
+        "round_name": STR, "division_type": STR, "problem": STR, "pdf_url": STR, "results_url": STR}),
     "dc_score_competitors": ("02_intermediate", "danceconvention_scores", {
         "pdf_id": INT, "section_index": INT, "event_id": STR, "round_id": STR, "bib": INT,
         "name": STR,           # finals: "leader|follower"
@@ -214,7 +218,7 @@ REVIEW_DIR = "Data Quality Checks"
 REVIEW_DATASETS = {
     "eepro_rejections", "dc_rejections", "sd_rejections", "wdr_rejections", "wsdc_rejections",
     "scoring_software_unmatched", "event_crosswalk_unmatched", "dancer_aliases_conflicts",
-    "merge_conflicts", "contested_rows_unresolved",
+    "merge_conflicts", "contested_rows_unresolved", "dc_score_failures",
 }
 
 

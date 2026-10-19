@@ -4428,3 +4428,23 @@ WSDC points (6-10 had been WSDC "F" only). [120]'s hidden-name merges fall
 526 -> 83 and [119]'s WSDC-sized finals 21 -> 6, as the sheets now fill
 those finals themselves. `results` 695,924 -> 698,981; new unresolved
 (`n:`) danceconvention rows +2,559, mostly prelim dancers with no WSDC id.
+
+**[122]** 2026-10-19 — **Scoresheets with no judge legend are kept (judges by
+initials); unusable sheets listed for review.** Of [121]'s 121 sections that
+didn't parse, 63 failed "no-legend": older sheets print the judges'
+initials as column headers and no legend of full names at all (e.g.
+Shooba Dooba Swing 2018's Advanced final, roundscores/2212646.pdf) --
+wcs_elo's parser required the legend, so the whole section was dropped
+(no competitors, no marks) though the table reads fine. Todd: keep them.
+`dc_scores_clean.py` no longer fails a section for a missing legend: the
+judges are recorded by initials, and new `judge_names_listed` marks such
+sheets. Every row check still applies, so 12 of the 63 still fail, now on
+their marks (bad/mixed-mark-vocab). Result: 4,393 of 4,463 sections parse
+(98.4%, was 97.3%); 70 fail (row-pattern 30, bad-mark-vocab 16,
+results-not-dense 7, unparseable-result 5, missing-judge-mark 4,
+mark-out-of-range 3, incomplete-rows 3, mixed-mark-vocab 2); 78,021
+competitors, 381,457 marks. New review list `dc_score_failures`
+(`Data Quality Checks/02_intermediate_danceconvention_scores_dc_score_failures.csv`):
+the 70 sections plus the 14 sheets the site refused (2013-era HTTP
+403s), with sheet and results-page links; added to the Data Quality
+Check notebook as section 0.2.

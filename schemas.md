@@ -15,7 +15,7 @@ just named. Numbered references like `[41]` point to that entry in
 `DECISIONS.md`.
 
 **Data quality outputs live in one folder.** The review datasets -- every
-`*_rejections`, `scoring_software_unmatched`, `event_crosswalk_unmatched`,
+`*_rejections`, `dc_score_failures`, `scoring_software_unmatched`, `event_crosswalk_unmatched`,
 `dancer_aliases_conflicts`, `merge_conflicts` and `contested_rows_unresolved`
 -- are written to the data root's `Data Quality Checks/` folder rather than
 beside their stage, named `<layer>_<folder>_<name>` to keep their
@@ -143,7 +143,19 @@ One row per scoresheet section (a prelim's Leaders and Followers are two section
 | `judge_count` / `judges` | integer / text | Judges, as `initials=Full Name` pipe-joined. |
 | `n_competitors` / `n_pages` | integer | |
 | `omits_no_marks` | boolean | The sheet says dancers with no Yes/Alternate marks are omitted. |
-| `parse_status` / `fail_reason` | text | `ok`, or `fail` and why (e.g. `no-legend`, `row-pattern`, `bad-mark-vocab`). Only `ok` sections feed the other two tables. |
+| `judge_names_listed` | boolean | `false` when the sheet prints only the judges' initials as column headers, with no legend of full names (older sheets, e.g. Shooba Dooba Swing 2018) — kept, judges by initials (`[122]`). |
+| `parse_status` / `fail_reason` | text | `ok`, or `fail` and why (e.g. `row-pattern`, `bad-mark-vocab`, `results-not-dense`). Only `ok` sections feed the other two tables; the failures are also listed in `dc_score_failures`. |
+
+### dc_score_failures (`[122]`)
+
+Review list, written to `Data Quality Checks/02_intermediate_danceconvention_scores_dc_score_failures.csv`: every scoresheet section that didn't parse, and every sheet the site refused to serve — each a round that keeps only what the results page shows.
+
+| Column | Type | Description |
+|---|---|---|
+| `pdf_id` / `section_index` | integer | The sheet (= round id) and section (blank for a sheet never downloaded). |
+| `event_id` / `event_name` / `contest_name` / `round_name` / `division_type` | text | Which round. |
+| `problem` | text | `did not parse: <reason>` or `not downloaded: HTTP 403`. |
+| `pdf_url` / `results_url` | text | The sheet, and the event's results page. |
 
 ### dc_score_competitors
 

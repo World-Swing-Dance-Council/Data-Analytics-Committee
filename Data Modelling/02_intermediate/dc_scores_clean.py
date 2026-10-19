@@ -536,8 +536,12 @@ def _parse_section(pdf_id, si, all_lines, h, end, meta):
 
     fail_reason = None
     K = len(info["judge_tokens"])
-    if K > 0 and not legend_lines:
-        fail_reason = "no-legend"
+    # Older sheets print the judges' initials as column headers and no legend of
+    # full names at all (e.g. Shooba Dooba Swing 2018). wcs_elo failed these
+    # "no-legend"; the table itself reads fine, so this port keeps them, judges
+    # by initials only, flagged judge_names_listed=False (DECISIONS.md [122]).
+    # The row checks below still apply, so a mis-read header still fails.
+    names_listed = not (K > 0 and not legend_lines)
 
     judge_names = []
     for k, (jt, jx) in enumerate(info["judge_tokens"]):
@@ -585,6 +589,7 @@ def _parse_section(pdf_id, si, all_lines, h, end, meta):
         "judge_count": K, "judges": judges_field, "n_competitors": n_comp,
         "n_pages": len(pages_seen), "omits_no_marks": int(bool(omits_no_marks)),
         "parse_status": "ok" if fail_reason is None else "fail", "fail_reason": fail_reason or "",
+        "judge_names_listed": names_listed,
     })
     return {"round_row": round_row, "comp_rows": comp_rows, "mark_rows": mark_rows}
 
@@ -626,6 +631,30 @@ def _blank(v):
     return None if v in ("", None) else v
 
 
+def failures(sections, queue):
+    """The data quality list (DECISIONS.md [122]): every scoresheet section that
+    didn't parse, and every sheet the site refused to serve (harvest_errors.json)
+    -- each a round that keeps only what the results page shows."""
+    out = []
+    for s in sections:
+        if s["parse_status"] != "ok":
+            out.append({"pdf_id": s["pdf_id"], "section_index": s["section_index"], "event_id": s["event_id"],
+                        "event_name": s["event_name"], "contest_name": s["contest_name"],
+                        "round_name": s["round_name"], "division_type": s["division_type"],
+                        "problem": "did not parse: %s" % s["fail_reason"]})
+    errors_path = os.path.join(SCORES_CACHE, "harvest_errors.json")
+    for e in (json.load(open(errors_path, encoding="utf-8")) if os.path.exists(errors_path) else []):
+        r = (queue.get(e["pdf_id"]) or {}).get("rounds") or [{}]
+        out.append({"pdf_id": e["pdf_id"], "section_index": None, "event_id": str(r[0].get("event_id") or "") or None,
+                    "event_name": None, "contest_name": r[0].get("contest_name"), "round_name": r[0].get("round_name"),
+                    "division_type": r[0].get("division_type"), "problem": "not downloaded: %s" % e["reason"]})
+    for o in out:
+        o["pdf_url"] = "https://danceconvention.net/eventdirector/en/roundscores/%d.pdf" % o["pdf_id"]
+        o["results_url"] = ("https://danceconvention.net/eventdirector/en/eventpage/%s/results" % o["event_id"]
+                            if o["event_id"] else None)
+    return sorted(out, key=lambda o: (o["problem"], o["event_id"] or "", o["pdf_id"]))
+
+
 def main():
     if not os.path.exists(QUEUE_PATH):
         raise SystemExit("no %s -- run 01_raw/dc_scores_scrape.py inventory first" % QUEUE_PATH)
@@ -645,7 +674,8 @@ def main():
                 "section_title": _blank(r["section_title_raw"]), "event_name": _blank(r["event_name_raw"]),
                 "score_legend": _blank(r["score_legend_raw"]), "judge_count": r["judge_count"],
                 "judges": _blank(r["judges"]), "n_competitors": r["n_competitors"], "n_pages": r["n_pages"],
-                "omits_no_marks": bool(r["omits_no_marks"]), "parse_status": r["parse_status"],
+                "omits_no_marks": bool(r["omits_no_marks"]), "judge_names_listed": r.get("judge_names_listed", True),
+                "parse_status": r["parse_status"],
                 "fail_reason": _blank(r["fail_reason"]),
             })
             if r["parse_status"] != "ok":
@@ -669,6 +699,7 @@ def main():
         if n % 250 == 0:
             print("  %d/%d pdfs" % (n, len(pdf_ids)), flush=True)
     catalog.save("dc_score_sections", sections)
+    catalog.save("dc_score_failures", failures(sections, queue))
     catalog.save("dc_score_competitors", competitors)
     catalog.save("dc_score_marks", marks)
     ok = sum(1 for s in sections if s["parse_status"] == "ok")

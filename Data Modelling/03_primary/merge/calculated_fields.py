@@ -120,6 +120,27 @@ def edition_start_dates():
     return dates
 
 
+def edition_names(rows):
+    """event_edition_id -> one name for every row of that edition (DECISIONS.md [114]): the
+    name most of its SCRAPED rows carry (ties: alphabetical), else WSDC's own name. Rows used to
+    keep their own source's name, so one edition could read "BTP- 2019" on its prelims pages,
+    "BTP - 2019" on its finals pages and WSDC's "Boston Tea Party" on WSDC-only rows -- and a query
+    grouping by name split the event in pieces."""
+    scraped, wsdc = {}, {}
+    for r in rows:
+        if not r["event"]:
+            continue
+        if r["source"]:
+            c = scraped.setdefault(r["event_edition_id"], {})
+            c[r["event"]] = c.get(r["event"], 0) + 1
+        else:
+            wsdc.setdefault(r["event_edition_id"], r["event"])
+    names = {e: min(c, key=lambda n: (-c[n], n)) for e, c in scraped.items()}
+    for e, n in wsdc.items():
+        names.setdefault(e, n)
+    return names
+
+
 def main():
     print("loading merged rows, WSDC index...", flush=True)
     merged_rows = catalog.load("merged_results")
@@ -145,9 +166,11 @@ def main():
           ("wsdc_pointed_leveled", "wsdc_pointed_other", "wsdc_event_other", "non_wsdc_event")), flush=True)
 
     starts = edition_start_dates()
+    names = edition_names(merged_rows)
     results = []
     for r in merged_rows:
         row = {col: r[src] for col, src in RESULTS_COLUMNS.items() if src}
+        row["event_edition_name"] = names.get(r["event_edition_id"], r["event"])
         row["event_edition_date"] = starts.get(r["event_edition_id"]) or r["wsdc_event_date"]
         results.append(row)
     dated = sum(1 for r in merged_rows if r["event_edition_id"] in starts)

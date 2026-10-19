@@ -4257,3 +4257,17 @@ identical. `catalog.path(name)` defaults to the dataset's own format. The
 notebooks that load every catalog table (Data Quality Check, SQL workspace,
 Division Eligibility, Division Progression) now use `read_csv_auto` for a
 .csv path, `read_parquet` otherwise. Existing parquet copies deleted.
+
+**[114]** 2026-10-19 — **One `event_edition_name` per edition.** Todd's
+"prelim-only" query flagged BTP 2019's Advanced/Intermediate/All-Stars --
+but their finals were in `results`: eepro titles BTP's prelims pages
+"BTP- 2019" and its finals pages "BTP - 2019", and the query grouped by
+name, so the event split in two. `event_edition_name` was each row's own
+source name (WSDC-only rows: WSDC's name, e.g. "D-TOWNSWING" beside
+"D-Town Swing 2024"); 441 of 2,789 editions carried more than one.
+Todd: one name fits analysts' intuitions better. `calculated_fields.py`'s
+`edition_names()` gives every row of an edition the name most of its
+scraped rows carry (ties alphabetical), or WSDC's name for an edition with
+no scraped rows. Now 0 editions with more than one name. Each row's own
+source name is still `event` in `merged_results`. The shared schema.md's
+description of the column updated to match.

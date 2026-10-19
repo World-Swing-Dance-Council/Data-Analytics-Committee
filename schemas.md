@@ -498,7 +498,7 @@ The pipeline's final, consumer-facing table (stage 3, `calculated_fields.py`; `[
 | `event_edition_id` | text | One time an event ran: `wsdc:<id>:<Month YYYY>` when matched to a WSDC edition, else `<source>:<native id>`. |
 | `wsdc_event_id` | text | The matched WSDC event's id; blank for an event never matched to WSDC. |
 | `event_edition_date` (`[83]`) | date | The event's actual **start** date wherever a scraped source has one -- danceconvention and scoring.dance from their own pages, eepro from its per-year listing pages -- shared by every row of the edition, WSDC-only rows included. Otherwise (WSDC-only editions, worlddanceregistry) the 1st of WSDC's event month. Blank only when neither exists -- a worlddanceregistry event not matched to WSDC (currently Bama Jamma 2024). |
-| `event_edition_name` | text | The event's name as each row's own source gives it (WSDC-only rows: WSDC's name) -- so it can differ between rows of the same edition. |
+| `event_edition_name` | text | One name per edition, on every row of it: the name most of its scraped rows carry (ties: alphabetical), else WSDC's own name (`[114]`). Each row's own source name is still `event` in `merged_results`. |
 | `raw_division` | text | The untouched division text from the source page; blank on WSDC-only rows. |
 | `wsdc_division` (`[63]`) | text | WSDC's own division name (`"Novice"`, `"All-Stars"`, ...) when the division is one WSDC recognizes, else blank. |
 | `round` | text | `prelim`, `quarter`, `semi` or `final` (`[77]`/`[80]`). |

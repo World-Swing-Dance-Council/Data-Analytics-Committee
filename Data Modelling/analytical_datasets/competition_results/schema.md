@@ -40,7 +40,7 @@ true), so nothing is double-counted.
 | `event_edition_id` | text | Unique identifier for each time an event ran. `wsdc:<id>:<Month YYYY>` when matched to WSDC's registry (e.g. `wsdc:96:June 2024`), otherwise `<source>:<platform's own id>`. Count distinct values to count events. |
 | `wsdc_event_id` | text | WSDC's id for the event (the same across years). Blank for an event not matched to WSDC. |
 | `event_edition_date` | date | The event's start date where a scraped source has it; otherwise the 1st of the month WSDC files the event under. |
-| `event_edition_name` | text | The event's name as each row's own source gives it. This often changes per wsdc_event_id for each editiion. |
+| `event_edition_name` | text | The event's name, the same on every row of an edition: the name most of its scraped rows use, or WSDC's name for an edition with no scraped rows. This often changes per wsdc_event_id for each editiion. |
 | `raw_division` | text | The division exactly as the source page names it (e.g. "Jack & Jill Leader Novice Prelims"). Blank on rows from the WSDC only. |
 | `wsdc_division` | text | WSDC's division name — `Newcomer`, `Novice`, `Intermediate`, `Advanced`, `All-Stars`, `Champions`, `Masters`, `Sophisticated`, `Juniors`, `Invitational`, `Professional`, `Teacher` — when the competition is one WSDC recognizes. Blank for Strictly, Pro-Am, routines, other dance styles and so on. |
 | `round` | text | `prelim`, `quarter`, `semi` or `final`. |

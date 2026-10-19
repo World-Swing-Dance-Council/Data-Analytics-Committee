@@ -171,7 +171,7 @@ DATASETS = {
         "event_edition_id": STR, "wsdc_event_id": STR,
         "event_edition_date": DATE,  # the event's actual start date where a scraped source has it, else
                                      # the 1st of WSDC's event month; blank when neither exists
-        "event_edition_name": STR,   # each row's own source's event name
+        "event_edition_name": STR,   # one name per edition: most scraped rows' name, else WSDC's ([114])
         "raw_division": STR, "wsdc_division": STR, "round": STR, "role": STR, "total_competitors": INT,
         "place": STR,  # a number, or WSDC's "F" (finalist, unranked) when that's all that's known
         "callback": STR, "points": INT,

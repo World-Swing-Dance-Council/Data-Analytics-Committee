@@ -4624,5 +4624,6 @@ Ramsey Boz by nickname). Unresolved scraped rows 61,066 -> 63,660;
 `results` 696,264 -> 696,542. Review file: kept 321 surname changes;
 dropped 70 first-name-differs, 91 nothing-alike, 77 two-in-one-round, 42
 not-a-WSDC-id. Awaiting Todd's confirmation (now unresolved): Stanislav
-Ivanov / Alex Kim, Paul Gudeman / Oliv Haight, Elena Afonasova / Yelena
-Fedotova, Joschka / Yoshi Tryba, Zhenya / Eugeniya Dudukina.
+Ivanov / Alex Kim, Paul Gudeman / Oliv Haight, Joschka / Yoshi Tryba,
+Zhenya / Eugeniya Dudukina. (Elena Afonasova / Yelena Fedotova share a
+round at Swing & Snow 2020 -- two people.)

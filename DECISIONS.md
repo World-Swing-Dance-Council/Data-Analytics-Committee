@@ -4527,3 +4527,25 @@ list more leaders than its sheet), no-votes dancers where a sheet line
 couldn't be matched (~1,770), hidden names (2,138), unparsed or refused
 sheets and Switch/Team as before. Judges' names on Russian sheets stay in
 Cyrillic in `judge_marks`.
+
+**[125]** 2026-10-19 — **A dancer can place twice in one final: sheets matched
+by name AND place.** Todd found Alda Zeila twice at 5th in Old Town Swing
+2016's Newcomer Jack & Jill final. With more followers than leaders, two
+leaders danced twice: the scoresheet (roundscores/745344.pdf) has Simo
+Kankaanpää 3rd (with Kristiina Mäkinen) and 5th (with Alda Zeila), Niko
+Keurulainen 2nd and 7th. The page hid both names at 5th. [121]'s finals
+completion skipped a sheet dancer whose name was already on the page
+anywhere, so Simo never filled the hidden leader at 5th; Alda filled the
+hidden follower with Simo as partner, and the still-hidden leader's entry
+named her too -- two couples at 5th. Worse, marks were stored by name, so
+a dancer's second placing overwrote the first: Simo's 3rd-place row
+carried his 5th-place marks, Niko's 2nd his 7th.
+`dc_clean.py` now matches a final's sheet couple to the page entry at the
+SAME place (a name placed elsewhere doesn't count), keys a final's marks
+by name and place, and gives a dancer who placed twice one row, not two,
+in the earlier rounds. 252 finals on the sheets have a dancer placing
+twice; 285 final rows' marks change; `dc_results` 83,535 -> 83,529;
+`results` 696,248 -> 696,242. Data Quality Check 3.1 drops from 19 to 16
+cases, the identical-placement one gone. Remaining there, from the
+danceconvention page itself: St.Petersburg WCS Nights 2024 lists Tatiana
+Boikova both cut at 22nd in the Sophisticated prelims and 3rd in its final.

@@ -517,7 +517,11 @@ def complete_from_sheets(rounds, standing, extras):
                     for role, name, partner in (("LEADER", lead, follow), ("FOLLOWER", follow, lead)):
                         at = by_place.get((0, role, place), [])
                         hidden = [i for i in at if is_redacted(standing[i][2])]
-                        if (role, _key(name)) in known:
+                        # matched by name AND place: with uneven numbers a dancer can
+                        # dance twice in one final (Old Town Swing 2016's Newcomer final:
+                        # Simo Kankaanpää 3rd and 5th), so a name already placed
+                        # elsewhere doesn't make this place's entry known (DECISIONS.md [125])
+                        if any(_key(standing[i][2]) == _key(name) for i in at):
                             pass
                         elif len(at) == 1 and hidden and not is_redacted(name):
                             e = standing[hidden[0]]   # hidden name at this place: take the sheet's
@@ -540,12 +544,12 @@ def complete_from_sheets(rounds, standing, extras):
                             if _similar(page_name, name) or (
                                     _similar(page_partner, partner, 0.999) and _plain(name) not in page_names
                                     and _plain(page_name) not in sheet_names):
-                                extras[(0, role, _key(page_name))] = {"judge_marks": marks, "alt_name": name}
+                                extras[(0, role, _key(page_name), place)] = {"judge_marks": marks, "alt_name": name}
                             continue
                         else:
                             continue
                         known.add((role, _key(name)))
-                        extras[(0, role, _key(name))] = {"judge_marks": marks}
+                        extras[(0, role, _key(name), place)] = {"judge_marks": marks}
             continue
         for sec in sections:  # prelim/semi
             lines = [c for c in sec["competitors"] if c["name"] or c["leader_name"]]
@@ -609,9 +613,13 @@ def latinize_sheets(results):
 
 def _apply_extras(row, round_idx, role_word, name, extras, fallback=None):
     role_key = {"leaders": "LEADER", "followers": "FOLLOWER"}.get(role_word, role_word)
-    e = extras.get((round_idx, role_key, _key(name)))
+
+    def get(role, who):  # a final's marks are per place: one dancer can place twice
+        return extras.get((round_idx, role, _key(who), row["place"]) if round_idx == 0 else
+                          (round_idx, role, _key(who)))
+    e = get(role_key, name)
     if fallback:  # a couple row: alternate spellings for both partners, "leader and follower"
-        f = extras.get((round_idx, fallback[0], _key(fallback[1])))
+        f = get(fallback[0], fallback[1])
         if (e or {}).get("alt_name") or (f or {}).get("alt_name"):
             row["alt_competitors"] = "%s and %s" % ((e or {}).get("alt_name") or name,
                                                     (f or {}).get("alt_name") or fallback[1])
@@ -705,7 +713,7 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
         # there's no "next round" to advance out of, same convention the
         # other three sources use for their own finals. DECISIONS.md [59].
         own_callback = "" if round_idx == 0 else "N"
-        seen_couples = set()
+        seen_couples, seen_dancers = set(), set()
         for elim, role, name, rank, partner, am_side in own_round:
             if is_switch:
                 rows_out.append({
@@ -777,6 +785,9 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
                     "judge_marks": "", "source_url": url,
                 }, round_idx, "LEADER", leader, extras, ("FOLLOWER", follower)))
             else:
+                if (role, _key(name)) in seen_dancers and not is_redacted(name):
+                    continue  # placed twice in a later round: still one row here
+                seen_dancers.add((role, _key(name)))
                 rows_out.append(_apply_extras({
                     "event": event_name, "event_date": event_date,
                     "division": base_div, "division_type": div_type, "round": label,

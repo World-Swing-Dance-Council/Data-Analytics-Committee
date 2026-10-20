@@ -60,6 +60,7 @@ MERGED_RESULTS = {
     "total_competitors": INT,
     "place": STR,  # a number, or WSDC's "F" (finalist, unranked) when that's all that's known -- kept as text by choice
     "wsdc_result": STR, "callback": STR, "points": INT, "identity": STR, "raw_name": STR,
+    "identity_info": STR,  # JSON (DECISIONS.md [133]); see Data Modelling/03_primary/merge/identity_info.py
     "partner_identity": STR, "partner_name": STR, "judge_marks": STR, "source": STR, "source_url": STR,
     "result_from_wsdc": BOOL, "result_from_other_source": BOOL,
     "proam_side": STR,
@@ -175,6 +176,12 @@ DATASETS = {
         "candidate_wscids": LIST,  # most votes first
         "conflict_type": STR,  # see dancer_identity.classify_conflict() (DECISIONS.md [109])
         "likely_duplicate_registration": STR}),  # why it looks like one person twice, else blank (DECISIONS.md [109])
+    "identity_votes": ("03_primary", "crosswalks", {  # DECISIONS.md [133]: every identity vote cast
+        "scraped_name": STR, "wscid": STR,
+        "method": STR,     # scraped_id, placement_triangulation, name_match, loose_end
+        "source": STR, "native_id": STR,  # the event the vote came from ("name_match" for plain name matches)
+        "note": STR,
+        "outcome": STR}),  # kept / outvoted / contested / dropped: <why> (the name check, [127])
     "dancer_aliases_name_review": ("03_primary", "crosswalks", {  # DECISIONS.md [126]/[127]
         "scraped_name": STR, "wscid": STR, "wsdc_name": STR,
         "relation": STR,  # dancer_identity.name_relation()
@@ -190,6 +197,7 @@ DATASETS = {
         "event_edition_id": STR, "wsdc_event_id": STR, "wsdc_event_date": DATE, "event": STR,
         "raw_division": STR, "division": STR, "is_recognized": BOOL, "round": STR, "role": STR,
         "total_competitors": INT, "place": INT, "callback": STR, "identity": STR, "raw_name": STR,
+        "identity_info": STR,  # JSON: how identity was chosen + alternatives (DECISIONS.md [133])
         "partner_identity": STR, "partner_name": STR, "judge_marks": STR, "source": STR, "source_url": STR,
         "proam_side": STR}),
     "merged_results": ("03_primary", "merge", MERGED_RESULTS),
@@ -215,7 +223,9 @@ DATASETS = {
         "raw_division": STR, "wsdc_division": STR, "round": STR, "role": STR, "total_competitors": INT,
         "place": STR,  # a number, or WSDC's "F" (finalist, unranked) when that's all that's known
         "callback": STR, "points": INT,
-        "identity": STR, "competitor_name": STR, "partner_identity": STR, "partner_name": STR,
+        "identity": STR, "competitor_name": STR,
+        "identity_info": STR,  # JSON: how identity was chosen + other ids the evidence names ([133])
+        "partner_identity": STR, "partner_name": STR,
         "proam_side": STR,  # Pro-Am only: "amateur"/"pro", blank if unknown (DECISIONS.md [94])
         "judge_marks": STR, "source": STR, "source_url": STR,
         "result_from_wsdc": BOOL, "result_from_other_source": BOOL, "competition_bucket": STR}),

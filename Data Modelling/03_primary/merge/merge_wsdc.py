@@ -125,6 +125,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "crosswalks"))  # dancer_identity
 from constants import (  # noqa: E402
     load_wsdc_index, load_division_names, WSDC_RECOGNIZED_DIVISIONS)
+import identity_info as II  # noqa: E402
 
 MERGED_OUT = catalog.path("merged_results")
 CONFLICTS_OUT = catalog.path("merge_conflicts")
@@ -293,6 +294,8 @@ def merge_hidden_finalists(rows):
         if not _hidden(sp) and wp and sp.strip().lower() != wp.strip().lower():
             continue
         sr["identity"], sr["raw_name"] = wr["identity"], wr["raw_name"]
+        sr["identity_info"] = II.new("hidden_finalist", "explicit_wsdc",
+                                     "hidden name; WSDC's one record in this final placing")
         sr["points"], sr["wsdc_result"], sr["result_from_wsdc"] = wr["points"], wr["wsdc_result"], True
         if _hidden(sp) and wr.get("partner_name"):
             sr["partner_name"], sr["partner_identity"] = wr["partner_name"], wr["partner_identity"]
@@ -383,8 +386,16 @@ def merge_loose_ends(rows):
             "wscid": w, "wsdc_name": wr["raw_name"], "wsdc_place": result, "name_relation": relation,
             "outcome": outcome, "source": sr["source"], "source_url": sr.get("source_url")})
         if outcome != "merged":
+            II.add_alternative(sr["identity_info"], w, "loose_end_skipped", "%s (%s)" % (outcome[9:], relation),
+                               sr["identity"])
+            II.add_alternative(wr["identity_info"], sr["identity"], "loose_end_skipped",
+                               "%s (%s)" % (outcome[9:], relation), w)
             continue
         old = sr["identity"]
+        info = II.new("loose_end", "explicit_wsdc", "the final's one unresolved row beside WSDC's one unmatched "
+                      "record; names: %s" % relation)
+        II.carry_alternatives(sr["identity_info"], info, w)
+        sr["identity_info"] = info
         sr["identity"], sr["points"], sr["wsdc_result"], sr["result_from_wsdc"] = w, wr["points"], wr["wsdc_result"], True
         if hidden:
             sr["raw_name"] = wr["raw_name"]
@@ -400,6 +411,55 @@ def merge_loose_ends(rows):
     catalog.save("loose_end_review", sorted(review, key=lambda r: (r["outcome"] != "merged", r["outcome"],
                                                                    r["event_edition_id"], r["wsdc_division"], r["role"])))
     return len(drop)
+
+
+SAME_SLOT_MAX_F = 2  # 'F' records / unmatched page rows in one final, at most, to pair them all up
+
+
+def same_slot_alternatives(rows):
+    """For a WSDC-pointed final (edition, division, role) where WSDC records
+    someone no scraped row took: each such record and the page's rows that
+    could be it name each other as alternatives (DECISIONS.md [133]) --
+    wsdc_record_same_slot on the page's row, scraped_row_same_slot on WSDC's.
+    "Could be it": a page row that didn't take a WSDC placement, at WSDC's
+    place; for an 'F' record, below every place WSDC ranked -- and only when
+    the final has at most SAME_SLOT_MAX_F such records and as many such rows,
+    so a big unmatched field isn't paired every way. MADjam 2022 Newcomer:
+    WSDC's Helene Horowitz 20361 ('F') beside the page's helene horowitz,
+    resolved to 3478. Returns how many rows gained one."""
+    finals = defaultdict(lambda: {"wsdc": [], "page": [], "ranked": []})
+    for r in rows:
+        if (r["round"] != "final" or r["role"] not in ("leader", "follower")
+                or r["division"] not in WSDC_RECOGNIZED_DIVISIONS or not r["event_edition_id"].startswith("wsdc:")):
+            continue
+        f = finals[(r["event_edition_id"], r["division"], r["role"])]
+        if r["result_from_wsdc"] and str(r.get("wsdc_result") or "").isdigit():
+            f["ranked"].append(int(r["wsdc_result"]))
+        if not r["source"]:
+            f["wsdc"].append(r)
+        elif r.get("is_recognized") and not r["result_from_wsdc"] and r["place"] is not None:
+            f["page"].append(r)
+    touched = set()
+    for f in finals.values():
+        if not f["wsdc"] or not f["page"]:
+            continue
+        top = max(f["ranked"] or [0])
+        unranked = [w for w in f["wsdc"] if not str(w["place"]).isdigit()]
+        below = [p for p in f["page"] if int(p["place"]) > top]
+        for w in f["wsdc"]:
+            if str(w["place"]).isdigit():
+                cands = [p for p in f["page"] if int(p["place"]) == int(w["place"])]
+            elif len(unranked) <= SAME_SLOT_MAX_F and len(below) <= SAME_SLOT_MAX_F:
+                cands = below
+            else:
+                cands = []
+            for p in cands:
+                II.add_alternative(p["identity_info"], w["identity"], "wsdc_record_same_slot",
+                                   "WSDC: %s, %s %s" % (w["raw_name"], w["role"], w["place"]), p["identity"])
+                II.add_alternative(w["identity_info"], p["identity"], "scraped_row_same_slot",
+                                   "page: %s, %s %s" % (p["raw_name"], p["role"], p["place"]), w["identity"])
+                touched.update((id(p), id(w)))
+    return len(touched)
 
 
 def break_remaining_ties(rows):
@@ -526,6 +586,7 @@ def merge_wsdc_source(merged_out, wsdc_index, wsdc_names, wsdc_finals):
                 })
                 continue
             consumed.add(key)
+            r["identity_info"]["basis"] = "explicit_wsdc"
             r["result_from_wsdc"] = True
             r["result_from_other_source"] = True
             r["points"] = wsdc_row["points"]
@@ -570,6 +631,7 @@ def merge_wsdc_source(merged_out, wsdc_index, wsdc_names, wsdc_finals):
             "judge_marks": None,
             "source": None, "source_url": None,
             "result_from_wsdc": True, "result_from_other_source": False,
+            "identity_info": II.new("wsdc_record", "explicit_wsdc", "WSDC-only: no scraped row took it"),
         })
     return out_rows, place_conflicts
 
@@ -577,6 +639,8 @@ def merge_wsdc_source(merged_out, wsdc_index, wsdc_names, wsdc_finals):
 def main():
     print("loading normalized rows, WSDC finals index...", flush=True)
     all_rows = catalog.load("normalized_results")
+    for r in all_rows:
+        r["identity_info"] = II.loads(r["identity_info"])
     wsdc_finals = load_wsdc_finals_index()
     wsdc_index = load_wsdc_index()
     wsdc_names = load_wsdc_names()
@@ -658,6 +722,9 @@ def main():
     print("  hidden-name finalists merged with WSDC's record of their placing (DECISIONS.md [120]): %d"
           % n_hidden, flush=True)
     n_loose = merge_loose_ends(merged_out)
+    n_same_slot = same_slot_alternatives(merged_out)
+    print("  rows given a same-slot alternative (WSDC record vs the page's row, DECISIONS.md [133]): %d"
+          % n_same_slot, flush=True)
     print("  loose ends merged -- a final's one unresolved row with WSDC's one unmatched record (DECISIONS.md [129]): %d"
           % n_loose, flush=True)
     n_ties = break_remaining_ties(merged_out)
@@ -689,6 +756,8 @@ def main():
         r["wsdc_division"] = division_names.get(r["division"], r["division"])
 
     merged_columns = list(catalog.schema("merged_results"))
+    for r in merged_out:
+        r["identity_info"] = II.dumps(r["identity_info"])
     catalog.save("merged_results", [{k: r.get(k) for k in merged_columns} for r in merged_out])
 
     catalog.save("merge_conflicts", [{

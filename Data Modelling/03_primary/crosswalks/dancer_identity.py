@@ -930,12 +930,17 @@ def main():
     name_years = defaultdict(set)    # norm_name -> {year}
     finals = {}                      # (source, native_id) -> (wsdc_key, [(level, role, place, name)]), for loose_end_votes()
 
+    ledger = []                      # every vote, for identity_votes (DECISIONS.md [133])
+    dropped = {}                     # (norm_name, wscid) -> why the name check dropped it
+
     def record(name, wscid, method, note, event):
         # one vote per name, dancer and EVENT (DECISIONS.md [127]): a printed id on
         # every row of one event is one organizer's entry, not many confirmations
         if not name or not wscid or is_redacted(name) or (name, wscid, event) in counted:
             return
         counted.add((name, wscid, event))
+        ledger.append({"scraped_name": name, "wscid": wscid, "method": method,
+                       "source": event[0], "native_id": event[1], "note": note})
         votes[name][wscid] += 1
         methods[name][method] += 1
         cast[(name, wscid)].append((method, note))
@@ -1056,6 +1061,7 @@ def main():
                 "evidence": " | ".join(note for _, note in notes[:5])})
             if outcome.startswith("kept"):
                 continue
+            dropped[(name, w)] = outcome
             del votes[name][w]
             for m, note in notes:
                 methods[name][m] -= 1
@@ -1185,6 +1191,18 @@ def main():
     # most contested first, so the conflicts touching the most records are
     # reviewed first (Todd's request)
     catalog.save("dancer_aliases_conflicts", sorted(conflicts_out, key=lambda r: (-r["n_votes"], r["scraped_name"])))
+
+    # every vote and what became of it -- normalize_sources.py attaches a row's own
+    # event's votes to its identity_info, so a dropped or outvoted id stays visible
+    chosen = {a["scraped_name"]: a["wscid"] for a in aliases_out}
+    contested = {c["scraped_name"] for c in conflicts_out}
+    for v in ledger:
+        key = (v["scraped_name"], v["wscid"])
+        v["outcome"] = (dropped[key] if key in dropped else
+                        "contested" if v["scraped_name"] in contested else
+                        "kept" if chosen.get(v["scraped_name"]) == v["wscid"] else "outvoted")
+    catalog.save("identity_votes", ledger)
+    print("identity votes: %s" % dict(Counter(v["outcome"].split(":")[0] for v in ledger)), flush=True)
 
     print("resolved: %d distinct names (%d by supermajority, %d name-verified), conflicts: %d"
           % (len(aliases_out), n_supermajority, sum(a["method"] == "name_verified" for a in aliases_out),

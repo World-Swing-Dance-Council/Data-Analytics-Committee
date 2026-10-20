@@ -95,6 +95,7 @@ from dancer_identity import (  # noqa: E402
     build_wsdc_dancers, build_wsdc_display_names, name_matches, load_crosswalk as load_identity_crosswalk)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import identity_info as II  # noqa: E402
 
 # source -> its catalog dataset of cleaned results
 RESULTS = {
@@ -592,6 +593,11 @@ def placing_ids(rows, slots):
             holders = slot_map.get((r["division"], role, r["place"]))
             if holders and len(holders) == 1 and next(iter(holders)) in ROW_LEVEL[key]:
                 r[id_col] = next(iter(holders))
+                if id_col == "identity":
+                    old = r["identity_info"]
+                    r["identity_info"] = II.new("wsdc_placing", "explicit_wsdc",
+                                                "contested name; WSDC's one dancer in this final placing")
+                    II.carry_alternatives(old, r["identity_info"], r["identity"])
                 n += 1
     return n
 
@@ -744,6 +750,53 @@ def alt_fallback(identity, raw_name, alt, aliases):
     return identity
 
 
+ALIAS_INFO = {}   # norm_name -> (method, n_votes), from dancer_aliases
+EVENT_VOTES = {}  # (source, native_id, norm_name) -> [identity_votes rows]
+CANDIDATES = {}   # contested norm_name -> its candidate wscids, from dancer_aliases_conflicts
+VOTE_REASON = {"outvoted": "outvoted", "contested": "contested_name"}
+
+
+def load_identity_evidence():
+    for a in catalog.load("dancer_aliases"):
+        ALIAS_INFO[a["scraped_name"]] = (a["method"], a["n_votes"])
+    for v in catalog.load("identity_votes"):
+        EVENT_VOTES.setdefault((v["source"], v["native_id"], v["scraped_name"]), []).append(v)
+    for c in catalog.load("dancer_aliases_conflicts"):
+        CANDIDATES[c["scraped_name"]] = c["candidate_wscids"] or []
+
+
+def row_identity_info(identity, raw_name, how, alt_name, source, native_id, printed, contradicted):
+    """identity_info for one scraped row (DECISIONS.md [133]): how its identity
+    was chosen -- `how` is "explicit" when a contested name's row took its
+    printed id ([111]), "alt" when the scoresheet's spelling resolved it
+    ([121]), else "alias" -- plus the other ids this event's evidence names."""
+    key = norm_name(raw_name) if raw_name else ""
+    if identity == "redacted":
+        info = II.new("hidden_name", "none")
+    elif identity.startswith("n:"):
+        info = II.new("unresolved", "none")
+    elif how == "explicit":
+        info = II.new("printed_id", "explicit_page", "contested name; the page printed this id")
+    else:
+        method, n = ALIAS_INFO.get(norm_name(alt_name) if how == "alt" else key, ("", 0))
+        info = II.new(method or "unknown", "explicit_page" if printed == identity else "inferred",
+                      "%d vote%s%s" % (n, "" if n == 1 else "s",
+                                       "; scoresheet spelling '%s'" % alt_name if how == "alt" else ""))
+    if printed and printed != identity:
+        II.add_alternative(info, printed, "printed_id_contradicted" if contradicted else "printed_id_differs",
+                           "printed on this row", identity)
+    for v in EVENT_VOTES.get((source, native_id, key), ()):
+        if v["outcome"].startswith("dropped"):
+            II.add_alternative(info, v["wscid"], "name_check_dropped", "%s (%s)" % (v["outcome"][9:], v["method"]),
+                               identity)
+        elif v["outcome"] in VOTE_REASON:
+            II.add_alternative(info, v["wscid"], VOTE_REASON[v["outcome"]], v["method"], identity)
+    if identity.startswith("n:"):
+        for w in CANDIDATES.get(key, ()):
+            II.add_alternative(info, w, "contested_name", "a candidate for this name", identity)
+    return info
+
+
 def resolve_identity(raw_name, aliases):
     name = norm_name(raw_name)
     if is_redacted(raw_name):
@@ -764,6 +817,7 @@ def main():
     fixed = fix_sd_couple_order(rows_by_source["scoringdance"], id_crosswalk, wsdc_slots)  # DECISIONS.md [97]
     contradicted = contradicted_sd_ids(rows_by_source["scoringdance"], id_crosswalk, wsdc_slots)
     ROW_LEVEL.update(load_row_level_conflicts())
+    load_identity_evidence()
     print("  scoring.dance follower-first contests put back in leader-first order: %d" % len(fixed), flush=True)
     ALIASES.update(aliases)
     ROLE_HISTORY.update(load_role_history())
@@ -808,11 +862,14 @@ def main():
                 alt = {p: s for p, s in pairs if p != s}
             # an optional 8th field is `proam_side` (DECISIONS.md [94])
             for bucket, level, role, place, raw_name, callback, partner_raw_name, *side in slots_fn(row):
-                identity = explicit_id(raw_name, resolve_identity(raw_name, aliases),
-                                       printed, contradicted, native_id)
-                identity = alt_fallback(identity, raw_name, alt, aliases)
+                base = resolve_identity(raw_name, aliases)
+                stated = explicit_id(raw_name, base, printed, contradicted, native_id)
+                identity = alt_fallback(stated, raw_name, alt, aliases)
                 name_key = norm_name(raw_name) if raw_name else ""
                 seen = (printed.get(name_key), (native_id, name_key, printed.get(name_key)) in contradicted)
+                info = row_identity_info(identity, raw_name,
+                                         "explicit" if stated != base else "alt" if identity != stated else "alias",
+                                         alt.get(name_key, ""), source, native_id, *seen)
                 partner_identity = (explicit_id(partner_raw_name, resolve_identity(partner_raw_name, aliases),
                                                 printed, contradicted, native_id) if partner_raw_name else "")
                 if partner_raw_name:
@@ -839,7 +896,7 @@ def main():
                     "round": bucket, "role": role or "",
                     "place": place if place is not None else "",
                     "callback": callback or "",
-                    "identity": identity, "raw_name": raw_name,
+                    "identity": identity, "raw_name": raw_name, "identity_info": info,
                     "partner_identity": partner_identity, "partner_name": partner_raw_name or "",
                     "judge_marks": row.get("judge_marks", ""),
                     "source": source, "source_url": row.get("source_url", ""),
@@ -901,6 +958,8 @@ def main():
         r["total_competitors"] = group_counts[
             (r["source"], r["event_edition_id"], r["raw_division"], r["round"], role)]
 
+    for r in all_rows:
+        r["identity_info"] = II.dumps(r["identity_info"])
     catalog.save("normalized_results", all_rows)
     print("normalized rows: %d" % len(all_rows))
     print("wrote %s" % OUT)

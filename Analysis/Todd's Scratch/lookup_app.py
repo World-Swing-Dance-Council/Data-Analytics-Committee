@@ -45,6 +45,15 @@ app = Flask(__name__)
 
 CON = duckdb.connect()
 CON.execute("CREATE TABLE results AS SELECT * FROM read_parquet(?)", [catalog.path("results")])
+# every id a row's identity_info names as an alternative (DECISIONS.md [133]), so a
+# dancer's page can list the rows that might be theirs too
+ALTERNATIVES = []
+for rowid, info in CON.execute("SELECT rowid, identity_info FROM results WHERE identity_info LIKE '%alternatives%'").fetchall():
+    for alt in json.loads(info).get("alternatives", ()):
+        ALTERNATIVES.append((rowid, alt["wscid"], "; ".join(
+            x["reason"].replace("_", " ") + (" (%s)" % x["detail"] if x.get("detail") else "") for x in alt["reasons"])))
+CON.execute("CREATE TABLE alternatives (row_id BIGINT, alt_id VARCHAR, reasons VARCHAR)")
+CON.executemany("INSERT INTO alternatives VALUES (?, ?, ?)", ALTERNATIVES)
 
 # ------------------------------------------------------------------ search
 
@@ -158,23 +167,23 @@ DANCER_QUERY = """
         COALESCE(callback, place) AS result, points,
         place || ' of ' || total_competitors AS place,
         partner_name, partner_identity, judge_marks, source_url,
-        event_edition_date AS _date, competition_bucket AS bucket
-    FROM results
-    WHERE identity = ?
+        event_edition_date AS _date, competition_bucket AS bucket,
+        identity, identity_info{extra}
+    FROM results{join}
+    WHERE {where}
 """
 
 
 @app.route("/dancer")
 def dancer():
     ident = request.args.get("id", "").strip()
-    res = CON.execute(DANCER_QUERY, [ident])
-    cols = [c[0] for c in res.description]
-    rows = [dict(zip(cols, r)) for r in res.fetchall()]
-    # newest event first; within one, the competitions in the event page's order
-    rows.sort(key=lambda r: (-(r["_date"].toordinal() if r["_date"] else 0), r["event"] or "", r["event_edition_id"],
-                             BUCKET_ORDER.get(r["bucket"], 9), LEVEL_ORDER.get(r["wsdc_division"], 99),
-                             competition_key(r), r["source"] == "wsdc", DANCED_ORDER.get(r["round"], 9),
-                             r["division"] or "", r["role"] or ""))
+    rows = dancer_rows(DANCER_QUERY.format(extra="", join="", where="identity = ?"), ident)
+    possible = dancer_rows(DANCER_QUERY.format(
+        extra=", a.reasons", join=" JOIN alternatives a ON a.row_id = results.rowid", where="a.alt_id = ?"), ident)
+    for r in rows + possible:
+        info = json.loads(r["identity_info"]) if r["identity_info"] else {}
+        r["_how"] = "%s, %s" % (info.get("method", ""), info.get("basis", "")) if info else ""
+        r["_n_alts"] = len(info.get("alternatives", ()))
     prev_event, stripe = object(), False
     for r in rows:
         if r["event_edition_id"] != prev_event:
@@ -189,7 +198,21 @@ def dancer():
     d = DANCERS_BY_ID.get(ident)
     names = CON.execute("""SELECT competitor_name, COUNT(*) FROM results WHERE identity = ?
                            GROUP BY 1 ORDER BY 2 DESC""", [ident]).fetchall()
-    return render_page((d["name"] if d else ident), DANCER_BODY, ident=ident, dancer=d, rows=rows, names=names)
+    return render_page((d["name"] if d else ident), DANCER_BODY, ident=ident, dancer=d, rows=rows, names=names,
+                       possible=possible)
+
+
+def dancer_rows(query, ident):
+    """A dancer's rows, newest event first; within one, the competitions in
+    the event page's order."""
+    res = CON.execute(query, [ident])
+    cols = [c[0] for c in res.description]
+    rows = [dict(zip(cols, r)) for r in res.fetchall()]
+    rows.sort(key=lambda r: (-(r["_date"].toordinal() if r["_date"] else 0), r["event"] or "", r["event_edition_id"],
+                             BUCKET_ORDER.get(r["bucket"], 9), LEVEL_ORDER.get(r["wsdc_division"], 99),
+                             competition_key(r), r["source"] == "wsdc", DANCED_ORDER.get(r["round"], 9),
+                             r["division"] or "", r["role"] or ""))
+    return rows
 
 
 DANCER_BODY = """
@@ -199,7 +222,7 @@ DANCER_BODY = """
 {% if rows %}
 <table>
   <tr><th>Date</th><th>Event</th><th>Competition</th><th>Round</th><th>Role</th><th>Result</th><th>Points</th>
-      <th>Place</th><th>Partner</th><th>Marks</th><th>Source</th></tr>
+      <th>Place</th><th>Partner</th><th>Marks</th><th>Source</th><th title="identity_info: how the id was chosen">Identity</th></tr>
   {% for r in rows %}
   <tr class="{{ 'stripe' if r._stripe else '' }}">
     <td>{{ r.date if r._first else "" }}</td>
@@ -211,6 +234,27 @@ DANCER_BODY = """
     <td>{{ r.place or "" }}</td>
     <td>{{ dancer_link(r.partner_identity, r.partner_name) }}</td>
     <td class="marks">{% for j, m in r._marks.items() %}<span title="{{ j }}">{{ m }}</span>{{ " " if not loop.last }}{% endfor %}</td>
+    <td>{% if r.source_url %}<a href="{{ r.source_url }}" target="_blank" rel="noopener">{{ r.source }}</a>{% else %}{{ r.source }}{% endif %}</td>
+    <td class="meta" title="{{ r.identity_info }}">{{ r._how }}{% if r._n_alts %} <span class="warn">+{{ r._n_alts }} alt</span>{% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% if possible %}
+<h3>Possible matches <small class="meta">&middot; {{ possible|length }} row{{ '' if possible|length == 1 else 's' }} assigned to someone else (or unresolved) whose evidence also points here</small></h3>
+<table>
+  <tr><th>Date</th><th>Event</th><th>Competition</th><th>Round</th><th>Role</th><th>Result</th>
+      <th>Recorded as</th><th>Assigned to</th><th>Why it might be {{ dancer.name if dancer else ident }}</th><th>Source</th></tr>
+  {% for r in possible %}
+  <tr>
+    <td>{{ r.date }}</td>
+    <td><a href="{{ url_for('event', id=r.event_edition_id) }}">{{ r.event }}</a></td>
+    <td><a href="{{ url_for('competition', event=r.event_edition_id, source=r.source, division=r.division) }}">{{ r.division }}</a>
+        {% if r.wsdc_division %}<small class="meta"><b>{{ r.wsdc_division }}</b></small>{% endif %}</td>
+    <td>{{ r.round or "" }}</td><td>{{ r.role or "" }}</td><td>{{ r.result or "" }}</td>
+    <td>{{ r.competitor_name or "" }}</td>
+    <td>{{ dancer_link(r.identity, r.identity) }}</td>
+    <td class="notes">{{ r.reasons }}</td>
     <td>{% if r.source_url %}<a href="{{ r.source_url }}" target="_blank" rel="noopener">{{ r.source }}</a>{% else %}{{ r.source }}{% endif %}</td>
   </tr>
   {% endfor %}

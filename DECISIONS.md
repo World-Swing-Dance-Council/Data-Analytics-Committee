@@ -4781,3 +4781,42 @@ include unresolved names); WSDC-only rows 135,806 -> 135,799. Of the new
 and changed prelim/semi rows with a settled WSDC role, 6.0% disagree with
 it, vs 9.1% for the existing ones. 100 new rows have a "(name not provided)"
 partner, as [57] does for finals.
+
+**[133]** 2026-10-20 — **`identity_info`: how each row's identity was chosen,
+and the other ids the evidence names (dry run -- no identity changes).**
+Todd: data entry errors everywhere make a single "correct" answer hard;
+keep one identity, explicit ids first, and record conflicts beside it so a
+lookup can show every row that might be a dancer's. New column
+`identity_info` on `normalized_results`, `merged_results` and `results`, JSON
+`{method, basis, detail, alternatives: [{wscid, reasons: [{reason,
+detail}]}]}`, defined in `Data Modelling/03_primary/merge/identity_info.py`.
+Found in building it: a row's identity comes from its NAME (dancer_aliases,
+voted across events), not from the row; the per-event evidence was thrown
+away inside `dancer_identity.py`. So `dancer_identity.py` now saves every
+vote and its outcome to the new `identity_votes` (87,328: 86,563 kept, 404
+dropped by [127]'s name check, 344 contested, 17 outvoted), and
+`normalize_sources.py` gives each row: its method (the alias method, or
+printed_id / wsdc_placing / unresolved / hidden_name), basis (explicit_page
+when the page printed this id on this row, else inferred), and as
+alternatives the printed id when it differs (printed_id_differs /
+printed_id_contradicted), this event's dropped, outvoted and contested
+votes for its name, and a contested name's candidates. `merge_wsdc.py` adds
+the WSDC side: basis explicit_wsdc where WSDC's placement joins, wsdc_record
+for WSDC-only rows, hidden_finalist / loose_end merges, [129]'s skipped
+pairs (loose_end_skipped), and new `same_slot_alternatives()`: a WSDC record
+no row took and the page's rows that could be it (same place; for an "F",
+below WSDC's ranked places, at most 2 of each) name each other
+(wsdc_record_same_slot / scraped_row_same_slot). Effect: every one of
+712,760 rows has identity_info; 3,496 list alternatives; no other column
+changed. The lookup app's dancer page shows each row's method and a new
+"Possible matches" table -- rows assigned to someone else, or unresolved,
+whose identity_info names this dancer (Alex Kim 10047: 136 rows under
+"stanislav ivanov", where scoring.dance printed 10047 each time; Carolin
+Mattox 9968: Lane Mattox's MADjam 2026 prelims).
+  Measured for the next steps, not yet applied: (1) the printed id winning
+outright would mostly hurt -- of 598 rows whose printed id differs from
+their identity, 180 print an id WSDC doesn't have and 161 one whose name has
+nothing in common with the row's; it would help unresolved rows with a
+related or unreadable name (~220). (2) Only 568 of 135,806 WSDC-only rows
+are in a final the page also covers; 402 have a same-slot candidate, ~160
+of them a single candidate with a hidden or related name.

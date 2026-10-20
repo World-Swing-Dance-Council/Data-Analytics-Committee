@@ -1,0 +1,82 @@
+"""identity_info: how a row's `identity` was chosen, and the other ids the
+evidence points at (DECISIONS.md [133]).
+
+A row keeps ONE identity -- what totals, points and histories use -- and
+identity_info records the rest instead of dropping it: data entry errors
+(a mistyped printed id, a couple listed the wrong way round, a dancer under a
+married name) make some evidence disagree, and a lookup should be able to
+show a dancer every row that might be theirs. Stored as JSON text:
+
+    {"method": "placement_triangulation",   # how `identity` was chosen
+     "basis": "inferred",                    # explicit_wsdc | explicit_page | inferred | none
+     "detail": "3 votes",
+     "alternatives": [{"wscid": "20361",
+                       "reasons": [{"reason": "wsdc_record_same_slot",
+                                    "detail": "WSDC: Helene Horowitz, follower F"}]}]}
+
+One entry per alternative id, with every reason the evidence gives for it.
+
+`method`: wsdc_record (WSDC's own placement, a WSDC-only row), printed_id
+(the id the page printed on this row), wsdc_placing (a contested name's row
+taking the one WSDC dancer in its final placing, [111]), hidden_finalist
+([120]), loose_end ([129]), or the dancer_aliases method the row's name
+resolved by (scraped_id, placement_triangulation, name_match, supermajority,
+name_verified, loose_end); unresolved / hidden_name when there's no wscid.
+
+`basis`: explicit_wsdc -- WSDC's own record of this result names this id
+(a WSDC-only row, or a scraped row that took its WSDC placement);
+explicit_page -- the page printed this id on this row; inferred -- resolved
+from the name and other events; none -- no wscid.
+
+`reason` (alternatives): printed_id_differs, printed_id_contradicted
+(WSDC's placings at this event contradict the printed id, [96]),
+name_check_dropped (a vote [127]'s name check dropped -- detail says why),
+outvoted (a minority vote at this event), contested_name (one of a contested
+name's candidates, [109]), wsdc_record_same_slot (WSDC records someone else
+unmatched in this final placing), scraped_row_same_slot (on a WSDC-only row:
+the page's row in that placing), loose_end_skipped ([129]'s rule saw the
+pair but didn't merge -- detail says why).
+"""
+import json
+
+REASONS = ("printed_id_differs", "printed_id_contradicted", "name_check_dropped", "outvoted",
+           "contested_name", "wsdc_record_same_slot", "scraped_row_same_slot", "loose_end_skipped")
+
+
+def new(method, basis, detail=""):
+    info = {"method": method, "basis": basis}
+    if detail:
+        info["detail"] = detail
+    return info
+
+
+def add_alternative(info, wscid, reason, detail="", identity=None):
+    """Adds a reason for an alternative id, unless the id is the row's own
+    identity or already has that reason."""
+    assert reason in REASONS, reason
+    if not wscid or wscid == identity:
+        return
+    alts = info.setdefault("alternatives", [])
+    alt = next((a for a in alts if a["wscid"] == wscid), None)
+    if alt is None:
+        alt = {"wscid": wscid, "reasons": []}
+        alts.append(alt)
+    if any(x["reason"] == reason for x in alt["reasons"]):
+        return
+    alt["reasons"].append({"reason": reason, "detail": detail} if detail else {"reason": reason})
+
+
+def carry_alternatives(old, new_info, identity):
+    """Copies `old`'s alternatives onto `new_info` (dropping any that are now
+    the identity)."""
+    for alt in old.get("alternatives", ()):
+        for x in alt["reasons"]:
+            add_alternative(new_info, alt["wscid"], x["reason"], x.get("detail", ""), identity)
+
+
+def loads(text):
+    return json.loads(text) if text else {}
+
+
+def dumps(info):
+    return json.dumps(info, ensure_ascii=False, separators=(",", ":")) if info else ""

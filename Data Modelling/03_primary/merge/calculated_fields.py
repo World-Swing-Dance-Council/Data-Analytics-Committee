@@ -88,6 +88,7 @@ RESULTS_COLUMNS = {
     "points": "points",
     "identity": "identity",
     "competitor_name": "raw_name",
+    "identity_info": "identity_info",
     "partner_identity": "partner_identity",
     "partner_name": "partner_name",
     "proam_side": "proam_side",

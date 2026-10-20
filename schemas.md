@@ -437,6 +437,19 @@ Written by `03_primary/merge/normalize_sources.py`, not the crosswalk script: un
 | `recall` | float | Share of the edition's WSDC roster among the instance's finalists. |
 | `n_shared` / `n_wsdc_roster` | integer | The overlap, and the roster size. |
 
+### identity_votes (`[133]`)
+
+`03_primary/crosswalks/`, written by `dancer_identity.py`: every identity vote cast -- one per scraped name, wscid and event -- and what became of it. `normalize_sources.py` attaches a row's own event's votes for its name to the row's `identity_info`, so an id the name check dropped or that was outvoted stays visible.
+
+| Column | Type | Description |
+|---|---|---|
+| `scraped_name` | text | The normalized scraped name. |
+| `wscid` | text | The id voted for. |
+| `method` | text | `scraped_id`, `placement_triangulation`, `name_match` or `loose_end`. |
+| `source` / `native_id` | text | The event the vote came from (`native_id` is `name_match` for a plain name match, which isn't tied to one event). |
+| `note` | text | The vote's evidence, e.g. `scoringdance/375 printed id`. |
+| `outcome` | text | `kept` (the name resolved to this id), `outvoted` (it resolved to another), `contested` (the name is in `dancer_aliases_conflicts`), or `dropped: <why>` (`[127]`'s name check). |
+
 ### dancer_aliases
 
 One row per distinct scraped name with a resolved WSDC dancer id (`dancer_identity.py`).
@@ -533,6 +546,7 @@ Stage 1 output (`normalize_sources.py`): one row per individual competitor per r
 | `callback` (`[59]`) | text | This row's advancement signal (`"Y"`/`"A1"`/`"A2"`/.../`"N"`/blank), per-source convention normalized (see each source's own `callback`/`result` docs above) — couple-splitting duplicates the source row's single value onto both the leader and follower slot. |
 | `identity` | text | A wscid from `dancer_aliases.csv` where resolved, else a provisional `"n:<name-slug>"`, or `"redacted"` for a name the source itself starred out. |
 | `raw_name` | text | The original, unnormalized competitor name. |
+| `identity_info` | text | JSON: how `identity` was chosen and the other ids the evidence names (`[133]`) -- `{"method", "basis", "detail", "alternatives": [{"wscid", "reasons": [{"reason", "detail"}]}]}`. `method`: `wsdc_record`, `printed_id`, `wsdc_placing`, `hidden_finalist`, `loose_end`, the `dancer_aliases` method (`scraped_id`, `placement_triangulation`, `name_match`, `supermajority`, `name_verified`, `loose_end`), or `unresolved` / `hidden_name`. `basis`: `explicit_wsdc` (WSDC's record of this result names this id), `explicit_page` (the page printed it on this row), `inferred`, `none`. Alternative `reason`s: `printed_id_differs`, `printed_id_contradicted`, `name_check_dropped`, `outvoted`, `contested_name`, `wsdc_record_same_slot`, `scraped_row_same_slot`, `loose_end_skipped`. Full definitions: `Data Modelling/03_primary/merge/identity_info.py`. Here: everything from `normalize_sources.py`; `merge_wsdc.py` adds the WSDC side. |
 | `partner_identity` / `partner_name` (`[65]`) | text | Whoever `split_couple()` paired this row with (and that name's own resolved identity), straight from the source's own `"X and Y"` text — captured here, not reconstructed later from place/role, so it isn't thrown off by ties or by danceconvention's carried-forward rows (which all share `place=1`). Blank when `split_couple()` never applied at all (a J&J prelim/semi round — randomly re-drawn partners each heat, no fixed pairing on any source — or danceconvention's switch divisions, which never call `split_couple()` in the first place, `[48]`) or when the "partner" would be the same person as the row itself (a data bug, or two people who both carry the source's own identical redaction placeholder). |
 | `proam_side` (`[94]`) | text | Pro-Am rows only: `"amateur"` or `"pro"`. Both partners of a Pro-Am couple get a row, the pro in the opposite role to the amateur. Blank for every non-Pro-Am row and for a Pro-Am row whose side couldn't be told (an unresolved danceconvention couple, a lone name in a scoring.dance prelim naming no role). `total_competitors` counts amateurs only; a pro row carries its amateurs' count. |
 | `judge_marks` | text | Passed through from the source, verbatim. |
@@ -545,7 +559,7 @@ Stage 2 output (`merge_wsdc.py`): every row after cross-source identity-conflict
 
 | Column | Type | Description |
 |---|---|---|
-| `event_edition_id`, `wsdc_event_id`, `wsdc_event_date`, `event`, `raw_division`, `division`, `round`, `role`, `identity`, `raw_name`, `judge_marks`, `source`, `source_url` | as in `normalized_results` | Same as `normalized_results.csv` (`is_recognized` is dropped here — nothing downstream needs it once the WSDC join has already run). |
+| `event_edition_id`, `wsdc_event_id`, `wsdc_event_date`, `event`, `raw_division`, `division`, `round`, `role`, `identity`, `raw_name`, `identity_info`, `judge_marks`, `source`, `source_url` | as in `normalized_results` | Same as `normalized_results.csv` (`identity_info` gains the WSDC side: `basis` becomes `explicit_wsdc` where WSDC's placement joins, WSDC-only rows are `wsdc_record`, and same-slot / loose-end alternatives are added, `[133]`) (`is_recognized` is dropped here — nothing downstream needs it once the WSDC join has already run). |
 | `wsdc_division` (`[63]`) | text | `division`'s own WSDC abbreviation translated to its full name (e.g. `"ADV"` → `"Advanced"`), added alongside `division` rather than replacing it — `division` itself stays the abbreviation on purpose, since `calculated_fields.py`'s `competition_bucket` lookup compares on it. Blank wherever `division` is blank (an unrecognized division has no WSDC name to translate to). |
 | `partner_identity` / `partner_name` (`[65]`) | text | Same as `normalized_results.csv` when a scraped source captured one. For a row with NO scraped partner at all (most commonly a brand-new WSDC-only row) this file ALSO backfills both from WSDC's own placement records — matching `(wsdc_event_id, wsdc_event_date, division, OPPOSITE role, place)` against the same unambiguous-only WSDC finals index the identity-conflict tiebreak already uses. Still blank when that's not a single, confident answer either (an asymmetric field with no one on the opposite side at that exact place, a genuine tie, or a non-numeric `place` like `"F"` with no specific slot to match against). |
 | `proam_side` (`[94]`) | text | Same as `normalized_results.csv`, passed through unchanged; blank on WSDC-only rows. |
@@ -597,6 +611,7 @@ The pipeline's final, consumer-facing table (stage 3, `calculated_fields.py`; `[
 | `points` | integer | WSDC points for this placement; blank unless WSDC recorded one. |
 | `identity` | text | A WSDC id; a provisional `n:<name>` for a scraped name not matched to WSDC; or `redacted` for a name hidden at source (danceconvention's placeholder, worlddanceregistry's `***`, eepro's blank names) -- one shared value, never one person. |
 | `competitor_name` | text | The competitor's name as the source gives it (WSDC-only rows: WSDC's name). |
+| `identity_info` | text | JSON: how `identity` was chosen and the other ids the evidence names (`[133]`) -- `{"method", "basis", "detail", "alternatives": [{"wscid", "reasons": [{"reason", "detail"}]}]}`. `method`: `wsdc_record`, `printed_id`, `wsdc_placing`, `hidden_finalist`, `loose_end`, the `dancer_aliases` method (`scraped_id`, `placement_triangulation`, `name_match`, `supermajority`, `name_verified`, `loose_end`), or `unresolved` / `hidden_name`. `basis`: `explicit_wsdc` (WSDC's record of this result names this id), `explicit_page` (the page printed it on this row), `inferred`, `none`. Alternative `reason`s: `printed_id_differs`, `printed_id_contradicted`, `name_check_dropped`, `outvoted`, `contested_name`, `wsdc_record_same_slot`, `scraped_row_same_slot`, `loose_end_skipped`. Full definitions: `Data Modelling/03_primary/merge/identity_info.py`. |
 | `partner_identity` / `partner_name` (`[65]`) | text | This row's partner, same conventions as `identity`/`competitor_name`; blank when not known. |
 | `proam_side` (`[94]`) | text | Pro-Am only: `"amateur"` or `"pro"` (the pro keeps a row too, in the opposite role); blank otherwise or when unknown. Filter to `"amateur"` for competitor analyses. |
 | `judge_marks` | text | JSON object of `{judge: mark}` where the source carries them. |

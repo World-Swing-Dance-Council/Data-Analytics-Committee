@@ -16,8 +16,9 @@ Views:
   /competition?event=..&source=..&division=..
                              each round as a table -- place, callback,
                              dancer, partner, points, one column per judge
-                             -- with WSDC's record of that final alongside
-                             and the SQL behind each table
+                             (set-couple rounds one row per couple) -- with
+                             WSDC's record of that final alongside (collapsed),
+                             and each round's full results rows and SQL
 
 Needs `pip install flask`. Loads results and wsdc_dancers ONCE at startup (a
 few seconds), then queries them per request -- local, single-user use.
@@ -29,6 +30,7 @@ import datetime
 import difflib
 import json
 import os
+import re
 import socket
 import sys
 from collections import OrderedDict
@@ -155,11 +157,10 @@ DANCER_QUERY = """
         wsdc_division, round, role, competitor_name,
         COALESCE(callback, place) AS result, points,
         place || ' of ' || total_competitors AS place,
-        partner_name, partner_identity, judge_marks, source_url
+        partner_name, partner_identity, judge_marks, source_url,
+        event_edition_date AS _date, competition_bucket AS bucket
     FROM results
     WHERE identity = ?
-    ORDER BY event_edition_date DESC, event_edition_name, wsdc_division, division,
-        CASE round WHEN 'final' THEN 0 WHEN 'semi' THEN 1 WHEN 'quarter' THEN 2 ELSE 3 END, role
 """
 
 
@@ -169,6 +170,11 @@ def dancer():
     res = CON.execute(DANCER_QUERY, [ident])
     cols = [c[0] for c in res.description]
     rows = [dict(zip(cols, r)) for r in res.fetchall()]
+    # newest event first; within one, the competitions in the event page's order
+    rows.sort(key=lambda r: (-(r["_date"].toordinal() if r["_date"] else 0), r["event"] or "", r["event_edition_id"],
+                             BUCKET_ORDER.get(r["bucket"], 9), LEVEL_ORDER.get(r["wsdc_division"], 99),
+                             competition_key(r), r["source"] == "wsdc", DANCED_ORDER.get(r["round"], 9),
+                             r["division"] or "", r["role"] or ""))
     prev_event, stripe = object(), False
     for r in rows:
         if r["event_edition_id"] != prev_event:
@@ -199,7 +205,7 @@ DANCER_BODY = """
     <td>{{ r.date if r._first else "" }}</td>
     <td>{% if r._first %}<a href="{{ url_for('event', id=r.event_edition_id) }}">{{ r.event }}</a>{% endif %}</td>
     <td><a href="{{ url_for('competition', event=r.event_edition_id, source=r.source, division=r.division) }}">{{ r.division }}</a>
-        {% if r.wsdc_division and r.wsdc_division != r.division %}<small class="meta">{{ r.wsdc_division }}</small>{% endif %}</td>
+        {% if r.wsdc_division %}<small class="meta"><b>{{ r.wsdc_division }}</b></small>{% endif %}</td>
     <td>{{ r.round or "" }}</td><td>{{ r.role or "" }}</td>
     <td>{{ r.result or "" }}</td><td class="num">{{ r.points if r.points is not none else "" }}</td>
     <td>{{ r.place or "" }}</td>
@@ -219,10 +225,10 @@ COMPETITIONS = """
         SELECT *, COALESCE(source, 'wsdc') AS src, COALESCE(raw_division, wsdc_division) AS division
         FROM results WHERE event_edition_id = ?
     ),
-    repeats AS (  -- one WSDC id more than once in one round and role
+    repeats AS (  -- one WSDC id more than once in one non-final round and role
         SELECT src, division, COUNT(*) AS repeated_dancers FROM (
             SELECT src, division FROM r
-            WHERE identity NOT LIKE 'n:%' AND identity <> 'redacted' AND role IN ('leader', 'follower')
+            WHERE round IS DISTINCT FROM 'final' AND identity NOT LIKE 'n:%' AND identity <> 'redacted' AND role IN ('leader', 'follower')
             GROUP BY src, division, round, role, identity HAVING COUNT(*) > 1)
         GROUP BY ALL
     )
@@ -231,17 +237,75 @@ COMPETITIONS = """
         r.division,
         ANY_VALUE(wsdc_division) AS wsdc_division,
         ANY_VALUE(competition_bucket) AS bucket,
-        STRING_AGG(DISTINCT round, ', ' ORDER BY round) AS rounds,
+        LIST(DISTINCT round) AS rounds,
+        MIN(source_url) AS source_url,
         COUNT(*) AS rows,
-        COUNT(*) FILTER (WHERE round = 'final') AS final_rows,
         COUNT(judge_marks) AS rows_with_marks,
         COUNT(*) FILTER (WHERE identity LIKE 'n:%') AS unresolved,
         COUNT(*) FILTER (WHERE identity = 'redacted') AS hidden,
         ANY_VALUE(repeats.repeated_dancers) AS repeated_dancers
     FROM r LEFT JOIN repeats USING (src, division)
     GROUP BY r.src, r.division
-    ORDER BY r.src = 'wsdc', r.src, ANY_VALUE(wsdc_division) IS NULL, ANY_VALUE(wsdc_division), r.division
 """
+
+BUCKET_ORDER = {"wsdc_pointed_leveled": 0, "wsdc_pointed_other": 1, "wsdc_event_other": 2, "non_wsdc_event": 3}
+DANCED_ORDER = {"prelim": 0, "quarter": 1, "semi": 2, "final": 3}
+LEVEL_ORDER = {lvl: i for i, lvl in enumerate(["Newcomer", "Novice", "Intermediate", "Advanced", "All-Stars", "Champions"])}
+# words that name a round or a role rather than the competition itself
+ROUND_WORDS = re.compile(r"\b(prelim\w*|quarter[- ]?\w*|semi[- ]?\w*|final\w*|round \d+)\b", re.I)
+ROLE_WORDS = re.compile(r"\b(leaders?|followers?|[lf])\b", re.I)
+PRO_AM = re.compile(r"pro[\s-]*am", re.I)
+# a level's short forms, so "ProAm Int ... Prelims" and "ProAm Intermediate ... Finals" meet
+LEVEL_WORDS = {"new": "newcomer", "nov": "novice", "int": "intermediate", "inter": "intermediate",
+               "adv": "advanced", "allstar": "all-stars", "allstars": "all-stars", "champ": "champions"}
+
+
+def competition_key(c):
+    """Which competition a division belongs to, so its rounds (and WSDC's
+    record of it) sit together: the WSDC division if there is one, otherwise
+    the division's name without its round words, levels spelled out. Role
+    words go too -- one final takes both roles' prelims -- except in a Pro-Am,
+    where the amateur leaders' and followers' contests are two competitions."""
+    if c["wsdc_division"]:
+        return c["wsdc_division"].lower()
+    name = ROUND_WORDS.sub(" ", c["division"] or "")
+    if not PRO_AM.search(name):
+        name = ROLE_WORDS.sub(" ", name)
+    words = re.findall(r"[a-z0-9]+", name.lower().replace("all star", "allstar").replace("all-star", "allstar"))
+    words = [LEVEL_WORDS.get(w, w) for w in words]
+    return " ".join("leader" if w in ("leaders", "l") else "follower" if w in ("followers", "f") else w
+                    for w in words)
+
+
+def order_competitions(comps):
+    """By bucket, then level (newcomer -> champions) or name, then each
+    competition's rounds in the order they're danced, WSDC's record last."""
+    for c in comps:
+        c["rounds"] = sorted((x for x in c["rounds"] if x), key=lambda x: DANCED_ORDER.get(x, 9))
+        c["_key"] = competition_key(c)
+    comps.sort(key=lambda c: (BUCKET_ORDER.get(c["bucket"], 9), LEVEL_ORDER.get(c["wsdc_division"], 99),
+                              c["_key"], c["source"] == "wsdc",
+                              min([DANCED_ORDER.get(x, 9) for x in c["rounds"]] or [9]), c["division"] or ""))
+    stripe, prev = True, object()
+    for c in comps:
+        if (c["bucket"], c["_key"]) != prev:
+            stripe, prev = not stripe, (c["bucket"], c["_key"])
+        c["_stripe"] = stripe
+    return comps
+
+
+def wsdc_homes(eid):
+    """wsdc_division -> (source, division) of the scraped final page at this
+    event that WSDC's unmatched records for that division are shown on: the
+    scraped final with the most rows."""
+    homes = {}
+    for wsdc_division, source, division, _ in CON.execute("""
+        SELECT wsdc_division, source, raw_division, COUNT(*) FROM results
+        WHERE event_edition_id = ? AND round = 'final' AND source IS NOT NULL AND wsdc_division IS NOT NULL
+          AND raw_division IS NOT NULL
+        GROUP BY ALL ORDER BY 4 DESC, 2, 3""", [eid]).fetchall():
+        homes.setdefault(wsdc_division, (source, division))
+    return homes
 
 
 @app.route("/event")
@@ -253,6 +317,13 @@ def event():
     res = CON.execute(COMPETITIONS, [eid])
     cols = [c[0] for c in res.description]
     comps = [dict(zip(cols, r)) for r in res.fetchall()]
+    # WSDC's records no scraped row took are shown on that division's scraped final, as its issues
+    homes = wsdc_homes(eid)
+    by_page = {(c["source"], c["division"]): c for c in comps}
+    for c in [c for c in comps if c["source"] == "wsdc" and c["wsdc_division"] in homes]:
+        by_page[homes[c["wsdc_division"]]]["wsdc_only"] = c["rows"]
+        comps.remove(c)
+    comps = order_competitions(comps)
     others = [e for e in EVENTS if e["id"] != eid and e["name_lower"].rstrip("0123456789 '") ==
               ev["name_lower"].rstrip("0123456789 '")]
     others.sort(key=lambda e: -e["ord"])
@@ -264,18 +335,20 @@ EVENT_BODY = """
 <p class="meta">{{ ev.id }} &middot; sources: {{ ev.sources }}
   {% if others %} &middot; other editions: {% for o in others[:12] %}<a href="{{ url_for('event', id=o.id) }}">{{ o.date or o.name }}</a>{{ ", " if not loop.last }}{% endfor %}{% endif %}</p>
 <table>
-  <tr><th>Source</th><th>Division</th><th>WSDC division</th><th>Bucket</th><th>Rounds</th>
-      <th>Rows</th><th>Final rows</th><th>With marks</th><th>Unresolved (n:)</th><th>Hidden</th><th>Repeated dancers</th></tr>
+  <tr><th>Source</th><th>Division</th><th>WSDC division</th><th>Rounds</th>
+      <th>Rows</th><th>With marks</th><th>Unresolved (n:)</th><th>Hidden</th><th>Repeated dancers</th>
+      <th title="WSDC records no row on the page took -- listed on the competition page">WSDC only</th></tr>
   {% for c in comps %}
-  <tr>
-    <td>{{ c.source }}</td>
+  <tr class="{{ 'stripe' if c._stripe else '' }}">
+    <td>{% if c.source_url %}<a href="{{ c.source_url }}" target="_blank" rel="noopener">{{ c.source }}</a>{% else %}{{ c.source }}{% endif %}</td>
     <td><a href="{{ url_for('competition', event=ev.id, source=c.source, division=c.division) }}">{{ c.division }}</a></td>
-    <td>{{ c.wsdc_division or "" }}</td><td>{{ c.bucket or "" }}</td><td>{{ c.rounds }}</td>
-    <td class="num">{{ c.rows }}</td><td class="num">{{ c.final_rows }}</td>
+    <td>{{ c.wsdc_division or "" }}</td><td>{{ c.rounds|join(", ") }}</td>
+    <td class="num">{{ c.rows }}</td>
     <td class="num {{ 'warn' if c.rows_with_marks < c.rows and c.source != 'wsdc' else '' }}">{{ c.rows_with_marks }}</td>
     <td class="num {{ 'warn' if c.unresolved else '' }}">{{ c.unresolved or "" }}</td>
     <td class="num {{ 'warn' if c.hidden else '' }}">{{ c.hidden or "" }}</td>
     <td class="num {{ 'warn' if c.repeated_dancers else '' }}">{{ c.repeated_dancers or "" }}</td>
+    <td class="num {{ 'warn' if c.wsdc_only else '' }}">{{ c.wsdc_only or "" }}</td>
   </tr>
   {% endfor %}
 </table>
@@ -283,22 +356,57 @@ EVENT_BODY = """
 
 # ------------------------------------------------------------- competition
 
-ROUND_SQL = """SELECT
-  round, role, place, callback, competitor_name, identity,
-  partner_name, partner_identity, points, total_competitors,
-  proam_side, judge_marks, result_from_wsdc, source_url
+ROUND_SQL = """SELECT *
 FROM results
 WHERE event_edition_id = {edition}
   AND COALESCE(source, 'wsdc') = {source}
   AND COALESCE(raw_division, wsdc_division) = {division}
 ORDER BY CASE round WHEN 'final' THEN 0 WHEN 'semi' THEN 1 WHEN 'quarter' THEN 2 ELSE 3 END,
-  role, TRY_CAST(place AS INT) NULLS LAST, place, competitor_name"""
+  role, TRY_CAST(place AS INT) NULLS LAST, place,
+  CASE WHEN callback = 'Y' THEN 0 WHEN callback LIKE 'A%' THEN 1 WHEN callback = 'N' THEN 2 ELSE 3 END,
+  TRY_CAST(substr(callback, 2) AS INT) NULLS LAST, competitor_name"""
 
 ROUND_ORDER = {"final": 0, "semi": 1, "quarter": 2, "prelim": 3}
+ROLE_ORDER = {"leader": 0, "follower": 1, "switch": 2}
+PARTNER_ROLE = {"leader": "follower", "follower": "leader", "switch": "switch"}
 
 
 def _sql_literal(v):
     return "'%s'" % str(v).replace("'", "''")
+
+
+def pair_couples(rs):
+    """A set-couple round's rows as one entry per couple: each row joined to
+    its partner's row (complementary role, same place, names swapped), when
+    the two agree on callback and marks. Rows with no such partner stay as a
+    lone side of an entry."""
+    used, couples = set(), []
+    for i, r in enumerate(rs):
+        if i in used:
+            continue
+        used.add(i)
+        mate = None
+        if r["partner_name"] and r["role"] in PARTNER_ROLE:
+            mate = next((j for j, o in enumerate(rs) if j not in used
+                         and o["role"] == PARTNER_ROLE[r["role"]] and o["place"] == r["place"]
+                         and o["competitor_name"] == r["partner_name"] and o["partner_name"] == r["competitor_name"]
+                         and o["callback"] == r["callback"] and o["_marks"] == r["_marks"]), None)
+        if mate is not None:
+            used.add(mate)
+            o = rs[mate]
+            lead, follow = (o, r) if r["role"] == "follower" else (r, o)
+        else:
+            lead, follow = (None, r) if r["role"] == "follower" else (r, None)
+        one = lead or follow
+        totals = sorted({x["total_competitors"] for x in (lead, follow) if x and x["total_competitors"] is not None})
+        couples.append({
+            "lead": lead, "follow": follow, "place": one["place"], "callback": one["callback"],
+            "marks": one["_marks"], "total": " / ".join(str(t) for t in totals),
+            "role": one["role"] if one["role"] not in ("leader", "follower") else None,
+            "proam_side": " / ".join(x["proam_side"] for x in (lead, follow) if x and x["proam_side"]),
+        })
+    couples.sort(key=lambda c: (not (c["place"] or "").isdigit(), int(c["place"]) if (c["place"] or "").isdigit() else 0))
+    return couples
 
 
 def load_rounds(edition, source, division):
@@ -306,6 +414,7 @@ def load_rounds(edition, source, division):
     cols = [c[0] for c in res.description]
     rounds = OrderedDict()
     for r in (dict(zip(cols, x)) for x in res.fetchall()):
+        r["_full"] = [r[c] for c in cols]
         rounds.setdefault(r["round"] or "?", []).append(r)
     out = []
     for name, rs in sorted(rounds.items(), key=lambda kv: ROUND_ORDER.get(kv[0], 9)):
@@ -321,9 +430,10 @@ def load_rounds(edition, source, division):
             by_role[r["role"]] = by_role.get(r["role"], 0) + 1
             if r["total_competitors"] is not None:
                 sizes.setdefault(r["role"], set()).add(r["total_competitors"])
-        for group in seen.values():
-            for r in group:
-                r["_repeat"] = len(group) > 1
+        if name != "final":  # a dancer twice in a final is common, so only flagged in earlier rounds
+            for group in seen.values():
+                for r in group:
+                    r["_repeat"] = len(group) > 1
         notes = []
         for role, sz in sorted(sizes.items(), key=lambda kv: str(kv[0])):
             if len(sz) > 1:
@@ -331,10 +441,21 @@ def load_rounds(edition, source, division):
             elif name == "final" and role in ("leader", "follower") and max(sz) != by_role[role]:
                 notes.append("%d %s rows but total_competitors says %d" % (by_role[role], role, max(sz)))
         repeats = sum(1 for g in seen.values() if len(g) > 1)
-        if repeats:
+        if repeats and name != "final":
             notes.append("%d WSDC id%s more than once (highlighted)" % (repeats, " appears" if repeats == 1 else "s appear"))
+        couple = any(r["partner_name"] for r in rs)
+        if name == "prelim" and not couple:
+            roles = sorted({r["role"] for r in rs}, key=lambda x: (ROLE_ORDER.get(x, 9), str(x)))
+            groups = [{"role": role, "rows": [r for r in rs if r["role"] == role]} for role in roles]
+            for g in groups:
+                g["judges"] = [j for j in judges if any(j in r["_marks"] for r in g["rows"])]
+        else:
+            groups = [{"role": None, "rows": rs, "judges": judges}]
         out.append({
-            "name": name, "rows": rs, "judges": judges, "notes": notes,
+            "name": name, "rows": rs, "judges": judges, "notes": notes, "cols": cols,
+            "couples": pair_couples(rs) if couple else None, "groups": groups,
+            "odd_roles": len({r["role"] for r in rs}) > 1 and any(r["role"] not in ("leader", "follower") for r in rs),
+            "sides": ("Switch 1", "Switch 2") if all(r["role"] == "switch" for r in rs) else ("Leader", "Follower"),
             "proam": any(r["proam_side"] for r in rs),
             "counts": ", ".join("%d %s" % (v, k) for k, v in sorted(by_role.items(), key=lambda kv: str(kv[0]))),
             "with_marks": sum(1 for r in rs if r["_marks"]),
@@ -353,6 +474,10 @@ def competition():
     ev = EVENTS_BY_ID.get(eid)
     if not ev:
         return render_page(None, body="<p>No event edition %s.</p>" % eid)
+    homes = wsdc_homes(eid)
+    if source == "wsdc" and division in homes:  # WSDC-only rows live on the scraped final's page
+        home_source, home_division = homes[division]
+        return redirect(url_for("competition", event=eid, source=home_source, division=home_division))
     rounds = load_rounds(eid, source, division)
     wsdc_division = CON.execute("""
         SELECT ANY_VALUE(wsdc_division) FROM results WHERE event_edition_id = ?
@@ -368,6 +493,13 @@ def competition():
             ORDER BY role, TRY_CAST(place AS INT) NULLS LAST, place, competitor_name""", [eid, wsdc_division])
         cols = [c[0] for c in res.description]
         wsdc = [dict(zip(cols, r)) for r in res.fetchall()]
+    if wsdc_division and homes.get(wsdc_division) == (source, division):
+        only = [r for r in wsdc if r["source"] == "wsdc only"]
+        for rnd in rounds:
+            if rnd["name"] == "final" and only:
+                rnd["wsdc_only"] = only
+                rnd["notes"].append("%d WSDC record%s no row on this page took (listed below the table)"
+                                    % (len(only), "" if len(only) == 1 else "s"))
     url = next((r["source_url"] for rnd in rounds for r in rnd["rows"] if r["source_url"]), None)
     return render_page(division, COMPETITION_BODY, ev=ev, comp_source=source, division=division,
                        rounds=rounds, wsdc=wsdc, wsdc_division=wsdc_division, source_url=url)
@@ -380,29 +512,79 @@ COMPETITION_BODY = """
 {% for rnd in rounds %}
   <h3>{{ rnd.name }} <small class="meta">&middot; {{ rnd.counts }} &middot; {{ rnd.with_marks }} with marks</small></h3>
   {% for n in rnd.notes %}<div class="notes">{{ n }}</div>{% endfor %}
+  {% set final = rnd.name == "final" %}
+  {% if rnd.couples %}
   <table>
-    <tr><th>Role</th><th>Place</th><th>Callback</th><th>Competitor</th><th>Identity</th><th>Partner</th>
-        <th>Points</th><th>Of</th>{% if rnd.proam %}<th>Pro-Am side</th>{% endif %}
+    <tr>{% if rnd.odd_roles %}<th>Role</th>{% endif %}<th>Place</th><th>Of</th>{% if not final %}<th>Callback</th>{% endif %}
+        {% for side in rnd.sides %}<th>{{ side }}</th><th>{{ side }} identity</th>{% if final %}<th>{{ side }} pts</th>{% endif %}{% endfor %}
+        {% if rnd.proam %}<th>Pro-Am side</th>{% endif %}
         {% for j in rnd.judges %}<th title="{{ j }}">{{ j }}</th>{% endfor %}</tr>
-    {% for r in rnd.rows %}
-    <tr class="{{ 'repeat' if r._repeat else '' }}">
-      <td>{{ r.role or "" }}</td>
-      <td class="num">{{ r.place or "" }}</td>
-      <td>{{ r.callback or "" }}</td>
-      <td>{{ dancer_link(r.identity, r.competitor_name) }}</td>
-      <td class="{{ 'unresolved' if (r.identity or '').startswith('n:') else ('hidden' if r.identity == 'redacted' else '') }}">{{ r.identity or "" }}</td>
-      <td>{{ dancer_link(r.partner_identity, r.partner_name) }}</td>
-      <td class="num">{{ r.points if r.points is not none else "" }}</td>
-      <td class="num">{{ r.total_competitors if r.total_competitors is not none else "" }}</td>
-      {% if rnd.proam %}<td>{{ r.proam_side or "" }}</td>{% endif %}
-      {% for j in rnd.judges %}<td class="mark">{{ r._marks.get(j, "") }}</td>{% endfor %}
+    {% for c in rnd.couples %}
+    <tr>
+      {% if rnd.odd_roles %}<td>{{ c.role or "" }}</td>{% endif %}
+      <td class="num">{{ c.place or "" }}</td>
+      <td class="num">{{ c.total }}</td>
+      {% if not final %}<td>{{ c.callback or "" }}</td>{% endif %}
+      {% for side, other in [(c.lead, c.follow), (c.follow, c.lead)] %}
+        {% if side %}
+        <td class="{{ 'repeat' if side._repeat else '' }}">{{ dancer_link(side.identity, side.competitor_name) }}</td>
+        <td class="{{ 'unresolved' if (side.identity or '').startswith('n:') else ('hidden' if side.identity == 'redacted' else '') }}">{{ side.identity or "" }}</td>
+        {% else %}
+        <td class="unresolved" title="no row of their own in this round">{{ dancer_link(other.partner_identity, other.partner_name) }}</td>
+        <td class="unresolved">{{ other.partner_identity or "" }}</td>
+        {% endif %}
+        {% if final %}<td class="num">{{ side.points if side and side.points is not none else "" }}</td>{% endif %}
+      {% endfor %}
+      {% if rnd.proam %}<td>{{ c.proam_side }}</td>{% endif %}
+      {% for j in rnd.judges %}<td class="mark">{{ c.marks.get(j, "") }}</td>{% endfor %}
     </tr>
     {% endfor %}
   </table>
+  {% else %}{% for g in rnd.groups %}
+  {% set partners = g.rows|selectattr("partner_name")|list|length > 0 %}
+  {% if g.role or rnd.groups|length > 1 %}<h4>{{ g.role or "no role" }} <small class="meta">&middot; {{ g.rows|length }}</small></h4>{% endif %}
+  <table>
+    <tr>{% if not g.role %}<th>Role</th>{% endif %}<th>Place</th><th>Of</th>{% if not final %}<th>Callback</th>{% endif %}
+        <th>Competitor</th><th>Identity</th>{% if partners %}<th>Partner</th>{% endif %}
+        {% if final %}<th>Points</th>{% endif %}{% if rnd.proam %}<th>Pro-Am side</th>{% endif %}
+        {% for j in g.judges %}<th title="{{ j }}">{{ j }}</th>{% endfor %}</tr>
+    {% for r in g.rows %}
+    <tr>
+      {% if not g.role %}<td>{{ r.role or "" }}</td>{% endif %}
+      <td class="num">{{ r.place or "" }}</td>
+      <td class="num">{{ r.total_competitors if r.total_competitors is not none else "" }}</td>
+      {% if not final %}<td>{{ r.callback or "" }}</td>{% endif %}
+      <td class="{{ 'repeat' if r._repeat else '' }}">{{ dancer_link(r.identity, r.competitor_name) }}</td>
+      <td class="{{ 'unresolved' if (r.identity or '').startswith('n:') else ('hidden' if r.identity == 'redacted' else '') }}">{{ r.identity or "" }}</td>
+      {% if partners %}<td>{{ dancer_link(r.partner_identity, r.partner_name) }}</td>{% endif %}
+      {% if final %}<td class="num">{{ r.points if r.points is not none else "" }}</td>{% endif %}
+      {% if rnd.proam %}<td>{{ r.proam_side or "" }}</td>{% endif %}
+      {% for j in g.judges %}<td class="mark">{{ r._marks.get(j, "") }}</td>{% endfor %}
+    </tr>
+    {% endfor %}
+  </table>
+  {% endfor %}{% endif %}
+  {% if rnd.wsdc_only %}
+  <h4>Only in WSDC's record <small class="meta">&middot; {{ rnd.wsdc_only|length }} not matched to a row above</small></h4>
+  <table>
+    <tr><th>Role</th><th>Place</th><th>Competitor</th><th>Identity</th><th>Points</th></tr>
+    {% for r in rnd.wsdc_only %}
+    <tr><td>{{ r.role }}</td><td class="num">{{ r.place or "" }}</td>
+        <td class="warn">{{ dancer_link(r.identity, r.competitor_name) }}</td><td>{{ r.identity }}</td>
+        <td class="num">{{ r.points if r.points is not none else "" }}</td></tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+  <details><summary>Full rows from results ({{ rnd.rows|length }})</summary>
+    <div class="wide"><table>
+      <tr>{% for col in rnd.cols %}<th>{{ col }}</th>{% endfor %}</tr>
+      {% for r in rnd.rows %}<tr>{% for v in r._full %}<td>{{ "" if v is none else v }}</td>{% endfor %}</tr>{% endfor %}
+    </table></div>
+  </details>
   <details><summary>SQL</summary><pre>{{ rnd.sql }}</pre></details>
 {% endfor %}
 {% if wsdc %}
-  <h3>WSDC's record: {{ wsdc_division }} final</h3>
+  <details class="section"><summary><h3>WSDC's record: {{ wsdc_division }} final</h3></summary>
   <table>
     <tr><th>Role</th><th>Place</th><th>Points</th><th>Competitor</th><th>Row from</th></tr>
     {% for r in wsdc %}
@@ -410,6 +592,7 @@ COMPETITION_BODY = """
         <td>{{ dancer_link(r.identity, r.competitor_name) }}</td><td>{{ r.source }}</td></tr>
     {% endfor %}
   </table>
+  </details>
 {% endif %}
 """
 
@@ -440,7 +623,7 @@ LAYOUT = """
   td.num { text-align: right; }
   td.mark { text-align: center; }
   td.marks span { white-space: nowrap; }
-  tr.repeat td { background: #fde2e2; }
+  td.repeat { background: #fde2e2; }
   tr.stripe td { background: #f4f4f4; }
   .unresolved { color: #888; font-style: italic; }
   .hidden { color: #b00; }
@@ -449,7 +632,14 @@ LAYOUT = """
   .notes { color: #b00; margin: 0.2rem 0; font-size: 0.9rem; }
   h2 small { color: #555; font-weight: normal; }
   h3 { margin: 1.5rem 0 0.2rem; }
+  h4 { margin: 0.8rem 0 0.2rem; text-transform: capitalize; }
+  h4 small { text-transform: none; font-weight: normal; }
   details { margin-bottom: 1rem; font-size: 0.85rem; }
+  details.section { font-size: 1rem; }
+  details.section > summary { cursor: pointer; margin: 1.5rem 0 0.2rem; }
+  details.section > summary h3 { display: inline; margin: 0; }
+  .wide { overflow-x: auto; max-width: 100%; }
+  .wide th { position: static; }
   pre { background: #f6f6f6; padding: 0.6rem; overflow-x: auto; }
   .crumbs { margin-bottom: 1rem; }
 </style>

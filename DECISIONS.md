@@ -4627,3 +4627,28 @@ not-a-WSDC-id. Awaiting Todd's confirmation (now unresolved): Stanislav
 Ivanov / Alex Kim, Paul Gudeman / Oliv Haight, Joschka / Yoshi Tryba,
 Zhenya / Eugeniya Dudukina. (Elena Afonasova / Yelena Fedotova share a
 round at Swing & Snow 2020 -- two people.)
+
+**[128]** 2026-10-20 — **More first-name forms recognised; Todd's
+confirmation list pre-filled with suggestions.** Of [127]'s 300 dropped
+name/id pairs, the ones needing a decision were the 44 "first name
+differs" / "nothing alike" pairs backed by 2+ events. Several were the
+same person in a form the rules missed, so the rules now also recognise:
+Slavic and Polish diminutives and a few other short forms the English
+nickname list lacks (`EXTRA_NICKNAMES`: Kasia / Katarzyna, Zhenya /
+Eugeniya, Ira / Irina, Aggie / Agnieszka, Mel / Michelle, Carly /
+Charlotte, Alyx / Alexandra, Trey / John ...); a nickname WSDC gives in
+brackets ("Hoang Nguyen (Jason)"); a short first name spelled out in full
+("Ju" Ansorge / Ju Anaïs -- only a lone initial is too weak); and a scraped
+name that is just the surname ("bichon bichon", "jaffa -"), new relation
+`surname only`, kept when the surname matches (6). That leaves 26 pairs.
+They are written to `confirmed_name_changes.csv` with Claude's suggested
+decision and the evidence (events, rows, years each name is used): 12
+"same person" -- mostly a consistent run of events where the scraped name
+stops and the WSDC name takes over (Alexia / Eulalie Maire, 27 events),
+or an adopted English name (Thai Anh / Leo Nguyen); 4 "different people"
+(relatives in the same years, e.g. Robert / Jason Basanese); 10 blank for
+Todd (Stanislav Ivanov / Alex Kim, Tim Kenny / Emma Kenny ...). The file
+takes effect on the next run of `dancer_identity.py`, so it is not rerun
+until Todd has reviewed it. Name check now: kept 323 surname changes and
+6 surname-only; dropped 55 first-name-differs, 88 nothing-alike, 78
+two-in-one-round, 42 not-a-WSDC-id. `results` 696,542 -> 696,489.

@@ -478,14 +478,14 @@ One row per scraped name where different evidence pointed at genuinely different
 
 ### dancer_aliases_name_review (`[126]`/`[127]`)
 
-`03_primary/crosswalks/`, written by `dancer_identity.py`: every printed-id or placement-triangulation vote whose scraped name isn't plainly the WSDC dancer's own name, and what the name check did with it. Dropped votes don't count; the name can still match a WSDC dancer of exactly that name. Sorted dropped first. To overrule a row, add it to `confirmed_name_changes.csv` in the same data folder (columns `scraped_name`, `wscid`, `decision` = `same person` or `different people`, `note`) and rerun from `dancer_identity.py`.
+`03_primary/crosswalks/`, written by `dancer_identity.py`: every printed-id or placement-triangulation vote whose scraped name isn't plainly the WSDC dancer's own name, and what the name check did with it. Dropped votes don't count; the name can still match a WSDC dancer of exactly that name. Sorted dropped first. To overrule a row, add it to `confirmed_name_changes.csv` in the same data folder (columns `scraped_name`, `wscid`, `wsdc_name`, `decision` = `same person` or `different people`, `note`; any other columns are ignored; a blank decision does nothing) and rerun from `dancer_identity.py`.
 
 | Column | Type | Description |
 |---|---|---|
 | `scraped_name` | text | The normalized scraped name. |
 | `wscid` | text | The WSDC id the votes named. |
 | `wsdc_name` | text | WSDC's registered name for that id. |
-| `relation` | text | `surname differs` (first name alike -- spelling, nickname, initials -- surname not: a married name), `first name differs` (surname alike, first name not: often a partner or relative), `nothing alike`, `not a WSDC id` (not in WSDC's registry -- a mistyped id), or `same` (only listed when confirmed different people). |
+| `relation` | text | `surname differs` (first name alike -- spelling, nickname, initials -- surname not: a married name), `first name differs` (surname alike, first name not: often a partner or relative), `surname only` (no first name given -- "bichon bichon" -- surname alike; kept), `nothing alike`, `not a WSDC id` (not in WSDC's registry -- a mistyped id), or `same` (only listed when confirmed different people). |
 | `outcome` | text | `kept: surname differs`, `kept: confirmed same person`, `dropped: first name differs`, `dropped: nothing alike`, `dropped: not a WSDC id`, `dropped: both names in one competition` (one competition round lists both this name and the dancer's own -- two people), `dropped: confirmed different people`. |
 | `n_events` | integer | Events whose evidence named this id. |
 | `methods` | text | `scraped_id` (a printed id) and/or `placement_triangulation`. |

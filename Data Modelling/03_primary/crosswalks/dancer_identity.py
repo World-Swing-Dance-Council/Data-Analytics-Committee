@@ -107,7 +107,7 @@ SUPERMAJORITY_MIN_VOTES = 5
 NICKNAMES_URL = "https://raw.githubusercontent.com/carltonnorthern/nicknames/master/names.csv"
 NICKNAMES_PATH = os.path.join(config.dest_dir("01_raw", "reference"), "nicknames.csv")
 CONFIRMED_PATH = os.path.join(config.dest_dir("03_primary", "crosswalks"), "confirmed_name_changes.csv")
-CONFIRMED_COLUMNS = ["scraped_name", "wscid", "decision", "note"]  # decision: "same person" / "different people"
+CONFIRMED_COLUMNS = ["scraped_name", "wscid", "wsdc_name", "decision", "note"]  # decision: "same person" / "different people"
 
 # Every WSDC-recognized division this project's four scraped sources ever
 # spell out in division text -- the six point-ladder levels PLUS Masters
@@ -556,11 +556,32 @@ def load_nicknames():
             if len(parts) == 3:
                 groups[parts[0]].add(parts[2])
                 groups[parts[2]].add(parts[0])
+    for full, shorts in EXTRA_NICKNAMES.items():
+        for short in shorts.split():
+            groups[full].add(short)
+            groups[short].add(full)
     return groups
 
 
 NICKNAMES = {}
 _NICK_CACHE = {}
+
+# Short forms the (English) list lacks, seen among WCS dancers -- mostly Slavic and
+# Polish diminutives (DECISIONS.md [128]). Spelling variants of each full name
+# ("evgeniya" / "eugeniya") are covered by _nick_group()'s nearest-name lookup.
+EXTRA_NICKNAMES = {
+    "katarzyna": "kasia kasha kate", "agnieszka": "aga aggie agi", "malgorzata": "gosia malgosia",
+    "joanna": "asia", "barbara": "basia", "zofia": "zosia", "jakub": "kuba", "tomasz": "tomek",
+    "aleksandra": "ola sasha sasza alex", "alexandra": "alyx alex sasha sandra", "anna": "ania anya",
+    "evgeniya": "zhenya jenya", "eugeniya": "zhenya", "evgeny": "zhenya", "yevgeniya": "zhenya",
+    "irina": "ira", "ekaterina": "katya katia katja", "elena": "lena", "olga": "olya",
+    "anastasia": "nastya nastia", "natalia": "natasha", "maria": "masha", "daria": "dasha",
+    "mikhail": "misha", "dmitry": "dima", "dmitrii": "dima", "sergey": "seryozha", "nikolai": "kolya",
+    "ivan": "vanya", "aleksandr": "sasha", "alexander": "sasha alex xander", "vladimir": "vova volodya",
+    "svetlana": "sveta", "tatiana": "tanya tanja", "yulia": "yulya julia", "ksenia": "ksyusha",
+    "michelle": "mel shelly", "melissa": "mel", "melanie": "mel", "charlotte": "carly lottie charlie",
+    "john": "trey", "rebecca": "becca beck becky",
+}
 
 
 def _nick_group(name):
@@ -614,18 +635,28 @@ def name_relation(name, first, last):
       "surname differs"      first name alike, surname not -- a married name
       "first name differs"   surname alike, first name not -- often a partner or
                              relative ("laurel walker" / JP Walker)
+      "surname only"         no first name given, surname alike ("bichon bichon")
       "nothing alike"        neither"""
     full = ("%s %s" % (first, last)).strip()
     if not full or name == full or name_matches(name, full):
         return "same"
-    toks = [t for t in re.split(r"[\s\-]+", name) if t]
-    firsts = [f for f in re.split(r"[\s\-]+", first) if f]
+    # a nickname WSDC gives in brackets is a first name too: "Hoang Nguyen (Jason)"
+    bracketed = re.findall(r"\(([^)]*)\)", full)
+    first, last = re.sub(r"\([^)]*\)", " ", first), re.sub(r"\([^)]*\)", " ", last)
+    toks = [t for t in re.split(r"[^a-z0-9.]+", name) if t.strip(".")]
+    firsts = [f for f in re.split(r"[^a-z0-9]+", " ".join([first] + bracketed)) if f]
+    lasts = [l for l in re.split(r"[^a-z0-9]+", last) if l]
     f_hits = [t for t in toks for f in firsts if _first_alike(t, f)]
-    l_ok = any(_last_alike(t, l) for t in toks for l in re.split(r"[\s\-]+", last) if l)
+    l_ok = any(_last_alike(t, l) for t in toks for l in lasts)
     if f_hits and l_ok:
         return "same"
-    # an initial alone ("t statman") is too little to call a different surname a married name
-    if any(len(t.replace(".", "")) > 2 for t in f_hits):
+    # no first name given -- the surname alone, maybe twice or beside a dash
+    # ("bichon bichon", "jaffa -"): the surname is all there is to check
+    if l_ok and len(set(t.strip(".") for t in toks)) == 1:
+        return "surname only"
+    # an initial alone ("t statman") is too little to call a different surname a married
+    # name -- but a short first name spelled out in full is a first name ("ju" / Ju)
+    if any(len(t.replace(".", "")) > 2 or t in firsts for t in f_hits):
         return "surname differs"
     return "first name differs" if l_ok else "nothing alike"
 
@@ -914,8 +945,8 @@ def main():
                 outcome = "dropped: confirmed different people"
             elif shared:
                 outcome = "dropped: both names in one competition"
-            elif relation == "surname differs":
-                outcome = "kept: surname differs"
+            elif relation in ("surname differs", "surname only"):
+                outcome = "kept: %s" % relation
             else:
                 outcome = "dropped: %s" % relation
             a_years, b_years = name_years.get(name, set()), name_years.get(own, set())

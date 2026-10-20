@@ -193,6 +193,13 @@ DATASETS = {
         "partner_identity": STR, "partner_name": STR, "judge_marks": STR, "source": STR, "source_url": STR,
         "proam_side": STR}),
     "merged_results": ("03_primary", "merge", MERGED_RESULTS),
+    "loose_end_review": ("03_primary", "merge", {  # DECISIONS.md [129]: one candidate final per row
+        "event_edition_id": STR, "event": STR, "wsdc_division": STR, "role": STR,
+        "scraped_name": STR, "scraped_identity": STR, "scraped_place": INT,
+        "wscid": STR, "wsdc_name": STR, "wsdc_place": STR,
+        "name_relation": STR,  # dancer_identity.name_relation(), or "hidden name"
+        "outcome": STR,        # merged, or skipped and why
+        "source": STR, "source_url": STR}),
     "merge_conflicts": ("03_primary", "merge", {
         "conflict_type": STR, "event_edition_id": STR, "wsdc_event_id": STR, "event_date": DATE,
         "raw_division": STR, "wsdc_division": STR, "role": STR, "place": INT, "identities": LIST,
@@ -228,6 +235,7 @@ REVIEW_DATASETS = {
     "eepro_rejections", "dc_rejections", "sd_rejections", "wdr_rejections", "wsdc_rejections",
     "scoring_software_unmatched", "event_crosswalk_unmatched", "dancer_aliases_conflicts",
     "merge_conflicts", "contested_rows_unresolved", "dc_score_failures", "dancer_aliases_name_review",
+    "loose_end_review",
 }
 
 

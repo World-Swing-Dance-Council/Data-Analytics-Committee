@@ -16,8 +16,8 @@ just named. Numbered references like `[41]` point to that entry in
 
 **Data quality outputs live in one folder.** The review datasets -- every
 `*_rejections`, `dc_score_failures`, `scoring_software_unmatched`, `event_crosswalk_unmatched`,
-`dancer_aliases_conflicts`, `dancer_aliases_name_review`, `merge_conflicts` and
-`contested_rows_unresolved` -- are written to the data root's `Data Quality Checks/` folder rather than
+`dancer_aliases_conflicts`, `dancer_aliases_name_review`, `merge_conflicts`,
+`contested_rows_unresolved` and `loose_end_review` -- are written to the data root's `Data Quality Checks/` folder rather than
 beside their stage, named `<layer>_<folder>_<name>` to keep their
 provenance, e.g. `Data Quality Checks/03_primary_merge_merge_conflicts.csv`
 (`catalog.REVIEW_DATASETS`, DECISIONS.md `[112]`), as CSV only -- no
@@ -194,11 +194,11 @@ One row per individual competitor per division per round per table. No WCS-vs-ot
 | `event_date` | date | Full date (`YYYY-MM-DD`), parsed from an "... at MM/DD/YYYY." sentence on the page. |
 | `division` | text | Raw division text from the page title (e.g. `"Novice Jack&Jill semi"`). |
 | `place` | integer | Finals: the real ordinal placement (`"1st"` etc. in the page's own bolded cell). Prelim/semi: **standard competition rank** (`[43]`/`[44]`) computed from the bolded Σ (Sum of marks) cell — not row order, and not the Sum value itself (an earlier bug, `[41]`, briefly confused the Sum cell for the placement). |
-| `competitors` | text | Competitor name, or `"name1 and name2"` for a final-round couple (leader listed first, by page convention). A name may read `"(name not provided)"` when the page itself left a genuine partner slot blank in an otherwise-paired final (`[57]`) — only inserted when other rows in that same division prove it really is a couple format, never for an inherently solo division whose page template happens to render an empty second column on every row. |
-| `wsdc_ids` | list of text | The competitor's WSDC registry id(s) (`data-wsdc` links on the page), if scoring.dance itself linked them — positional `[leader_id, follower_id]` for finals (either side may be null, e.g. `[null, "16570"]`), a single id for non-final rows, empty when none. This is the ONLY source that gives WSDC ids for free, straight from the page (`dancer_identity.py`'s "scraped_id" method, highest confidence). |
+| `competitors` | text | Competitor name, or `"name1 and name2"` for a couple -- any final, and a prelim/semi table where at least half the rows name two dancers (strictlies, drawn couples; `[132]`). Leader first: the page's convention, and a table the page lists follower first is put back in that order from the dancers' WSDC role histories (`[132]`; [97]'s WSDC-placement check covers the rest). A name may read `"(name not provided)"` when the page itself left a genuine partner slot blank in an otherwise-paired final (`[57]`) — only inserted when other rows in that same division prove it really is a couple format, never for an inherently solo division whose page template happens to render an empty second column on every row. |
+| `wsdc_ids` | list of text | The competitor's WSDC registry id(s) (`data-wsdc` links on the page), if scoring.dance itself linked them — positional `[leader_id, follower_id]` for a couple row (either side may be null, e.g. `[null, "16570"]`), a single id for a one-dancer row, empty when none. This is the ONLY source that gives WSDC ids for free, straight from the page (`dancer_identity.py`'s "scraped_id" method, highest confidence). |
 | `callback` (`[59]`) | text | This row's advancement signal, read straight off the page's own color-coded `<tr class>` for prelim/semi rows: `"Y"` (`class="callback"`, green), `"A1"`/`"A2"`/... (`class="alternate"`, yellow, numbered by the order alternate rows appear in the table), `"N"` (no class, grey/white). Blank for finals — no "next round" to advance out of. |
 | `judge_marks` | text | JSON object of `{judge name: mark}` (`Y`/`N`/`A1`/`A2`/`A3` for prelim/semi, ordinal-derived marks for finals). |
-| `role` | text | `"couple"` (`[55]`) for a final-round row whose `competitors` is a paired `"name1 and name2"` value. `"leader"` / `"follower"` for non-final rows, backfilled by `resolve_roles()`: first by cross-referencing the event's own final via shared wsdc_ids (`[41]`), then — if no id overlap exists at all, common for newcomer fields, since a wsdc_id is only issued after a first WSDC point — by matching `competitors` text against the final instead (`[56]`); left blank only if genuinely unresolvable either way (no one/nothing from that table's rows matches the final by id or name), not a bug. `"switch"` (`[48]`) for Switch/Switchly/Switch It Up divisions, both final and non-final, set directly and never run through `resolve_roles()`'s finals cross-reference (a switch dancer's own final row legitimately has their wsdc_id on both the leader and follower side across a division, which `resolve_roles()` explicitly excludes from contaminating other tables, `[50]`). Blank for solo-format final rows (e.g. Line Dance) with no couple/switch/division-text role signal at all. |
+| `role` | text | `"couple"` (`[55]`, `[132]`) for a row whose `competitors` is a paired `"name1 and name2"` value, in any round. `"leader"` / `"follower"` for one-dancer non-final rows, backfilled by `resolve_roles()`: first by cross-referencing the event's own final via shared wsdc_ids (`[41]`), then — if no id overlap exists at all, common for newcomer fields, since a wsdc_id is only issued after a first WSDC point — by matching `competitors` text against the final instead (`[56]`); left blank only if genuinely unresolvable either way (no one/nothing from that table's rows matches the final by id or name), not a bug. `"switch"` (`[48]`) for Switch/Switchly/Switch It Up divisions, both final and non-final, set directly and never run through `resolve_roles()`'s finals cross-reference (a switch dancer's own final row legitimately has their wsdc_id on both the leader and follower side across a division, which `resolve_roles()` explicitly excludes from contaminating other tables, `[50]`). Blank for solo-format final rows (e.g. Line Dance) with no couple/switch/division-text role signal at all. |
 | `source_url` | text | The exact contest page this row came from. |
 
 ### sd_event_editions
@@ -445,7 +445,7 @@ One row per distinct scraped name with a resolved WSDC dancer id (`dancer_identi
 |---|---|---|
 | `scraped_name` | text | The normalized scraped competitor name (lowercased, accent-stripped). |
 | `wscid` | text | The WSDC dancer id this name resolved to. |
-| `method` | text | `"scraped_id"` (scoring.dance's own linked id, highest confidence), `"placement_triangulation"` (name-blind: exactly one scraped name and one WSDC dancer occupied the identical final slot), `"name_match"` (plain normalized-name lookup, lowest confidence), `"supermajority"` (conflicting evidence, but one candidate held a dominant majority of the votes), or `"name_verified"` (conflicting evidence, but exactly one candidate's WSDC name is this name -- the others are someone else's or unregistered ids, listed in `evidence`; `[110]`). |
+| `method` | text | `"scraped_id"` (scoring.dance's own linked id, highest confidence), `"placement_triangulation"` (name-blind: exactly one scraped name and one WSDC dancer occupied the identical final slot), `"name_match"` (plain normalized-name lookup, lowest confidence), `"supermajority"` (conflicting evidence, but one candidate held a dominant majority of the votes), `"name_verified"` (conflicting evidence, but exactly one candidate's WSDC name is this name -- the others are someone else's or unregistered ids, listed in `evidence`; `[110]`), or `"loose_end"` (the one unresolved name beside the one unclaimed WSDC finalist in a final, names alike; `[129]`). |
 | `n_votes` | integer | How many independent pieces of evidence (events/slots) pointed at this `wscid` for this name. |
 | `evidence` | text | Up to 5 example vote sources, pipe-joined, for spot-checking. |
 
@@ -488,11 +488,25 @@ One row per scraped name where different evidence pointed at genuinely different
 | `relation` | text | `surname differs` (first name alike -- spelling, nickname, initials -- surname not: a married name), `first name differs` (surname alike, first name not: often a partner or relative), `surname only` (no first name given -- "bichon bichon" -- surname alike; kept), `nothing alike`, `not a WSDC id` (not in WSDC's registry -- a mistyped id), or `same` (only listed when confirmed different people). |
 | `outcome` | text | `kept: surname differs`, `kept: confirmed same person`, `dropped: first name differs`, `dropped: nothing alike`, `dropped: not a WSDC id`, `dropped: both names in one competition` (one competition round lists both this name and the dancer's own -- two people), `dropped: confirmed different people`. |
 | `n_events` | integer | Events whose evidence named this id. |
-| `methods` | text | `scraped_id` (a printed id) and/or `placement_triangulation`. |
+| `methods` | text | `scraped_id` (a printed id) and/or `placement_triangulation`, or `loose_end` (`[129]`; listed when the names aren't `same`, all kept). |
 | `scraped_name_years`, `wsdc_name_years` | text | First-last year each name appears in the scraped results. |
 | `timeline` | text | `one after the other` (the names never overlap -- consistent with a name change) or `overlapping`. A weak signal: organizers often keep using an old name for years. |
 | `competitions_with_both` | integer | Competition rounds listing both names. |
 | `evidence` | text | Example vote sources. |
+
+### loose_end_review (`[129]`)
+
+`03_primary/merge/`, written by `merge_wsdc.py`: every WSDC-pointed final (edition, division, role) with exactly one scraped row still unresolved (an `n:` name, hidden or unreadable) and exactly one WSDC record on no scraped row, and whether the two were merged. A merged scraped row takes WSDC's id, points and result for that final only; the name resolves everywhere only through `dancer_identity.py`'s `loose_end` votes, which need the names alike. Sorted merged first.
+
+| Column | Type | Description |
+|---|---|---|
+| `event_edition_id` / `event` | text | The event. |
+| `wsdc_division` / `role` | text | The final (division abbreviation). |
+| `scraped_name` / `scraped_identity` / `scraped_place` | text / text / integer | The unresolved scraped row. |
+| `wscid` / `wsdc_name` / `wsdc_place` | text | WSDC's unmatched record; `wsdc_place` is a number or `F` (unranked finalist). |
+| `name_relation` | text | `dancer_identity.name_relation()` of the two names, or `hidden name`. |
+| `outcome` | text | `merged`, or `skipped:` `nothing alike` / `not a WSDC id`, `places don't fit` (neither the same place nor WSDC's `F` below every place WSDC ranked), `partners disagree`, `confirmed different people` (`confirmed_name_changes.csv`), or `a dancer here with a wscid WSDC doesn't place could be this record's` (another scraped row's name relates to WSDC's -- more than one loose end). |
+| `source` / `source_url` | text | Where the scraped row came from. |
 
 ---
 

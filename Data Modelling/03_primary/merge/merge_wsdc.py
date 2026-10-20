@@ -122,6 +122,7 @@ import config  # noqa: E402
 import catalog  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "crosswalks"))  # dancer_identity
 from constants import (  # noqa: E402
     load_wsdc_index, load_division_names, WSDC_RECOGNIZED_DIVISIONS)
 
@@ -303,6 +304,102 @@ def merge_hidden_finalists(rows):
         merged += 1
     rows[:] = [r for i, r in enumerate(rows) if i not in drop]
     return merged
+
+
+def merge_loose_ends(rows):
+    """The one loose end left on each side of a final are one result (DECISIONS.md
+    [129]). For one WSDC-pointed final (edition, division, role): exactly ONE
+    scraped row still has no wscid (an n: name, hidden or unreadable), WSDC has
+    exactly ONE record not on any scraped row, and no other scraped row with a
+    wscid WSDC doesn't place could be this record's (a name not "nothing alike" --
+    [126]'s couple listed the other way round). Merged when the
+    places fit (the same, or WSDC's 'F' with the scraped place below every place
+    WSDC ranked), the partners don't disagree where both are wscids, the names
+    aren't "nothing alike" (a hidden or unreadable name has none to compare) and
+    Todd hasn't said they're different people. MADjam 2026 Novice: "lane mattox"
+    1st beside WSDC's Carolin Mattox 1st, both partnered by Sayan Chattopadhyay.
+    The scraped row takes WSDC's id, points and result (and WSDC's name and
+    partner when it had none); the WSDC-only row is dropped; a scraped partner row
+    at that place pointing at the old identity points at this dancer. Unlike
+    dancer_identity.loose_end_votes(), which credits the name everywhere when the
+    names are alike, this reaches only the final row. Every candidate final is
+    listed with its outcome in `loose_end_review`. In place; returns how many
+    merged."""
+    from dancer_identity import NICKNAMES, load_nicknames, load_confirmed, build_wsdc_name_parts, \
+        name_relation, norm_name
+    if not NICKNAMES:
+        NICKNAMES.update(load_nicknames())
+    name_parts, confirmed = build_wsdc_name_parts(), load_confirmed()
+
+    finals = defaultdict(lambda: {"loose": [], "wsdc": [], "unjoined": [], "ranked": []})
+    for i, r in enumerate(rows):
+        if (r["round"] != "final" or r["role"] not in ("leader", "follower")
+                or r["division"] not in WSDC_RECOGNIZED_DIVISIONS or not r["event_edition_id"].startswith("wsdc:")):
+            continue
+        f = finals[(r["event_edition_id"], r["division"], r["role"])]
+        if r["result_from_wsdc"] and str(r.get("wsdc_result") or "").isdigit():
+            f["ranked"].append(int(r["wsdc_result"]))
+        if not r["source"]:
+            f["wsdc"].append(i)
+        elif not r.get("is_recognized"):
+            continue
+        elif r["identity"] == "redacted" or (r["identity"] or "").startswith("n:"):
+            f["loose"].append(i)
+        elif not r["result_from_wsdc"]:
+            f["unjoined"].append(norm_name(r["raw_name"] or ""))
+    other = {"leader": "follower", "follower": "leader"}
+    by_slot = defaultdict(list)  # (edition, division, role, place) -> scraped row indices
+    for i, r in enumerate(rows):
+        if r["source"] and r["round"] == "final" and r["place"] is not None:
+            by_slot[(r["event_edition_id"], r["division"], r["role"], str(r["place"]))].append(i)
+
+    drop, review = set(), []
+    for (edition, division, role), f in finals.items():
+        if len(f["loose"]) != 1 or len(f["wsdc"]) != 1:
+            continue
+        sr, wr = rows[f["loose"][0]], rows[f["wsdc"][0]]
+        w, place, result = wr["identity"], sr["place"], str(wr["place"] or "")
+        hidden = sr["identity"] in ("redacted", "n:unknown") or _hidden(sr["raw_name"])
+        relation = "hidden name" if hidden else (
+            name_relation(norm_name(sr["raw_name"]), *name_parts[w]) if w in name_parts else "not a WSDC id")
+        decision = confirmed.get((norm_name(sr["raw_name"] or ""), w))
+        sp, wp = sr.get("partner_identity") or "", wr.get("partner_identity") or ""
+        if w not in name_parts or any(name_relation(n, *name_parts[w]) != "nothing alike" for n in f["unjoined"]):
+            outcome = "skipped: a dancer here with a wscid WSDC doesn't place could be this record's"
+        elif place is None or not (result.isdigit() and int(result) == int(place)
+                                   or result == "F" and int(place) > max(f["ranked"] or [0])):
+            outcome = "skipped: places don't fit"
+        elif sp and wp and not sp.startswith("n:") and sp != "redacted" and sp != wp:
+            outcome = "skipped: partners disagree"
+        elif decision == "different people":
+            outcome = "skipped: confirmed different people"
+        elif relation in ("nothing alike", "not a WSDC id") and decision != "same person":
+            outcome = "skipped: %s" % relation
+        else:
+            outcome = "merged"
+        review.append({
+            "event_edition_id": edition, "event": sr.get("event"), "wsdc_division": division, "role": role,
+            "scraped_name": sr["raw_name"], "scraped_identity": sr["identity"], "scraped_place": place,
+            "wscid": w, "wsdc_name": wr["raw_name"], "wsdc_place": result, "name_relation": relation,
+            "outcome": outcome, "source": sr["source"], "source_url": sr.get("source_url")})
+        if outcome != "merged":
+            continue
+        old = sr["identity"]
+        sr["identity"], sr["points"], sr["wsdc_result"], sr["result_from_wsdc"] = w, wr["points"], wr["wsdc_result"], True
+        if hidden:
+            sr["raw_name"] = wr["raw_name"]
+        if (not sr.get("partner_name") or _hidden(sr.get("partner_name"))) and wr.get("partner_name"):
+            sr["partner_name"], sr["partner_identity"] = wr["partner_name"], wr["partner_identity"]
+        partners = [rows[i] for i in by_slot.get((edition, division, other[role], str(place)), [])
+                    if rows[i].get("partner_identity") == old or (hidden and _hidden(rows[i].get("partner_name"))
+                                                                    and rows[i].get("partner_name"))]
+        if len(partners) == 1:
+            partners[0]["partner_identity"], partners[0]["partner_name"] = w, sr["raw_name"]
+        drop.add(f["wsdc"][0])
+    rows[:] = [r for i, r in enumerate(rows) if i not in drop]
+    catalog.save("loose_end_review", sorted(review, key=lambda r: (r["outcome"] != "merged", r["outcome"],
+                                                                   r["event_edition_id"], r["wsdc_division"], r["role"])))
+    return len(drop)
 
 
 def break_remaining_ties(rows):
@@ -560,6 +657,9 @@ def main():
     n_hidden = merge_hidden_finalists(merged_out)
     print("  hidden-name finalists merged with WSDC's record of their placing (DECISIONS.md [120]): %d"
           % n_hidden, flush=True)
+    n_loose = merge_loose_ends(merged_out)
+    print("  loose ends merged -- a final's one unresolved row with WSDC's one unmatched record (DECISIONS.md [129]): %d"
+          % n_loose, flush=True)
     n_ties = break_remaining_ties(merged_out)
     for r in merged_out:
         r.pop("_scraped_place", None)

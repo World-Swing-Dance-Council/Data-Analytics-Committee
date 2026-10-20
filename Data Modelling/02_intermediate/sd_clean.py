@@ -201,7 +201,12 @@ def parse_table(thead_html, tbody_html, is_final, event=None, division=None, url
                 else:
                     sum_score = float(text)
                 continue
-            if text and not re.match(r"^[\d.\-]+$", text):
+            # not a name: a bib number -- or a drawn couple's two, "657/661"
+            # (Aloha Open 2026 "All Aloha J&J final", DECISIONS.md [131])
+            # and only before the judges' marks: a cell after them is a score --
+            # Valentine Swing 2024's Newcomer prelim has a "+0.1" adjustment
+            # cell, which made its table look paired ([132])
+            if text and not seen_title and not re.match(r"^[\d.\-/\s]+$", text):
                 names.append(text)
                 wsdcs.append(cell_wsdc(cell) or "")
             elif not text and not seen_title and names:
@@ -231,21 +236,29 @@ def parse_table(thead_html, tbody_html, is_final, event=None, division=None, url
     # blank -- real evidence a name was left out. Only the latter shape
     # gets MISSING_NAME; the former is left exactly as it always was
     # (solo row, blank slot silently dropped).
-    saw_real_pair = any(
-        sum(1 for n in names if n and n is not BLANK_SLOT) >= 2
-        for names, _, _, _, _, _ in raw_rows
-    )
+    n_pairs = sum(1 for names, _, _, _, _, _ in raw_rows
+                  if sum(1 for n in names if n and n is not BLANK_SLOT) >= 2)
+    saw_real_pair = n_pairs > 0
+    # A prelim/semi table is a couples' table only when at least half its rows
+    # name two dancers (DECISIONS.md [132]); a few partners shown beside mostly
+    # single dancers (a Jackpot & Jill draw, a Pro-Am J&J's one listed pro) keep
+    # the one-dancer rows they always had.
+    paired_round = is_final or (raw_rows and n_pairs * 2 >= len(raw_rows))
 
     block_rows = []  # collected first, so a prelim/semi table can be dense-
     # ranked off the WHOLE table's Sum-of-marks column before place is set
     for names, wsdcs, marks, place, sum_score, callback in raw_rows:
-        if saw_real_pair:
+        if saw_real_pair and paired_round:
             names = [MISSING_NAME if n is BLANK_SLOT else n for n in names]
         else:
             names, wsdcs = zip(*[(n, w) for n, w in zip(names, wsdcs) if n is not BLANK_SLOT]) \
                 if any(n is not BLANK_SLOT for n in names) else ([], [])
             names, wsdcs = list(names), list(wsdcs)
-        if is_final and len(names) >= 2:
+        # a couple keeps both names in every round of a paired table -- a
+        # strictly or drawn-couple prelim lists "leader, follower" on each row
+        # just as its final does; before DECISIONS.md [132] a prelim/semi row
+        # kept only the first, dropping every follower
+        if len(names) >= 2 and paired_round:
             competitors = "%s and %s" % (names[0], names[1])
             wsdc_ids = "|".join(wsdcs[:2])
         else:
@@ -417,7 +430,8 @@ def resolve_roles(rows_out, rej):
     no_final = defaultdict(list)  # (event, root) -> tables with no final to compare against
     groups = defaultdict(list)
     for r in rows_out:
-        if is_final_page(r["division"]) or r["role"] == "switch":
+        # a couple row already names both roles, in leader-first order ([132])
+        if is_final_page(r["division"]) or r["role"] in ("switch", "couple"):
             continue
         key = (r["event"], division_root(r["division"]), r["table_index"])
         groups[key].append(r)
@@ -454,6 +468,68 @@ def resolve_roles(rows_out, rej):
             no_final[(event, root)].append((t_idx, group_rows, wids))
 
     roles_from_history(no_final, rej)
+
+
+HISTORY_MIN, HISTORY_SHARE = 3, 0.8
+FLIP_MIN_VOTES, FLIP_MIN_SHARE = 5, 0.9
+
+
+def couples_follower_first(rows_out):
+    """Put a couples table listed follower first back in leader-first order,
+    in place; returns the (url, division) tables flipped (DECISIONS.md [132]).
+    scoring.dance usually lists a couple leader first, but not always, and not
+    per contest: Monterey Swingfest 2025/2026 list their All-American prelims
+    follower first and their finals leader first; Berlin Swing Revolution
+    2025's "History Jack&Jill" the other way round. The evidence is the WSDC
+    ids the page prints: per table, a first name who usually leads (WSDC
+    placements) and a second who usually follows vote leader-first, and the
+    reverse votes follower-first; the table flips on a clear follower-first
+    majority (>= FLIP_MIN_VOTES votes, >= FLIP_MIN_SHARE). Only a settled
+    history counts (>= HISTORY_MIN placements, >= HISTORY_SHARE in one role):
+    a newcomer's later WSDC record says little about the role they danced
+    here -- Ava Schwartz led Rose City Swing 2026's Newcomer final, then
+    mostly followed (1 lead, 4 follows), and a looser first version flipped
+    23 Newcomer finals the wrong way. So Newcomer tables are skipped (WSDC's
+    own Newcomer finals are still checked by [97]), and both sides of the
+    couple must vote (>= 2 follower-first votes each from the first and the
+    second name): at SwingVester 2025/26 and Westie Spring Thing 2024 only the
+    Newcomer leaders' ids were printed, women who led then and follow now.
+    Checked against WSDC's placements at the
+    event itself on the 20 pages where both apply: 20 agree, none disagree.
+    Switch and Pro-Am tables
+    are left alone -- no fixed roles, and Pro-Am pairs are sorted out from the
+    division text downstream. [97]'s WSDC-placement check (dancer_identity.py)
+    then sees these tables leader first and leaves them alone."""
+    counts = defaultdict(Counter)
+    for p in catalog.load("wsdc_placements"):
+        counts[p["wscid"]][p["role"]] += 1
+    usual = {}
+    for w, c in counts.items():
+        top = "leader" if c["leader"] > c["follower"] else "follower"
+        if c["leader"] + c["follower"] >= HISTORY_MIN and c[top] >= HISTORY_SHARE * (c["leader"] + c["follower"]):
+            usual[w] = top
+    # (url, division, table) -> [leader first, follower first, follower-first votes
+    # from the first name, from the second name]
+    votes = defaultdict(lambda: [0, 0, 0, 0])
+    for r in rows_out:
+        ids = (r["wsdc_ids"] or "").split("|")
+        if (r["role"] != "couple" or len(ids) != 2 or re.search(r"pro[\s-]*am", r["division"], re.I)
+                or re.search(r"newcomer", r["division"], re.I)):
+            continue
+        v = votes[(r["source_url"], r["division"], r["table_index"])]
+        v[0] += (usual.get(ids[0]) == "leader") + (usual.get(ids[1]) == "follower")
+        v[1] += (usual.get(ids[0]) == "follower") + (usual.get(ids[1]) == "leader")
+        v[2] += usual.get(ids[0]) == "follower"
+        v[3] += usual.get(ids[1]) == "leader"
+    flip = {k for k, (lead_first, follow_first, by_first, by_second) in votes.items()
+            if follow_first >= FLIP_MIN_VOTES and follow_first >= FLIP_MIN_SHARE * (lead_first + follow_first)
+            and by_first >= 2 and by_second >= 2}
+    for r in rows_out:
+        if r["role"] == "couple" and (r["source_url"], r["division"], r["table_index"]) in flip:
+            a, b = r["competitors"].split(" and ", 1)
+            r["competitors"] = "%s and %s" % (b, a)
+            r["wsdc_ids"] = "|".join(reversed((r["wsdc_ids"] or "|").split("|")))
+    return {(u, d) for u, d, _ in flip}
 
 
 def roles_from_history(no_final, rej):
@@ -552,11 +628,10 @@ def main():
                                     tbody_m.group(0), is_final,
                                     event=event, division=division, url=url, rej=rej):
                 # "X and Y"-format competitors is a fixed pair for this row
-                # (currently only ever produced by parse_table's is_final,
-                # 2-name branch) -- role otherwise stays unset for these
-                # (resolve_roles() only fills in non-final rows), even
-                # though they're just as much a genuine role as
-                # leader/follower/switch. Don't override "switch": a
+                # (parse_table's 2-name branch: any final, and since
+                # DECISIONS.md [132] a paired prelim/semi table too) -- a
+                # genuine role like leader/follower/switch, and resolve_roles()
+                # leaves it alone. Don't override "switch": a
                 # partnered switch final can also render as "X and Y", and
                 # that's more specific than "couple".
                 row_role = role
@@ -566,6 +641,9 @@ def main():
                                       division=division, table_index=t_idx,
                                       role=row_role, source_url=url))
 
+    flipped = couples_follower_first(rows_out)
+    print("couples tables listed follower first, put leader first (DECISIONS.md [132]): %d (%d finals)"
+          % (len(flipped), sum(1 for _, d in flipped if is_final_page(d))), flush=True)
     resolve_roles(rows_out, rej)
 
     os.makedirs(DEST, exist_ok=True)

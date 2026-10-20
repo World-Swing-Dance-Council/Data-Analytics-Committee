@@ -4652,3 +4652,132 @@ takes effect on the next run of `dancer_identity.py`, so it is not rerun
 until Todd has reviewed it. Name check now: kept 323 surname changes and
 6 surname-only; dropped 55 first-name-differs, 88 nothing-alike, 78
 two-in-one-round, 42 not-a-WSDC-id. `results` 696,542 -> 696,489.
+
+**[129]** 2026-10-20 — **The one loose end on each side of a final is one
+dancer.** Todd: MADjam 2026 showed two WSDC-only rows -- Carolin Mattox
+(9968, Novice follower 1st) and Karen Silva (22868, Intermediate follower
+"F") -- beside eepro's unresolved "lane mattox" (1st, the same partner) and
+"karen schafer da silva" (8th). Where that's the only issue, the match is
+safe to deduce; he asked for a general rule. Lane's triangulation vote had
+been dropped by [127]'s name check (first name differs); Karen had none,
+since triangulation can't use an "F". The rule, for one WSDC-pointed final
+(edition, division, role): exactly ONE scraped row still unresolved and
+exactly ONE WSDC finalist on no scraped row, places that fit (the same, or
+WSDC's "F" with the scraped place below every place WSDC ranked), partners
+that don't disagree where both are wscids, and no other scraped dancer with
+a wscid WSDC doesn't place whose name could be this record's (that's two
+loose ends -- [126]'s couple listed the other way round; a first version
+blocked on any such dancer, which also stopped both MADjam cases over
+couples WSDC simply doesn't record at 16th/17th). Todd's choices:
+  - **Names:** anything but "nothing alike" is accepted -- including "first
+    name differs", which [127] drops for votes. A hidden or unreadable name
+    (`n:unknown`, Cyrillic that normalizes to blank) has none to compare.
+    `confirmed_name_changes.csv` overrides either way.
+  - **Reach:** the final row always (`merge_wsdc.py`'s `merge_loose_ends()`,
+    after [120]'s `merge_hidden_finalists()`: the row takes WSDC's id,
+    points and result, the WSDC-only row is dropped, a partner row pointing
+    at the old identity follows); the name everywhere only when the names
+    are alike -- same, surname differs, surname only (`dancer_identity.py`
+    method 4, `loose_end_votes()`, vote method `loose_end`). So Karen
+    Schafer da Silva is 22868 on all 12 of her MADjam rows; Lane Mattox is
+    9968 on her final row only, her prelims staying `n:lane_mattox`.
+Every candidate final is listed in the new review file
+`Data Quality Checks/03_primary_merge_loose_end_review.csv`. Before
+building it, measured on `results`: 523 finals had one loose end each side
+with fitting places. Kept despite [127]: Felicia -> Noelle Hoeppner, the
+lone loose follower at Noelle's place with Noelle's partner in several
+finals (Tulsa Spring Swing 2024, The Chicago Classic 2022, Freedom Swing
+2023) -- [127] had called this name a relative; the row-level merge now
+says otherwise for those finals, the name itself still unresolved. Also run
+here for the first time: Todd's reviewed `confirmed_name_changes.csv`
+([128]), so the totals below include it. Effect: 218 loose-end votes for
+175 names; 250 final rows merged (79 hidden names, 78 first name differs,
+58 same, 33 surname differs, 2 surname only); skipped 30 nothing alike, 12
+possibly another dancer's record, 8 confirmed different people, 1 places
+don't fit. Aliases 17,614 -> 17,801; unresolved scraped rows 63,221 ->
+60,820; WSDC-only rows 136,362 -> 135,806; `results` 696,489 -> 695,933.
+No final gained a wscid twice in one role (350 before and after).
+
+**[130]** 2026-10-20 — **A one-round contest that ranks everyone and calls
+nobody back is a final.** Todd: MADjam 2026's "ProAm Spotlight Int/Adv",
+"ProAm Spotlight New/Nov" and "Rising Star" were all finals, shown as
+prelims. eepro names no round for them and they sit on routines.html, so
+[108]'s `eepro_round()` fell back to "prelim". A prelim always carries
+callbacks (Y/N/alternates); these rank every couple 1..N with judges'
+marks. Measured across sources before choosing the rule: of every
+prelim-labelled scraped round, the ones with no round word in the name, no
+callbacks and every row placed were all eepro (1,060) -- every other group
+names its round or has callbacks (danceconvention's 1,168 un-named prelims
+all have callbacks), and none of the 1,060 has another round of the same
+contest at its event. `normalize_sources.py`'s
+`ranked_single_rounds_are_finals()`, per (source, event_edition_id,
+raw_division): every row a prelim with a place and no callback, no round
+word in the name, and no other division at the event that is this contest's
+other round (the same name without round words) -> `final`. Run before the
+crosswalk second chance, which reads finals. Effect: 14,460 eepro rows in
+1,062 contests (routines, Pro-Am strictlies and J&Js, Rising Star, Amateur
+Just Dance ...; 802 at WSDC events outside WSDC divisions, 260 at non-WSDC
+events), `round` only; no WSDC-pointed division is touched, so nothing else
+in `results` changes (695,933 rows before and after). Left as prelims: 38
+eepro rounds named "Prelims" with no callbacks recorded.
+
+**[131]** 2026-10-20 — **scoring.dance: a drawn couple's two bib numbers are
+not a name.** Todd: Aloha Open 2026's "All Aloha J&J final"
+(scoring.dance results/6636) had Shane Russell as a follower partnered by
+"657/661"; he led, Emily Huang followed. The page prints the couple's two
+bibs in one cell ("657/661"), then the leader and follower. `sd_clean.py`'s
+`parse_table()` skipped a bib cell only when it was digits, dots and
+dashes, so the slash made it the first "name": the leader became the second
+name and the follower was cut. Now digits, dots, dashes, slashes and spaces
+are never a name. Found on every contest where couples are drawn and both
+bibs printed -- All-American/All-European/All-Canadian/All Brexit Jack &
+Jill, Easter Egg Scramble, Sepp & Heidi, Jackpot & Jill, Loki's Lottery,
+Crazy Competition ...: 3,451 rows on 98 pages, finals, semis and prelims.
+In prelims and semis the row had kept ONLY the bibs (a prelim row keeps its
+first name), so those rows now carry the leader. Effect: `sd_results`
+181,770 rows (unchanged); `n:` identities made of digits 3,538 -> 1 (an
+eepro row, Wild Wild Westie 2025, where the page printed bib "320" as a
+name); unresolved scraped rows 60,820 -> 57,621; 4,683 `results` rows
+changed; `results` 695,933 (unchanged). Not changed here: a scoring.dance
+prelim or semi listing couples (these, and strictly prelims -- City of Angels
+Swing 2024 "Strictly Advanced prelim" has 17 couples, 17 leader rows) keeps
+only the leader; the follower is not in `sd_results`.
+
+**[132]** 2026-10-20 — **scoring.dance couples' prelims and semis keep both
+dancers, in leader-first order.** Found while fixing [131]: a prelim or semi
+row kept only its first name, so every follower of a prelim that lists
+couples was missing -- City of Angels Swing 2024's "Strictly Advanced
+prelim" lists 17 couples, `sd_results` had 17 leaders. Todd asked for both.
+`sd_clean.py`'s `parse_table()` now writes "leader and follower" (role
+`couple`, which `resolve_roles()` leaves alone) for a prelim/semi row when
+at least half the table's rows name two dancers; a few partners beside
+mostly single dancers (a Jackpot & Jill draw, a Pro-Am J&J's one listed
+pro: 16 of 52 and 1 of 32 rows) keep the one-dancer rows they had.
+Names are now read only before the judges' columns: Valentine Swing 2024's
+Newcomer prelim has a "+0.1" score cell after them, which had made the
+table look paired. Finals are read exactly as before.
+  **Order.** Keeping the second name exposed that the page isn't always
+leader first, and not per contest: Monterey Swingfest 2025/2026 list their
+All-American prelims follower first (first names usually follow in WSDC:
+66 of 67) and their finals leader first; Berlin Swing Revolution 2025's
+"History Jack&Jill" final is follower first. [97] only fixes contests it
+can check against WSDC's placements at that event. New
+`couples_follower_first()`, run before `resolve_roles()`: per couples table,
+from the printed WSDC ids, a first name who usually leads and a second who
+usually follows vote leader-first, the reverse follower-first; the table
+flips on >= 5 follower-first votes and >= 90%, counting only settled
+histories (>= 3 placements, >= 80% one role), with >= 2 votes from each
+side of the couple, Newcomer and Switch/Pro-Am tables skipped. Measured,
+not assumed: a first version (any history, >= 3 votes at 75%) flipped 277
+tables, and on the pages where [97] can check against the event's own
+WSDC placements it was wrong on 10 of 31 -- 23 Newcomer finals reversed,
+women who led as newcomers and follow now (Ava Schwartz, Rose City Swing
+2026). The final rule agrees with [97] on all 20 pages both can judge, none
+against; [97] still catches the other 3 (it reversed 23 contests, now 3).
+Effect: 78 tables flipped (50 finals); 16,708 prelim/semi couple rows on
+592 pages; `results` 695,933 -> 712,760 (16,827 rows, almost all
+followers); unresolved scraped rows 57,621 -> 60,276 (the new followers
+include unresolved names); WSDC-only rows 135,806 -> 135,799. Of the new
+and changed prelim/semi rows with a settled WSDC role, 6.0% disagree with
+it, vs 9.1% for the existing ones. 100 new rows have a "(name not provided)"
+partner, as [57] does for finals.

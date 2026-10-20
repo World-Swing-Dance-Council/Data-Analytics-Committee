@@ -41,6 +41,11 @@ Method, in precedence order (same playbook as wcs_elo's dancer_aliases.py):
      against WSDC's own dancer list. Lowest confidence, last resort, and
      the only method that ever looks at the name string.
 
+  4. LOOSE END -- in a final where, after 1-3, exactly one scraped name is
+     unresolved and exactly one WSDC finalist is unclaimed, the two are one
+     dancer when places, partners and names fit (loose_end_votes(),
+     DECISIONS.md [129]). Reaches WSDC's 'F' finalists, which 2 can't.
+
 Divisions are normalized to WSDC's own controlled vocabulary of
 RECOGNIZED divisions -- NEW/NOV/INT/ADV/ALS/CHMP (the point ladder) plus
 MSTR/SPH (Masters/Sophisticated -- real WSDC divisions, confirmed
@@ -724,6 +729,86 @@ def build_wsdc_slot_index():
     return index
 
 
+def build_wsdc_finalists():
+    """(event_id, event_date) -> {(level, role): {wscid: result}} -- every West
+    Coast Swing finalist WSDC records, its 'F' (unranked) finalists too, for
+    loose_end_votes()."""
+    index = defaultdict(lambda: defaultdict(dict))
+    for r in catalog.load("wsdc_placements"):
+        if r["dance_style"] == "West Coast Swing" and r["result"]:
+            index[(r["event_id"], r["event_date"])][(r["division_abbr"], r["role"])][r["wscid"]] = r["result"]
+    return index
+
+
+# The name relations a loose-end match may vote with -- the same names the
+# printed-id / triangulation name check keeps (DECISIONS.md [127]). A loose end
+# whose names relate less closely is still merged for that final row alone, by
+# merge_wsdc.merge_loose_ends() (DECISIONS.md [129]).
+LOOSE_END_VOTE_RELATIONS = ("same", "surname differs", "surname only")
+
+
+def loose_end_votes(finals, finalists, votes, name_parts, confirmed, comp_names, name_comps):
+    """[(name, wscid, note, event)]: the "only one issue" rule (DECISIONS.md
+    [129]). In one scraped final matched to a WSDC edition (level, role), when
+    exactly ONE scraped name is still unresolved and exactly ONE of WSDC's
+    finalists there is claimed by no scraped name in that final (either role),
+    they are one dancer -- provided the places fit (the same, or WSDC's 'F' with
+    the scraped place below every place WSDC ranked), the partners don't
+    disagree where both are known, no resolved name in that role that WSDC
+    doesn't place could be this finalist's (a name not "nothing alike" -- two
+    loose ends, e.g. [126]'s couple listed the other way round), and the
+    names are alike (LOOSE_END_VOTE_RELATIONS) or Todd confirmed them. Found at
+    MADjam 2026: "karen schafer da silva", 8th, beside WSDC's Karen Silva 'F'
+    (triangulation can't use an 'F'), and "lane mattox", 1st, beside WSDC's
+    Carolin Mattox 1st -- the second only merged row by row, its first names
+    differing."""
+    out = []
+    for (source, native_id), (wsdc_key, slots) in finals.items():
+        by_final = finalists.get(wsdc_key)
+        if not by_final:
+            continue
+        roles = defaultdict(lambda: defaultdict(list))  # level -> role -> [(name, place)]
+        for level, role, place, name in slots:
+            roles[level][role].append((name, place))
+        for level, by_role in roles.items():
+            in_final = {n for occupants in by_role.values() for n, _ in occupants}
+            claimed = {w for n in in_final for w in votes.get(n, ())}
+            for role, occupants in by_role.items():
+                wsdc_here = by_final.get((level, role), {})
+                names = [n for n, _ in occupants]
+                if not wsdc_here or len(names) != len(set(names)):
+                    continue  # a name twice in one role: a Pro-Am pro, or a page listing couples twice
+                unplaced = [n for n in names if any(w not in wsdc_here for w in votes.get(n, ()))]
+                loose_s = [(n, p) for n, p in occupants if n not in votes and n and not is_redacted(n)]
+                loose_w = [w for w in wsdc_here if w not in claimed]
+                if len(loose_s) != 1 or len(loose_w) != 1:
+                    continue
+                (name, place), w = loose_s[0], loose_w[0]
+                if w not in name_parts or any(name_relation(n, *name_parts[w]) != "nothing alike" for n in unplaced):
+                    continue  # a resolved name WSDC doesn't place here could be this record's -- two loose ends
+                result = wsdc_here[w]
+                ranked = [int(x) for x in wsdc_here.values() if x.isdigit()]
+                if not (result.isdigit() and int(result) == place
+                        or result == "F" and (not ranked or place > max(ranked))):
+                    continue
+                opp = {"leader": "follower", "follower": "leader"}.get(role)
+                s_partner = [n for n, p in by_role.get(opp, []) if p == place]
+                s_partner_ids = set(votes.get(s_partner[0], ())) if len(s_partner) == 1 else set()
+                w_partner = {x for x, res in by_final.get((level, opp), {}).items() if res == result} \
+                    if result.isdigit() else set()
+                if len(s_partner_ids) == 1 and len(w_partner) == 1 and s_partner_ids != w_partner:
+                    continue
+                decision = confirmed.get((name, w))
+                relation = name_relation(name, *name_parts[w]) if w in name_parts else "not a WSDC id"
+                shared = any(b != name and name_relation(b, *name_parts[w]) == "same"
+                             for c in name_comps.get(name, ()) for b in comp_names[c]) if w in name_parts else True
+                if decision == "same person" or (
+                        decision != "different people" and relation in LOOSE_END_VOTE_RELATIONS and not shared):
+                    out.append((name, w, "%s/%s loose end %s" % (source, native_id, (level, role, place)),
+                                (source, native_id)))
+    return out
+
+
 def load_crosswalk():
     """(source, native_event_id) -> (wsdc_event_id, wsdc_event_date)"""
     out = {}
@@ -828,6 +913,7 @@ def main():
     dancers = build_wsdc_dancers()
     dancer_names = {v: k for k, v in dancers.items()}  # last-writer wins; fine for method 3 only
     wsdc_slots = build_wsdc_slot_index()
+    wsdc_finalists = build_wsdc_finalists()
     crosswalk = load_crosswalk()
     print("  %d dancers, %d WSDC editions with a slot index, %d crosswalked instances"
           % (len(dancers), len(wsdc_slots), len(crosswalk)), flush=True)
@@ -842,6 +928,7 @@ def main():
     name_comps = defaultdict(set)    # norm_name -> {(source, native_id, division, round)}: where each name appears
     comp_names = defaultdict(set)    # (source, native_id, division, round) -> {norm_name}
     name_years = defaultdict(set)    # norm_name -> {year}
+    finals = {}                      # (source, native_id) -> (wsdc_key, [(level, role, place, name)]), for loose_end_votes()
 
     def record(name, wscid, method, note, event):
         # one vote per name, dancer and EVENT (DECISIONS.md [127]): a printed id on
@@ -903,9 +990,12 @@ def main():
             if not wsdc_slot_map:
                 continue
             scraped_slot_occupants = defaultdict(set)
+            slots = []
             for row in event_rows:
                 for level, role, place, name in final_slots_fn(row):
                     scraped_slot_occupants[(level, role, place)].add(name)
+                    slots.append((level, role, place, name))
+            finals[(source, native_id)] = (wsdc_key, slots)
             for slot, names in scraped_slot_occupants.items():
                 wscids = wsdc_slot_map.get(slot)
                 if not wscids or len(names) != 1 or len(wscids) != 1:
@@ -974,9 +1064,6 @@ def main():
             methods[name] += Counter()  # drop zero counts
         if not votes[name]:
             del votes[name], methods[name], evidence[name]
-    order = {"dropped": 0, "kept": 1}
-    catalog.save("dancer_aliases_name_review", sorted(
-        review, key=lambda r: (order[r["outcome"].split(":")[0]], r["outcome"], -r["n_events"], r["scraped_name"])))
     print("name check on votes: %s" % dict(Counter(r["outcome"] for r in review)), flush=True)
 
     # method 3: plain name match for anything still unresolved
@@ -990,6 +1077,28 @@ def main():
             for name in names:
                 if name and name not in resolved_names and name in dancer_names:
                     record(name, dancer_names[name], "name_match", "%s exact name" % source, (source, "name_match"))
+
+    # method 4: the one loose end left on each side of a final (DECISIONS.md [129])
+    loose = loose_end_votes(finals, wsdc_finalists, votes, name_parts, confirmed, comp_names, name_comps)
+    for name, w, note, event in loose:
+        record(name, w, "loose_end", note, event)
+    for (name, w), notes in cast.items():
+        if not any(m == "loose_end" for m, _ in notes):
+            continue
+        relation = name_relation(name, *name_parts[w])
+        if relation != "same":
+            review.append({
+                "scraped_name": name, "wscid": w, "wsdc_name": display_names.get(w) or dancers.get(w),
+                "relation": relation, "outcome": "kept: %s" % (
+                    "confirmed same person" if confirmed.get((name, w)) == "same person" else relation),
+                "n_events": votes[name][w], "methods": "loose_end",
+                "scraped_name_years": "", "wsdc_name_years": "", "timeline": "", "competitions_with_both": 0,
+                "evidence": " | ".join(note for _, note in notes[:5])})
+    print("loose-end votes (one unresolved name beside one unclaimed WSDC finalist): %d for %d names"
+          % (len(loose), len({n for n, _, _, _ in loose})), flush=True)
+    order = {"dropped": 0, "kept": 1}
+    catalog.save("dancer_aliases_name_review", sorted(
+        review, key=lambda r: (order[r["outcome"].split(":")[0]], r["outcome"], -r["n_events"], r["scraped_name"])))
 
     aliases_out, conflicts_out = [], []
     placements = catalog.load("wsdc_placements")

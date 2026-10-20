@@ -596,6 +596,36 @@ def placing_ids(rows, slots):
     return n
 
 
+ROUND_WORD_RE = re.compile(r"\b(prelim\w*|heats?|round|qualif\w*|quarter\w*|semi\w*|finals?)\b", re.I)
+
+
+def ranked_single_rounds_are_finals(rows):
+    """A contest with one round that ranks everyone and calls nobody back is a
+    final (DECISIONS.md [130]). A prelim always carries callbacks (Y/N/alternates);
+    a round whose name says nothing about which round it is fell back to "prelim"
+    -- MADjam 2026's "ProAm Spotlight Int/Adv", "ProAm Spotlight New/Nov" and
+    "Rising Star", from eepro's routines.html, each ranked 1..N with judges'
+    marks. Per (source, event_edition_id, raw_division): every row a prelim with
+    a place and no callback, no round word in the division's name, and no other
+    division at the event that is this contest's other round (the same name
+    without its round words). Returns how many rows changed."""
+    groups, contests = defaultdict(list), defaultdict(set)
+    for r in rows:
+        name = r.get("raw_division") or ""
+        groups[(r["source"], r["event_edition_id"], name)].append(r)
+        contests[(r["source"], r["event_edition_id"], " ".join(ROUND_WORD_RE.sub(" ", name.lower()).split()))].add(name)
+    n = 0
+    for (source, event, name), members in groups.items():
+        if (not name or ROUND_WORD_RE.search(name)
+                or len(contests[(source, event, " ".join(name.lower().split()))]) > 1
+                or any(r["round"] != "prelim" or r.get("callback") or r["place"] is None for r in members)):
+            continue
+        for r in members:
+            r["round"] = "final"
+        n += len(members)
+    return n
+
+
 def relabel_missing_prelims(rows):
     """The first round of a competition is always a prelim (DECISIONS.md
     [77]/[80]), so a competition with no `prelim` at all had its first
@@ -817,6 +847,9 @@ def main():
                     "proam_side": side[0] if side else "",
                 })
 
+    n_finals = ranked_single_rounds_are_finals(all_rows)
+    print("one-round contests ranking everyone with no callbacks, now finals (DECISIONS.md [130]): %d rows"
+          % n_finals, flush=True)
     rescued = rescue_unmatched_events(all_rows)
     n_placing = placing_ids(all_rows, wsdc_slots)
     print("contested names: %d, %d identities from WSDC placings" % (len(ROW_LEVEL), n_placing), flush=True)

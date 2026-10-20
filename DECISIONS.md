@@ -4549,3 +4549,32 @@ twice; 285 final rows' marks change; `dc_results` 83,535 -> 83,529;
 cases, the identical-placement one gone. Remaining there, from the
 danceconvention page itself: St.Petersburg WCS Nights 2024 lists Tatiana
 Boikova both cut at 22nd in the Sophisticated prelims and 3rd in its final.
+
+**[126]** 2026-10-19 — **A vote naming a dancer whose WSDC name has nothing in
+common with the scraped name needs 3+ votes to count.** Todd found "heber
+jairo lopez zalba" (WSDC 23316) carrying Raven McCoy's id 23313 on every
+row, from German Open 2022 on. Its only evidence was one placement-
+triangulation vote: scoring.dance lists City of Angels Swing 2024's
+Newcomer 2nd-place couple the other way round from WSDC's record (Heber
+following, Raven leading), so the scraped 2nd-place follower slot matched
+WSDC's 2nd-place follower, Raven. `name_verified` ([108]) only checked names
+when votes conflicted; a single unopposed vote was never checked.
+`dancer_identity.py` now drops a printed-id or triangulation vote for a
+dancer whose WSDC name shares no part with the scraped name -- no part
+>= 0.75 alike or sharing its first 3 letters, so "maddy skinner" still
+matches Madeleine Platts' registration and "abi jennings" Abigail
+Schneider's -- unless 3 or more votes back it (a real name change many
+results agree on, e.g. Elisabeth Garlington / Betty Cashion, stands). Votes
+are dropped before the plain name match, so Heber then matches his own
+registration exactly. Dropped: 140 votes for 115 names -- couples listed
+the other way round (Kat Nichols / Donald Surrett, Louise Carstens /
+Andrew Morris), scrambled anonymised names ("xqle jrlzlqrhrc"), WSDC test
+ids 1 and 2 printed for real dancers, and Heber -- listed in new review
+file `Data Quality Checks/03_primary_crosswalks_dancer_aliases_name_mismatch.csv`.
+`results` 696,242 -> 696,264. Seven WSDC-vs-scraped place conflicts the
+wrong aliases had hidden now surface in `merge_conflicts` (e.g. event 167,
+September 2026: the page has Louise Carstens / Andrew Morris 2nd/3rd, WSDC
+3rd/2nd). Kept by the 3-vote bar though the names differ, for Todd to
+check: paul gudeman -> Oliv Haight (31 votes), stanislav ivanov -> Alex Kim
+(29), tatrics -> Alena Ivanova (6), andreea luca -> Ada Zeira (4),
+elisabeth garlington -> Betty Cashion (4).

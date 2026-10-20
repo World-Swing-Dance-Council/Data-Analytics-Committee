@@ -175,6 +175,8 @@ DATASETS = {
         "candidate_wscids": LIST,  # most votes first
         "conflict_type": STR,  # see dancer_identity.classify_conflict() (DECISIONS.md [109])
         "likely_duplicate_registration": STR}),  # why it looks like one person twice, else blank (DECISIONS.md [109])
+    "dancer_aliases_name_mismatch": ("03_primary", "crosswalks", {  # DECISIONS.md [126]
+        "scraped_name": STR, "wscid": STR, "wsdc_name": STR, "n_votes": INT, "methods": STR, "evidence": STR}),
 
     # ---- 03_primary: merge
     "normalized_results": ("03_primary", "merge", {
@@ -218,7 +220,7 @@ REVIEW_DIR = "Data Quality Checks"
 REVIEW_DATASETS = {
     "eepro_rejections", "dc_rejections", "sd_rejections", "wdr_rejections", "wsdc_rejections",
     "scoring_software_unmatched", "event_crosswalk_unmatched", "dancer_aliases_conflicts",
-    "merge_conflicts", "contested_rows_unresolved", "dc_score_failures",
+    "merge_conflicts", "contested_rows_unresolved", "dc_score_failures", "dancer_aliases_name_mismatch",
 }
 
 

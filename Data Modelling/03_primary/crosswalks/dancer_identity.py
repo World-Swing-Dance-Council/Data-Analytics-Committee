@@ -99,6 +99,13 @@ RESULTS = {
 SUPERMAJORITY_FRACTION = 0.8
 SUPERMAJORITY_MIN_VOTES = 5
 
+# A printed id or a placement-triangulation vote for a dancer whose WSDC name
+# shares no part with the scraped name is dropped unless at least this many
+# votes back it (DECISIONS.md [126]): one stray vote is how "heber jairo lopez
+# zalba" became Raven McCoy (a couple listed the other way round from WSDC's
+# record), while a name change that many results agree on stands.
+NAME_MISMATCH_MIN_VOTES = 3
+
 # Every WSDC-recognized division this project's four scraped sources ever
 # spell out in division text -- the six point-ladder levels PLUS Masters
 # and Sophisticated (real WSDC-tracked divisions, own division_abbr
@@ -517,6 +524,24 @@ def name_matches(name, wsdc_name):
     return len(a) >= 2 and len(b) >= 2 and ((a[0] == b[0] and a[-1] == b[-1]) or (a[0] == b[-1] and a[-1] == b[0]))
 
 
+def name_parts_alike(name, wsdc_name):
+    """Whether some part of the scraped name resembles some part of the WSDC
+    name -- near-identical (ratio >= 0.75) or sharing its first 3 letters
+    ("maddy" / "madeleine", "abi" / "abigail"). Loose on purpose: a changed
+    surname or a nickname still shares the other part; only names with
+    nothing in common fail ("heber jairo lopez zalba" / "raven mccoy")."""
+    if not wsdc_name:
+        return True  # not in the registry: nothing to check against
+    for x in name.split():
+        for y in wsdc_name.split():
+            if len(x) < 2 or len(y) < 2:
+                continue
+            if (len(x) >= 3 and len(y) >= 3 and x[:3] == y[:3]) or \
+                    difflib.SequenceMatcher(None, x, y).ratio() >= 0.75:
+                return True
+    return False
+
+
 def classify_conflict(name, candidates, dancers, n_placements, appearances):
     """(conflict_type, likely_duplicate_registration) for a contested name
     (DECISIONS.md [109]):
@@ -675,11 +700,14 @@ def main():
     methods = defaultdict(Counter)   # norm_name -> Counter(method -> n_votes)
     evidence = defaultdict(list)     # norm_name -> [str, ...] (first few, for the report)
 
+    cast = defaultdict(list)         # (norm_name, wscid) -> [(method, note), ...]
+
     def record(name, wscid, method, note):
         if not name or not wscid or is_redacted(name):
             return
         votes[name][wscid] += 1
         methods[name][method] += 1
+        cast[(name, wscid)].append((method, note))
         if len(evidence[name]) < 5:
             evidence[name].append(note)
 
@@ -731,6 +759,32 @@ def main():
                 wscid = next(iter(wscids))
                 record(name, wscid, "placement_triangulation",
                        "%s/%s slot %s" % (source, native_id, slot))
+
+    # a vote for a dancer whose WSDC name has nothing in common with the scraped
+    # name, backed by too few votes to be a real name change: dropped, and listed
+    # for review (DECISIONS.md [126]). Dropped before method 3, so the name can
+    # still match a WSDC dancer of exactly that name
+    mismatched = []
+    for name in list(votes):
+        for w, n in list(votes[name].items()):
+            if n >= NAME_MISMATCH_MIN_VOTES or name_parts_alike(name, dancers.get(w)):
+                continue
+            notes = cast[(name, w)]
+            mismatched.append({
+                "scraped_name": name, "wscid": w, "wsdc_name": dancers.get(w), "n_votes": n,
+                "methods": ", ".join(sorted({m for m, _ in notes})),
+                "evidence": " | ".join(note for _, note in notes[:5])})
+            del votes[name][w]
+            for m, note in notes:
+                methods[name][m] -= 1
+                if note in evidence[name]:
+                    evidence[name].remove(note)
+            methods[name] += Counter()  # drop zero counts
+        if not votes[name]:
+            del votes[name], methods[name], evidence[name]
+    catalog.save("dancer_aliases_name_mismatch", sorted(mismatched, key=lambda r: (-r["n_votes"], r["scraped_name"])))
+    print("votes dropped, WSDC name unlike the scraped name: %d (names: %d)"
+          % (sum(r["n_votes"] for r in mismatched), len({r["scraped_name"] for r in mismatched})), flush=True)
 
     # method 3: plain name match for anything still unresolved
     resolved_names = set(votes)

@@ -1,6 +1,6 @@
-"""Small local Flask app combining wsdc_lookup_app.py (a dancer's history) and
-competition_lookup_app.py (an event's competitions, round by round), linked
-both ways: one search box takes an event name OR a dancer's name / WSDC id
+"""Small local Flask app for looking up a dancer's history or an event's
+competitions round by round, linked both ways (it replaced the separate
+wsdc_lookup_app.py and competition_lookup_app.py): one search box takes an event name OR a dancer's name / WSDC id
 (live, fuzzy suggestions for both, labelled), and every page links onward --
 a dancer's history to each event and competition, a competition's tables to
 each dancer and partner.

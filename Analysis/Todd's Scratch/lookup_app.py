@@ -44,7 +44,14 @@ import catalog  # noqa: E402
 app = Flask(__name__)
 
 CON = duckdb.connect()
-CON.execute("CREATE TABLE results AS SELECT * FROM read_parquet(?)", [catalog.path("results")])
+# a partner is the other row sharing the couple_key (DECISIONS.md [134]) -- results
+# carries no partner_identity of its own, so it can never disagree with that row
+CON.execute("CREATE TABLE base AS SELECT *, row_number() OVER () AS _rn FROM read_parquet(?)", [catalog.path("results")])
+CON.execute("""CREATE TABLE results AS
+    SELECT b.* EXCLUDE (_rn), p.identity AS partner_identity FROM base b
+    LEFT JOIN (SELECT couple_key, _rn, identity FROM base WHERE couple_key <> '') p
+      ON p.couple_key = NULLIF(b.couple_key, '') AND p._rn <> b._rn""")
+CON.execute("DROP TABLE base")
 # every id a row's identity_info names as an alternative (DECISIONS.md [133]), so a
 # dancer's page can list the rows that might be theirs too
 ALTERNATIVES = []

@@ -4820,3 +4820,44 @@ nothing in common with the row's; it would help unresolved rows with a
 related or unreadable name (~220). (2) Only 568 of 135,806 WSDC-only rows
 are in a final the page also covers; 402 have a same-slot candidate, ~160
 of them a single candidate with a hidden or related name.
+
+**[134]** 2026-10-20 — **identity_info applied: unresolved rows take a related
+printed id, WSDC records merge into the page's row in the same slot, and
+`couple_key` replaces `partner_identity`.** Todd's choices on [133]'s
+measurements:
+  - **Printed id, only for rows with no id of their own.**
+    `normalize_sources.py`'s `printed_id_for_unresolved()`: an unresolved or
+    hidden row takes the id the page printed on it when it's registered,
+    WSDC's placings at the event don't contradict it ([96]), Todd hasn't
+    marked them different people, and the names relate (same, surname
+    differs, first name differs, surname only) or the name is hidden or
+    unreadable. Printed ids are matched by position when two unreadable
+    names collide on one key. Rows that already had an id keep it; a
+    differing printed id stays an alternative. 186 rows (method printed_id).
+  - **WSDC record merged into the page's row in the same final slot.**
+    `merge_wsdc.py`'s `merge_same_slot()`, after [129]'s loose ends: a WSDC
+    record no row took and a page row that didn't take a WSDC placement,
+    each the other's only candidate (`same_slot_pairs()`: same place; for an
+    "F", below every place WSDC ranked, at most 2 of each), names related or
+    the page's hidden, partners not disagreeing. WSDC's id wins; the id the
+    page's name had resolved to stays as `page_resolved_id`. MADjam 2022
+    Newcomer: helene horowitz, 10th, is now 20361 (WSDC's record, 1 point),
+    3478 an alternative. 159 merged; "nothing alike" pairs stay two rows,
+    cross-linked (same_slot_alternatives(), 498 rows).
+  - **`couple_key` instead of `partner_identity`.** partner_identity was
+    resolved from the partner's NAME, separately from the partner's own row,
+    so the two drifted (142 scraped rows disagreed -- e.g. amanda turner's
+    partner pointer 20920 while brittany richardson's own row is 22782 -- and
+    [120]/[129] had to patch pointers by hand). `normalize_sources.py` gives
+    the rows one scraped couple entry splits into a shared `couple_key`;
+    `merge_wsdc.py`'s `wsdc_couple_keys()` keys a WSDC-only leader and the
+    follower WSDC places with them when that follower has no couple of its
+    own (41,746). `results` drops `partner_identity` and carries
+    `couple_key`; the partner is the other row with the key (170,246 pairs,
+    289 single rows whose partner row was dropped). partner_identity stays
+    inside the pipeline (normalized/merged_results), where [120]/[129]'s
+    partner checks use it. The lookup app derives it at startup.
+Effect: `results` 712,760 -> 712,599 (159 WSDC-only rows merged, 2 more by
+loose ends); unresolved/hidden scraped rows 68,561 -> 68,299; WSDC-only
+135,806 -> 135,645; no final gained a wscid twice in one role (350 before
+and after).

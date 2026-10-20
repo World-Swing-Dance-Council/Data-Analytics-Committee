@@ -64,6 +64,7 @@ MERGED_RESULTS = {
     "partner_identity": STR, "partner_name": STR, "judge_marks": STR, "source": STR, "source_url": STR,
     "result_from_wsdc": BOOL, "result_from_other_source": BOOL,
     "proam_side": STR,
+    "couple_key": STR,  # shared by a couple's two rows (DECISIONS.md [134])
 }
 
 # name -> (layer, folder, schema). The file is <layer>/<folder>/<name>.parquet (+ .csv copy).
@@ -199,7 +200,8 @@ DATASETS = {
         "total_competitors": INT, "place": INT, "callback": STR, "identity": STR, "raw_name": STR,
         "identity_info": STR,  # JSON: how identity was chosen + alternatives (DECISIONS.md [133])
         "partner_identity": STR, "partner_name": STR, "judge_marks": STR, "source": STR, "source_url": STR,
-        "proam_side": STR}),
+        "proam_side": STR,
+        "couple_key": STR}),  # shared by the two rows of one couple entry (DECISIONS.md [134])
     "merged_results": ("03_primary", "merge", MERGED_RESULTS),
     "loose_end_review": ("03_primary", "merge", {  # DECISIONS.md [129]: one candidate final per row
         "event_edition_id": STR, "event": STR, "wsdc_division": STR, "role": STR,
@@ -225,7 +227,8 @@ DATASETS = {
         "callback": STR, "points": INT,
         "identity": STR, "competitor_name": STR,
         "identity_info": STR,  # JSON: how identity was chosen + other ids the evidence names ([133])
-        "partner_identity": STR, "partner_name": STR,
+        "partner_name": STR,
+        "couple_key": STR,  # shared by a couple's two rows; the partner is the other row with this key ([134])
         "proam_side": STR,  # Pro-Am only: "amateur"/"pro", blank if unknown (DECISIONS.md [94])
         "judge_marks": STR, "source": STR, "source_url": STR,
         "result_from_wsdc": BOOL, "result_from_other_source": BOOL, "competition_bucket": STR}),

@@ -91,6 +91,7 @@ from dancer_identity import (  # noqa: E402
     level_for, drop_censored, extract_role, split_couple, norm_name, is_redacted, NATIVE_ID_FN)
 from event_crosswalk import HIGH_CONFIDENCE_RECALL  # noqa: E402
 from dancer_identity import (  # noqa: E402
+    NICKNAMES, load_nicknames, load_confirmed, build_wsdc_name_parts, name_relation,
     fix_sd_couple_order, eepro_round, contradicted_sd_ids, build_wsdc_slot_index,
     build_wsdc_dancers, build_wsdc_display_names, name_matches, load_crosswalk as load_identity_crosswalk)
 
@@ -765,6 +766,33 @@ def load_identity_evidence():
         CANDIDATES[c["scraped_name"]] = c["candidate_wscids"] or []
 
 
+NAME_PARTS = {}  # wscid -> (first, last), for printed_id_for_unresolved()
+CONFIRMED = {}   # (norm_name, wscid) -> Todd's decision (confirmed_name_changes.csv)
+PRINTED_RELATIONS = ("same", "surname differs", "first name differs", "surname only")
+
+
+def printed_id_for_unresolved(identity, raw_name, wid, contradicted):
+    """(wscid, relation) when an unresolved or hidden row should take the id the
+    page printed on it (DECISIONS.md [134]), else (None, relation). Todd: keep
+    the explicitly stated id -- but a printed id that differs from a name's
+    consensus id is mostly a typo or someone else's id (of 598 such rows, 180
+    print an id WSDC doesn't have, 161 one with nothing in common with the
+    name), so only a row with no id of its own takes it: when the id is
+    registered, WSDC's placings at the event don't contradict it, Todd hasn't
+    said they're different people, and the names relate (married names, "Miss
+    Gardiner" for Fiona Gardiner) or the row's name is hidden or unreadable."""
+    if not wid or not (identity.startswith("n:") or identity == "redacted") or contradicted or wid not in NAME_PARTS:
+        return None, ""
+    key = norm_name(raw_name or "")
+    hidden = identity in ("redacted", "n:unknown") or not key
+    relation = "hidden name" if hidden else name_relation(key, *NAME_PARTS[wid])
+    if CONFIRMED.get((key, wid)) == "different people":
+        return None, relation
+    if hidden or relation in PRINTED_RELATIONS or CONFIRMED.get((key, wid)) == "same person":
+        return wid, relation
+    return None, relation
+
+
 def row_identity_info(identity, raw_name, how, alt_name, source, native_id, printed, contradicted):
     """identity_info for one scraped row (DECISIONS.md [133]): how its identity
     was chosen -- `how` is "explicit" when a contested name's row took its
@@ -777,6 +805,8 @@ def row_identity_info(identity, raw_name, how, alt_name, source, native_id, prin
         info = II.new("unresolved", "none")
     elif how == "explicit":
         info = II.new("printed_id", "explicit_page", "contested name; the page printed this id")
+    elif how.startswith("printed:"):
+        info = II.new("printed_id", "explicit_page", "unresolved name; the page printed this id (names: %s)" % how[8:])
     else:
         method, n = ALIAS_INFO.get(norm_name(alt_name) if how == "alt" else key, ("", 0))
         info = II.new(method or "unknown", "explicit_page" if printed == identity else "inferred",
@@ -818,6 +848,9 @@ def main():
     contradicted = contradicted_sd_ids(rows_by_source["scoringdance"], id_crosswalk, wsdc_slots)
     ROW_LEVEL.update(load_row_level_conflicts())
     load_identity_evidence()
+    NICKNAMES.update(load_nicknames())
+    NAME_PARTS.update(build_wsdc_name_parts())
+    CONFIRMED.update(load_confirmed())
     print("  scoring.dance follower-first contests put back in leader-first order: %d" % len(fixed), flush=True)
     ALIASES.update(aliases)
     ROLE_HISTORY.update(load_role_history())
@@ -827,6 +860,7 @@ def main():
           % (len(KNOWN_PROS), len(ROLE_HISTORY)), flush=True)
 
     all_rows = []
+    n_couples = 0  # numbers couple_key: the two rows one scraped couple entry split into ([134])
     for source, rows in rows_by_source.items():
         print("%s: %d raw rows" % (source, len(rows)), flush=True)
         if source == "worlddanceregistry":
@@ -846,11 +880,13 @@ def main():
                 event_edition_id = "%s:%s" % (source, native_id)
                 wsdc_event_id, wsdc_event_date = None, None
             # scoring.dance's printed ids, by name -- for contested names ([109])
-            printed = {}
+            printed, printed_pos, collide = {}, [], False
             if source == "scoringdance" and row.get("wsdc_ids"):
                 couple = split_couple(row["competitors"] or "")
-                printed = {n: w for n, w in zip(couple or [norm_name(row["competitors"] or "")],
-                                                 row["wsdc_ids"]) if w}
+                slot_names = couple or [norm_name(row["competitors"] or "")]
+                printed = {n: w for n, w in zip(slot_names, row["wsdc_ids"]) if w}
+                # by position too: two unreadable names share one key ([134])
+                printed_pos, collide = list(row["wsdc_ids"]), len(set(slot_names)) < len(slot_names)
             # danceconvention: the round scoresheet's spelling of a name the page
             # spells differently -- tried only when the page's spelling doesn't
             # resolve to a wscid (DECISIONS.md [121])
@@ -861,15 +897,22 @@ def main():
                                                                    norm_name(row["alt_competitors"]))]
                 alt = {p: s for p, s in pairs if p != s}
             # an optional 8th field is `proam_side` (DECISIONS.md [94])
-            for bucket, level, role, place, raw_name, callback, partner_raw_name, *side in slots_fn(row):
+            slots = slots_fn(row)
+            n_couples += 1
+            couple_key = "%s:%d" % (source, n_couples)
+            positional = collide and len(slots) == len(printed_pos) and not PRO_AM_RE.search(row.get("division") or "")
+            for idx, (bucket, level, role, place, raw_name, callback, partner_raw_name, *side) in enumerate(slots):
                 base = resolve_identity(raw_name, aliases)
                 stated = explicit_id(raw_name, base, printed, contradicted, native_id)
                 identity = alt_fallback(stated, raw_name, alt, aliases)
                 name_key = norm_name(raw_name) if raw_name else ""
-                seen = (printed.get(name_key), (native_id, name_key, printed.get(name_key)) in contradicted)
-                info = row_identity_info(identity, raw_name,
-                                         "explicit" if stated != base else "alt" if identity != stated else "alias",
-                                         alt.get(name_key, ""), source, native_id, *seen)
+                wid = printed_pos[idx] if positional else printed.get(name_key)
+                seen = (wid, (native_id, name_key, wid) in contradicted)
+                how = "explicit" if stated != base else "alt" if identity != stated else "alias"
+                taken, relation = printed_id_for_unresolved(identity, raw_name, *seen)
+                if taken:
+                    identity, how = taken, "printed:" + relation
+                info = row_identity_info(identity, raw_name, how, alt.get(name_key, ""), source, native_id, *seen)
                 partner_identity = (explicit_id(partner_raw_name, resolve_identity(partner_raw_name, aliases),
                                                 printed, contradicted, native_id) if partner_raw_name else "")
                 if partner_raw_name:
@@ -898,6 +941,7 @@ def main():
                     "callback": callback or "",
                     "identity": identity, "raw_name": raw_name, "identity_info": info,
                     "partner_identity": partner_identity, "partner_name": partner_raw_name or "",
+                    "couple_key": couple_key if partner_raw_name else "",
                     "judge_marks": row.get("judge_marks", ""),
                     "source": source, "source_url": row.get("source_url", ""),
                     **({"_printed": seen} if source == "scoringdance" else {}),

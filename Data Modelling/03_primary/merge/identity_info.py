@@ -16,7 +16,8 @@ show a dancer every row that might be theirs. Stored as JSON text:
 
 One entry per alternative id, with every reason the evidence gives for it.
 
-`method`: wsdc_record (WSDC's own placement, a WSDC-only row), printed_id
+`method`: wsdc_record (WSDC's own placement: a WSDC-only row, or [134] a
+WSDC record merged into the page's row in the same final slot), printed_id
 (the id the page printed on this row), wsdc_placing (a contested name's row
 taking the one WSDC dancer in its final placing, [111]), hidden_finalist
 ([120]), loose_end ([129]), or the dancer_aliases method the row's name
@@ -35,12 +36,14 @@ outvoted (a minority vote at this event), contested_name (one of a contested
 name's candidates, [109]), wsdc_record_same_slot (WSDC records someone else
 unmatched in this final placing), scraped_row_same_slot (on a WSDC-only row:
 the page's row in that placing), loose_end_skipped ([129]'s rule saw the
-pair but didn't merge -- detail says why).
+pair but didn't merge -- detail says why), page_resolved_id (on a row WSDC's
+record was merged into, [134]: the id the page's name had resolved to).
 """
 import json
 
 REASONS = ("printed_id_differs", "printed_id_contradicted", "name_check_dropped", "outvoted",
-           "contested_name", "wsdc_record_same_slot", "scraped_row_same_slot", "loose_end_skipped")
+           "contested_name", "wsdc_record_same_slot", "scraped_row_same_slot", "loose_end_skipped",
+           "page_resolved_id")
 
 
 def new(method, basis, detail=""):

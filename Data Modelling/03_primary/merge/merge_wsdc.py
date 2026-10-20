@@ -414,19 +414,16 @@ def merge_loose_ends(rows):
 
 
 SAME_SLOT_MAX_F = 2  # 'F' records / unmatched page rows in one final, at most, to pair them all up
+SAME_SLOT_MERGE_RELATIONS = ("same", "surname differs", "first name differs", "surname only", "hidden name")
 
 
-def same_slot_alternatives(rows):
-    """For a WSDC-pointed final (edition, division, role) where WSDC records
-    someone no scraped row took: each such record and the page's rows that
-    could be it name each other as alternatives (DECISIONS.md [133]) --
-    wsdc_record_same_slot on the page's row, scraped_row_same_slot on WSDC's.
-    "Could be it": a page row that didn't take a WSDC placement, at WSDC's
-    place; for an 'F' record, below every place WSDC ranked -- and only when
-    the final has at most SAME_SLOT_MAX_F such records and as many such rows,
-    so a big unmatched field isn't paired every way. MADjam 2022 Newcomer:
-    WSDC's Helene Horowitz 20361 ('F') beside the page's helene horowitz,
-    resolved to 3478. Returns how many rows gained one."""
+def same_slot_pairs(rows):
+    """[(WSDC record, [page rows that could be it])] for every WSDC-pointed
+    final (edition, division, role) where WSDC records someone no scraped row
+    took. "Could be it": a page row that didn't take a WSDC placement, at
+    WSDC's place; for an 'F' record, below every place WSDC ranked -- and only
+    when the final has at most SAME_SLOT_MAX_F such records and as many such
+    rows, so a big unmatched field isn't paired every way."""
     finals = defaultdict(lambda: {"wsdc": [], "page": [], "ranked": []})
     for r in rows:
         if (r["round"] != "final" or r["role"] not in ("leader", "follower")
@@ -439,7 +436,7 @@ def same_slot_alternatives(rows):
             f["wsdc"].append(r)
         elif r.get("is_recognized") and not r["result_from_wsdc"] and r["place"] is not None:
             f["page"].append(r)
-    touched = set()
+    pairs = []
     for f in finals.values():
         if not f["wsdc"] or not f["page"]:
             continue
@@ -453,13 +450,100 @@ def same_slot_alternatives(rows):
                 cands = below
             else:
                 cands = []
-            for p in cands:
-                II.add_alternative(p["identity_info"], w["identity"], "wsdc_record_same_slot",
-                                   "WSDC: %s, %s %s" % (w["raw_name"], w["role"], w["place"]), p["identity"])
-                II.add_alternative(w["identity_info"], p["identity"], "scraped_row_same_slot",
-                                   "page: %s, %s %s" % (p["raw_name"], p["role"], p["place"]), w["identity"])
-                touched.update((id(p), id(w)))
+            if cands:
+                pairs.append((w, cands))
+    return pairs
+
+
+def merge_same_slot(rows):
+    """A WSDC record no row took and the page's row in the same final slot are
+    one result when each is the other's only candidate (same_slot_pairs()) and
+    the names relate or the page's is hidden (DECISIONS.md [134]; Todd's
+    choice) -- MADjam 2022 Newcomer: WSDC's Helene Horowitz 20361 ('F') and the
+    page's helene horowitz, 10th, whose name had resolved to 3478. WSDC's id
+    wins: the row takes WSDC's id, points and result, and keeps the id the page
+    had as an alternative (page_resolved_id); the WSDC-only row is dropped.
+    Partners that are both wscids must agree. Pairs whose names have nothing
+    alike stay two rows, cross-linked by same_slot_alternatives(). In place;
+    returns how many merged."""
+    from dancer_identity import NICKNAMES, load_nicknames, load_confirmed, build_wsdc_name_parts, \
+        name_relation, norm_name
+    if not NICKNAMES:
+        NICKNAMES.update(load_nicknames())
+    name_parts, confirmed = build_wsdc_name_parts(), load_confirmed()
+    pairs = same_slot_pairs(rows)
+    claims = Counter(id(p) for _, cands in pairs for p in cands)
+    drop = set()
+    for w, cands in pairs:
+        if len(cands) != 1 or claims[id(cands[0])] != 1 or w["identity"] not in name_parts:
+            continue
+        p = cands[0]
+        key = norm_name(p["raw_name"] or "")
+        hidden = p["identity"] in ("redacted", "n:unknown") or _hidden(p["raw_name"])
+        relation = "hidden name" if hidden else name_relation(key, *name_parts[w["identity"]])
+        decision = confirmed.get((key, w["identity"]))
+        sp, wp = p.get("partner_identity") or "", w.get("partner_identity") or ""
+        if (decision == "different people" or (relation not in SAME_SLOT_MERGE_RELATIONS and decision != "same person")
+                or (sp and wp and sp[:2] != "n:" and sp != "redacted" and sp != wp)):
+            continue
+        old_id, old_info = p["identity"], p["identity_info"]
+        info = II.new("wsdc_record", "explicit_wsdc", "WSDC's record in this final slot (%s, %s); names: %s"
+                      % (w["raw_name"], w["place"], relation))
+        if not old_id.startswith("n:") and old_id != "redacted":
+            II.add_alternative(info, old_id, "page_resolved_id", "the page's name resolved to this id", w["identity"])
+        II.carry_alternatives(old_info, info, w["identity"])
+        p["identity"], p["identity_info"] = w["identity"], info
+        p["points"], p["wsdc_result"], p["result_from_wsdc"] = w["points"], w["wsdc_result"], True
+        if hidden:
+            p["raw_name"] = w["raw_name"]
+        if not p.get("partner_name") and w.get("partner_name"):
+            p["partner_name"], p["partner_identity"] = w["partner_name"], w["partner_identity"]
+        drop.add(id(w))
+    rows[:] = [r for r in rows if id(r) not in drop]
+    return len(drop)
+
+
+def same_slot_alternatives(rows):
+    """Each WSDC record no row took and the page's rows that could be it
+    (same_slot_pairs()) name each other as alternatives (DECISIONS.md [133]) --
+    wsdc_record_same_slot on the page's row, scraped_row_same_slot on WSDC's.
+    Returns how many rows gained one."""
+    touched = set()
+    for w, cands in same_slot_pairs(rows):
+        for p in cands:
+            II.add_alternative(p["identity_info"], w["identity"], "wsdc_record_same_slot",
+                               "WSDC: %s, %s %s" % (w["raw_name"], w["role"], w["place"]), p["identity"])
+            II.add_alternative(w["identity_info"], p["identity"], "scraped_row_same_slot",
+                               "page: %s, %s %s" % (p["raw_name"], p["role"], p["place"]), w["identity"])
+            touched.update((id(p), id(w)))
     return len(touched)
+
+
+def wsdc_couple_keys(rows):
+    """couple_key for a WSDC-only row (DECISIONS.md [134]): normalize_sources.py
+    keys the two rows of each scraped couple; a WSDC-only row's partner is
+    whoever WSDC places at the same place in the other role (wsdc_partner()),
+    and the two share a key when that partner is one row of this final with no
+    couple of its own -- a scraped row already keyed to its page partner keeps
+    that pairing. Returns how many couples were keyed."""
+    other = {"leader": "follower", "follower": "leader"}
+    by_final = defaultdict(list)
+    for r in rows:
+        if r["round"] == "final" and r["role"] in other:
+            by_final[(r["event_edition_id"], r["division"], r["role"])].append(r)
+    n = 0
+    for (edition, division, role), members in by_final.items():
+        if role != "leader":
+            continue
+        for r in members:
+            if r["source"] or r.get("couple_key") or not r.get("partner_identity") or not str(r["place"]).isdigit():
+                continue
+            mates = [m for m in by_final.get((edition, division, "follower"), ())
+                     if m["identity"] == r["partner_identity"] and not m.get("couple_key")]
+            if len(mates) == 1:
+                r["couple_key"] = mates[0]["couple_key"] = "wsdc:%s:%s:%s" % (edition, division, r["place"])
+                n += 1
+    return n
 
 
 def break_remaining_ties(rows):
@@ -722,6 +806,9 @@ def main():
     print("  hidden-name finalists merged with WSDC's record of their placing (DECISIONS.md [120]): %d"
           % n_hidden, flush=True)
     n_loose = merge_loose_ends(merged_out)
+    n_merged_slot = merge_same_slot(merged_out)
+    print("  WSDC records merged into the page's row in the same final slot (DECISIONS.md [134]): %d"
+          % n_merged_slot, flush=True)
     n_same_slot = same_slot_alternatives(merged_out)
     print("  rows given a same-slot alternative (WSDC record vs the page's row, DECISIONS.md [133]): %d"
           % n_same_slot, flush=True)
@@ -756,6 +843,8 @@ def main():
         r["wsdc_division"] = division_names.get(r["division"], r["division"])
 
     merged_columns = list(catalog.schema("merged_results"))
+    n_wsdc_couples = wsdc_couple_keys(merged_out)
+    print("  WSDC-only couples given a couple_key (DECISIONS.md [134]): %d" % n_wsdc_couples, flush=True)
     for r in merged_out:
         r["identity_info"] = II.dumps(r["identity_info"])
     catalog.save("merged_results", [{k: r.get(k) for k in merged_columns} for r in merged_out])

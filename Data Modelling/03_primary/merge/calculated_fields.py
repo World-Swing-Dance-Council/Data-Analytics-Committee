@@ -89,8 +89,8 @@ RESULTS_COLUMNS = {
     "identity": "identity",
     "competitor_name": "raw_name",
     "identity_info": "identity_info",
-    "partner_identity": "partner_identity",
     "partner_name": "partner_name",
+    "couple_key": "couple_key",  # the partner is the other row with this key ([134]); partner_identity dropped
     "proam_side": "proam_side",
     "judge_marks": "judge_marks",
     "source": "source",

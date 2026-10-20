@@ -4578,3 +4578,51 @@ September 2026: the page has Louise Carstens / Andrew Morris 2nd/3rd, WSDC
 check: paul gudeman -> Oliv Haight (31 votes), stanislav ivanov -> Alex Kim
 (29), tatrics -> Alena Ivanova (6), andreea luca -> Ada Zeira (4),
 elisabeth garlington -> Betty Cashion (4).
+
+**[127]** 2026-10-20 — **Name checks on identity votes: first names must
+match, two names in one round are two people, mistyped ids dropped, votes
+counted per event, and Todd's confirmed list replaces the 3-vote waiver.**
+Todd found [126] still too permissive and asked for the scraped names per
+WSDC id (Data Quality Check 3.8, new) and better rules. Of 2,175 WSDC ids
+with 2+ scraped names, 141 names (3,401 rows) were under 0.8 alike to the
+registered name, ignoring accents and word order. The clearest wrong ones
+shared a surname with a different first name -- a partner or relative:
+Felicia -> Noelle Hoeppner (248 rows), Laurel -> JP Walker, Stephen ->
+Angus Cronin, Timothy -> Emma Kenny. Genuine ones: married names (Madeleine
+Platts -> Maddy Skinner), nicknames and initials (JP / James, Liz /
+Elizabeth, Slava / Viacheslav). `dancer_identity.py` now:
+  - **Counts votes once per name, dancer and event.** A scoring.dance
+    printed id on every row of one event is one organizer's entry -- "kil
+    nam kim" had 12 votes from 5 events.
+  - **Classifies each vote's names** (`name_relation()`): `same` (first and
+    last name alike: spelling >= 0.8, same first 3 letters, initials,
+    transliteration -- Kyrylo / Kirill -- a short form inside the long one,
+    or a nickname from the carltonnorthern/nicknames list, 2,252 names,
+    downloaded once into `01_raw/reference/` in the data folder);
+    `surname differs` (first name alike, not by an initial alone);
+    `first name differs`; `nothing alike`; `not a WSDC id`.
+  - **Keeps** `same` and `surname differs` (married names). **Drops** the
+    others, and any name listed in the same competition round as the
+    dancer under their own name -- one round can't hold one person twice,
+    though one event can (Alyssa Glanville / McKeever is listed under both
+    names at 8 events, in different divisions). Ids WSDC's registry
+    doesn't have are typos (an organizer's "135775" for 13575,
+    "38137394"); none of the 12 had a WSDC placement.
+  - **Todd's decisions override**: `03_primary/crosswalks/confirmed_name_changes.csv`
+    in the data folder (`scraped_name`, `wscid`, `decision` = `same person`
+    / `different people`, `note`), created empty. [126]'s 3-vote waiver is
+    gone -- a name change with nothing alike stands only once confirmed.
+  - Lists every vote that isn't `same` in `dancer_aliases_name_review`
+    (replaces [126]'s `dancer_aliases_name_mismatch`), with years each
+    name appears and whether they overlap -- a weak signal, kept as a
+    column only: organizers often use an old name for years (Julia
+    Sianto / Leonard).
+Effect: 2,666 rows lose a doubtful id (now `n:`), 145 move to another id
+(mostly from a mistyped id to the dancer's exact-name registration: Inna
+Mironova, Lee Easton, Justin Carter), 72 gain one (Debra Ramsey -> Debbie
+Ramsey Boz by nickname). Unresolved scraped rows 61,066 -> 63,660;
+`results` 696,264 -> 696,542. Review file: kept 321 surname changes;
+dropped 70 first-name-differs, 91 nothing-alike, 77 two-in-one-round, 42
+not-a-WSDC-id. Awaiting Todd's confirmation (now unresolved): Stanislav
+Ivanov / Alex Kim, Paul Gudeman / Oliv Haight, Elena Afonasova / Yelena
+Fedotova, Joschka / Yoshi Tryba, Zhenya / Eugeniya Dudukina.

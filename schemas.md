@@ -16,8 +16,8 @@ just named. Numbered references like `[41]` point to that entry in
 
 **Data quality outputs live in one folder.** The review datasets -- every
 `*_rejections`, `dc_score_failures`, `scoring_software_unmatched`, `event_crosswalk_unmatched`,
-`dancer_aliases_conflicts`, `merge_conflicts` and `contested_rows_unresolved`
--- are written to the data root's `Data Quality Checks/` folder rather than
+`dancer_aliases_conflicts`, `dancer_aliases_name_review`, `merge_conflicts` and
+`contested_rows_unresolved` -- are written to the data root's `Data Quality Checks/` folder rather than
 beside their stage, named `<layer>_<folder>_<name>` to keep their
 provenance, e.g. `Data Quality Checks/03_primary_merge_merge_conflicts.csv`
 (`catalog.REVIEW_DATASETS`, DECISIONS.md `[112]`), as CSV only -- no
@@ -469,12 +469,30 @@ One row per scraped name where different evidence pointed at genuinely different
 | Column | Type | Description |
 |---|---|---|
 | `scraped_name` | text | The normalized scraped competitor name. |
-| `n_votes` | integer | Total votes across all candidates -- every contested record. The file is sorted by this, most contested first. |
+| `n_votes` | integer | Total votes across all candidates -- one per name, candidate and event (`[127]`). The file is sorted by this, most contested first. |
 | `candidate_wscids` | text[] | The candidate wscids, most votes first. |
 | `conflict_type` | text | `possible duplicate registration` (every candidate carries this name and none ever placed in the same role at one event -- one dancer registered twice, or two people who never met; highlighted only), `different people, same name` (two candidates placed in the same role at one event), or `id belongs to someone else` (a candidate's WSDC name isn't this name, or the id isn't registered -- a mistyped or misattributed id). For every type, a row that states its wscid -- a valid scoring.dance printed id or the WSDC dancer in that final placing -- gets it when it's registered under this name (`[111]`); the rest are listed in `contested_rows_unresolved`. `[109]` |
 | `likely_duplicate_registration` | text | For possible duplicate registrations: why, with each candidate's WSDC placement count. Blank otherwise. |
 | `wscid_votes` | text | Every candidate `wscid` with WSDC's name for it and its vote count, e.g. `7758 (Jamie Singley):8 \| 7762 (Jean Paul Marchand):6`, so the split is visible without re-deriving it. An id WSDC's registry doesn't have shows `(not in WSDC registry)`. |
 | `evidence` | text | Example vote sources for each candidate, for spot-checking. |
+
+### dancer_aliases_name_review (`[126]`/`[127]`)
+
+`03_primary/crosswalks/`, written by `dancer_identity.py`: every printed-id or placement-triangulation vote whose scraped name isn't plainly the WSDC dancer's own name, and what the name check did with it. Dropped votes don't count; the name can still match a WSDC dancer of exactly that name. Sorted dropped first. To overrule a row, add it to `confirmed_name_changes.csv` in the same data folder (columns `scraped_name`, `wscid`, `decision` = `same person` or `different people`, `note`) and rerun from `dancer_identity.py`.
+
+| Column | Type | Description |
+|---|---|---|
+| `scraped_name` | text | The normalized scraped name. |
+| `wscid` | text | The WSDC id the votes named. |
+| `wsdc_name` | text | WSDC's registered name for that id. |
+| `relation` | text | `surname differs` (first name alike -- spelling, nickname, initials -- surname not: a married name), `first name differs` (surname alike, first name not: often a partner or relative), `nothing alike`, `not a WSDC id` (not in WSDC's registry -- a mistyped id), or `same` (only listed when confirmed different people). |
+| `outcome` | text | `kept: surname differs`, `kept: confirmed same person`, `dropped: first name differs`, `dropped: nothing alike`, `dropped: not a WSDC id`, `dropped: both names in one competition` (one competition round lists both this name and the dancer's own -- two people), `dropped: confirmed different people`. |
+| `n_events` | integer | Events whose evidence named this id. |
+| `methods` | text | `scraped_id` (a printed id) and/or `placement_triangulation`. |
+| `scraped_name_years`, `wsdc_name_years` | text | First-last year each name appears in the scraped results. |
+| `timeline` | text | `one after the other` (the names never overlap -- consistent with a name change) or `overlapping`. A weak signal: organizers often keep using an old name for years. |
+| `competitions_with_both` | integer | Competition rounds listing both names. |
+| `evidence` | text | Example vote sources. |
 
 ---
 

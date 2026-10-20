@@ -99,12 +99,15 @@ RESULTS = {
 SUPERMAJORITY_FRACTION = 0.8
 SUPERMAJORITY_MIN_VOTES = 5
 
-# A printed id or a placement-triangulation vote for a dancer whose WSDC name
-# shares no part with the scraped name is dropped unless at least this many
-# votes back it (DECISIONS.md [126]): one stray vote is how "heber jairo lopez
-# zalba" became Raven McCoy (a couple listed the other way round from WSDC's
-# record), while a name change that many results agree on stands.
-NAME_MISMATCH_MIN_VOTES = 3
+# Name checks on printed-id and triangulation votes (DECISIONS.md [126]/[127]):
+# a vote only stands when the scraped name could be that WSDC dancer's name --
+# see name_relation(). Nicknames come from carltonnorthern/nicknames, cached in
+# the data folder (not the repo); confirmed decisions Todd makes about the rest
+# live in CONFIRMED_PATH, also in the data folder.
+NICKNAMES_URL = "https://raw.githubusercontent.com/carltonnorthern/nicknames/master/names.csv"
+NICKNAMES_PATH = os.path.join(config.dest_dir("01_raw", "reference"), "nicknames.csv")
+CONFIRMED_PATH = os.path.join(config.dest_dir("03_primary", "crosswalks"), "confirmed_name_changes.csv")
+CONFIRMED_COLUMNS = ["scraped_name", "wscid", "decision", "note"]  # decision: "same person" / "different people"
 
 # Every WSDC-recognized division this project's four scraped sources ever
 # spell out in division text -- the six point-ladder levels PLUS Masters
@@ -500,6 +503,12 @@ FINAL_SLOTS_FN = {
 
 # --------------------------------------------------------------- WSDC side
 
+def build_wsdc_name_parts():
+    """wscid -> (first name, last name), each norm_name()d."""
+    return {r["wscid"]: (norm_name(r["first_name"] or ""), norm_name(r["last_name"] or ""))
+            for r in catalog.load("wsdc_dancers")}
+
+
 def build_wsdc_dancers():
     return {r["wscid"]: norm_name("%s %s" % (r["first_name"], r["last_name"]))
             for r in catalog.load("wsdc_dancers")}
@@ -524,22 +533,118 @@ def name_matches(name, wsdc_name):
     return len(a) >= 2 and len(b) >= 2 and ((a[0] == b[0] and a[-1] == b[-1]) or (a[0] == b[-1] and a[-1] == b[0]))
 
 
-def name_parts_alike(name, wsdc_name):
-    """Whether some part of the scraped name resembles some part of the WSDC
-    name -- near-identical (ratio >= 0.75) or sharing its first 3 letters
-    ("maddy" / "madeleine", "abi" / "abigail"). Loose on purpose: a changed
-    surname or a nickname still shares the other part; only names with
-    nothing in common fail ("heber jairo lopez zalba" / "raven mccoy")."""
-    if not wsdc_name:
-        return True  # not in the registry: nothing to check against
-    for x in name.split():
-        for y in wsdc_name.split():
-            if len(x) < 2 or len(y) < 2:
-                continue
-            if (len(x) >= 3 and len(y) >= 3 and x[:3] == y[:3]) or \
-                    difflib.SequenceMatcher(None, x, y).ratio() >= 0.75:
-                return True
-    return False
+def load_nicknames():
+    """first name -> every name it's a nickname of or has as a nickname
+    ("betty" -> {"elizabeth", ...}, "elizabeth" -> {"betty", "beth", ...}).
+    Downloaded once into the data folder; empty (no nickname matching) if that
+    fails."""
+    if not os.path.exists(NICKNAMES_PATH):
+        import urllib.request
+        try:
+            with urllib.request.urlopen(NICKNAMES_URL, timeout=30) as resp:
+                data = resp.read()
+            with open(NICKNAMES_PATH, "wb") as f:
+                f.write(data)
+        except Exception as ex:
+            print("  nickname list unavailable (%s) -- nicknames won't match" % type(ex).__name__, flush=True)
+            return {}
+    groups = defaultdict(set)
+    with open(NICKNAMES_PATH, encoding="utf-8") as f:
+        next(f, None)
+        for line in f:
+            parts = line.strip().split(",")
+            if len(parts) == 3:
+                groups[parts[0]].add(parts[2])
+                groups[parts[2]].add(parts[0])
+    return groups
+
+
+NICKNAMES = {}
+_NICK_CACHE = {}
+
+
+def _nick_group(name):
+    """The name with its nicknames -- a spelling not in the list takes the
+    nearest one that is ("elisabeth" -> "elizabeth")."""
+    if name not in _NICK_CACHE:
+        key = name
+        if name not in NICKNAMES and len(name) >= 4:
+            close = difflib.get_close_matches(name, [k for k in NICKNAMES if k[:1] == name[:1]], n=1, cutoff=0.88)
+            key = close[0] if close else name
+        _NICK_CACHE[name] = {name, key} | NICKNAMES.get(key, set())
+    return _NICK_CACHE[name]
+
+
+def _translit_fold(s):
+    """Transliteration choices folded together ("kyrylo" ~ "kirill")."""
+    s = re.sub(r"kh", "h", s)
+    s = re.sub(r"[yji]+", "i", s)
+    return re.sub(r"(\w)\1+", r"\1", s)
+
+
+def _first_alike(a, b):
+    """Could two first names be one person's? Spelling (>= 0.8 alike, same first 3
+    letters), initials ("jp" / "james", "tj" / "thomas"), a short form inside the
+    long one ("slava" / "viacheslav", "liz" / "elizabeth"), or a listed nickname
+    ("betty" / "elizabeth", "bobby" / "robert")."""
+    a, b = a.replace(".", ""), b.replace(".", "")
+    if not a or not b:
+        return False
+    if len(a) <= 2 or len(b) <= 2:
+        return a[0] == b[0]
+    if a[:3] == b[:3] or difflib.SequenceMatcher(None, a, b).ratio() >= 0.8 or \
+            difflib.SequenceMatcher(None, _translit_fold(a), _translit_fold(b)).ratio() >= 0.8:
+        return True
+    short, long_ = sorted((a, b), key=len)
+    if len(short) <= 5 and len(long_) >= len(short) + 3 and short[:3] in long_:
+        return True
+    return bool(_nick_group(a) & _nick_group(b))
+
+
+def _last_alike(a, b):
+    return len(a) > 1 and len(b) > 1 and (
+        a[:4] == b[:4] or difflib.SequenceMatcher(None, a, b).ratio() >= 0.8 or
+        (min(len(a), len(b)) >= 4 and (a in b or b in a)))
+
+
+def name_relation(name, first, last):
+    """How a scraped name relates to a WSDC registration (first, last names, both
+    norm_name()d) -- in any word order, middle names ignored:
+      "same"                 first and last name alike (spelling, nickname, initials)
+      "surname differs"      first name alike, surname not -- a married name
+      "first name differs"   surname alike, first name not -- often a partner or
+                             relative ("laurel walker" / JP Walker)
+      "nothing alike"        neither"""
+    full = ("%s %s" % (first, last)).strip()
+    if not full or name == full or name_matches(name, full):
+        return "same"
+    toks = [t for t in re.split(r"[\s\-]+", name) if t]
+    firsts = [f for f in re.split(r"[\s\-]+", first) if f]
+    f_hits = [t for t in toks for f in firsts if _first_alike(t, f)]
+    l_ok = any(_last_alike(t, l) for t in toks for l in re.split(r"[\s\-]+", last) if l)
+    if f_hits and l_ok:
+        return "same"
+    # an initial alone ("t statman") is too little to call a different surname a married name
+    if any(len(t.replace(".", "")) > 2 for t in f_hits):
+        return "surname differs"
+    return "first name differs" if l_ok else "nothing alike"
+
+
+def load_confirmed():
+    """(scraped name, wscid) -> "same person" / "different people", from Todd's
+    confirmed list -- created empty, with its header, the first time."""
+    if not os.path.exists(CONFIRMED_PATH):
+        with open(CONFIRMED_PATH, "w", encoding="utf-8", newline="") as f:
+            f.write(",".join(CONFIRMED_COLUMNS) + "\n")
+        return {}
+    import csv
+    out = {}
+    with open(CONFIRMED_PATH, encoding="utf-8", newline="") as f:
+        for r in csv.DictReader(f):
+            decision = (r.get("decision") or "").strip().lower()
+            if r.get("scraped_name") and r.get("wscid") and decision in ("same person", "different people"):
+                out[(norm_name(r["scraped_name"]), r["wscid"].strip())] = decision
+    return out
 
 
 def classify_conflict(name, candidates, dancers, n_placements, appearances):
@@ -701,10 +806,18 @@ def main():
     evidence = defaultdict(list)     # norm_name -> [str, ...] (first few, for the report)
 
     cast = defaultdict(list)         # (norm_name, wscid) -> [(method, note), ...]
+    display_names = build_wsdc_display_names()
+    counted = set()                  # (norm_name, wscid, event) already voted
+    name_comps = defaultdict(set)    # norm_name -> {(source, native_id, division, round)}: where each name appears
+    comp_names = defaultdict(set)    # (source, native_id, division, round) -> {norm_name}
+    name_years = defaultdict(set)    # norm_name -> {year}
 
-    def record(name, wscid, method, note):
-        if not name or not wscid or is_redacted(name):
+    def record(name, wscid, method, note, event):
+        # one vote per name, dancer and EVENT (DECISIONS.md [127]): a printed id on
+        # every row of one event is one organizer's entry, not many confirmations
+        if not name or not wscid or is_redacted(name) or (name, wscid, event) in counted:
             return
+        counted.add((name, wscid, event))
         votes[name][wscid] += 1
         methods[name][method] += 1
         cast[(name, wscid)].append((method, note))
@@ -716,6 +829,17 @@ def main():
         print("%s: %d rows" % (source, len(rows)), flush=True)
         native_id_fn = NATIVE_ID_FN[source]
         final_slots_fn = FINAL_SLOTS_FN[source]
+        for row in rows:
+            native_id = native_id_fn(row.get("source_url", "") or "")
+            couple = split_couple(row.get("competitors") or "")
+            year = str(row.get("event_date") or row.get("event_year") or "")[:4]
+            comp = (source, native_id, row.get("division"), row.get("round"))
+            for name in (couple if couple else [norm_name(row.get("competitors") or "")]):
+                if name and not is_redacted(name):
+                    name_comps[name].add(comp)
+                    comp_names[comp].add(name)
+                    if year.isdigit():
+                        name_years[name].add(int(year))
 
         # method 1: scoring.dance's already-published ids, every row
         if source == "scoringdance":
@@ -731,7 +855,7 @@ def main():
                 names = couple if couple else [norm_name(row["competitors"])]
                 for name, wid in zip(names, ids):
                     if wid and (native_id, name, wid) not in contradicted:
-                        record(name, wid, "scraped_id", "%s row" % source)
+                        record(name, wid, "scraped_id", "%s/%s printed id" % (source, native_id), (source, native_id))
 
         # method 2: placement triangulation, grouped per scraped event instance
         by_event = defaultdict(list)
@@ -758,22 +882,59 @@ def main():
                 name = next(iter(names))
                 wscid = next(iter(wscids))
                 record(name, wscid, "placement_triangulation",
-                       "%s/%s slot %s" % (source, native_id, slot))
+                       "%s/%s slot %s" % (source, native_id, slot), (source, native_id))
 
-    # a vote for a dancer whose WSDC name has nothing in common with the scraped
-    # name, backed by too few votes to be a real name change: dropped, and listed
-    # for review (DECISIONS.md [126]). Dropped before method 3, so the name can
-    # still match a WSDC dancer of exactly that name
-    mismatched = []
+    # Name check on every printed-id / triangulation vote (DECISIONS.md [126]/[127]).
+    # Kept: the names are alike, or only the surname differs (a married name). Dropped
+    # unless Todd confirmed them the same person: a different first name with the same
+    # surname (often a partner or relative), names with nothing alike, and any name
+    # listed in the same competition round as that dancer under their own name -- two
+    # people (one person can be listed under two names at one event, in different
+    # divisions -- Alyssa Glanville/McKeever -- but not twice in one round). Todd's
+    # "different people" always drops. Dropped before method 3, so the name can still
+    # match a WSDC dancer of exactly that name. Every vote that isn't "same" is listed.
+    NICKNAMES.update(load_nicknames())
+    name_parts = build_wsdc_name_parts()
+    confirmed = load_confirmed()
+    review = []
     for name in list(votes):
         for w, n in list(votes[name].items()):
-            if n >= NAME_MISMATCH_MIN_VOTES or name_parts_alike(name, dancers.get(w)):
+            # an id WSDC's registry doesn't have is a typo (an organizer's "135775" for
+            # 13575, "38137394") -- none of the 12 seen has a single WSDC placement
+            relation = name_relation(name, *name_parts[w]) if w in name_parts else "not a WSDC id"
+            decision = confirmed.get((name, w))
+            if relation == "same" and decision != "different people":
                 continue
+            own = dancers.get(w)
+            shared = [c for c in name_comps.get(name, ()) if w in name_parts and any(
+                b != name and name_relation(b, *name_parts[w]) == "same" for b in comp_names[c])]
+            if decision == "same person":
+                outcome = "kept: confirmed same person"
+            elif decision == "different people":
+                outcome = "dropped: confirmed different people"
+            elif shared:
+                outcome = "dropped: both names in one competition"
+            elif relation == "surname differs":
+                outcome = "kept: surname differs"
+            else:
+                outcome = "dropped: %s" % relation
+            a_years, b_years = name_years.get(name, set()), name_years.get(own, set())
+            timeline = ""
+            if a_years and b_years:
+                timeline = "one after the other" if max(a_years) < min(b_years) or max(b_years) < min(a_years) \
+                    else "overlapping"
             notes = cast[(name, w)]
-            mismatched.append({
-                "scraped_name": name, "wscid": w, "wsdc_name": dancers.get(w), "n_votes": n,
+            review.append({
+                "scraped_name": name, "wscid": w, "wsdc_name": display_names.get(w) or own,
+                "relation": relation, "outcome": outcome, "n_events": n,
                 "methods": ", ".join(sorted({m for m, _ in notes})),
+                "scraped_name_years": "%d-%d" % (min(a_years), max(a_years)) if a_years else "",
+                "wsdc_name_years": "%d-%d" % (min(b_years), max(b_years)) if b_years else "",
+                "timeline": timeline,
+                "competitions_with_both": len(shared),
                 "evidence": " | ".join(note for _, note in notes[:5])})
+            if outcome.startswith("kept"):
+                continue
             del votes[name][w]
             for m, note in notes:
                 methods[name][m] -= 1
@@ -782,9 +943,10 @@ def main():
             methods[name] += Counter()  # drop zero counts
         if not votes[name]:
             del votes[name], methods[name], evidence[name]
-    catalog.save("dancer_aliases_name_mismatch", sorted(mismatched, key=lambda r: (-r["n_votes"], r["scraped_name"])))
-    print("votes dropped, WSDC name unlike the scraped name: %d (names: %d)"
-          % (sum(r["n_votes"] for r in mismatched), len({r["scraped_name"] for r in mismatched})), flush=True)
+    order = {"dropped": 0, "kept": 1}
+    catalog.save("dancer_aliases_name_review", sorted(
+        review, key=lambda r: (order[r["outcome"].split(":")[0]], r["outcome"], -r["n_events"], r["scraped_name"])))
+    print("name check on votes: %s" % dict(Counter(r["outcome"] for r in review)), flush=True)
 
     # method 3: plain name match for anything still unresolved
     resolved_names = set(votes)
@@ -796,10 +958,9 @@ def main():
             names = couple if couple else [norm_name(competitors)]
             for name in names:
                 if name and name not in resolved_names and name in dancer_names:
-                    record(name, dancer_names[name], "name_match", "%s exact name" % source)
+                    record(name, dancer_names[name], "name_match", "%s exact name" % source, (source, "name_match"))
 
     aliases_out, conflicts_out = [], []
-    display_names = build_wsdc_display_names()
     placements = catalog.load("wsdc_placements")
     n_placements = Counter(p["wscid"] for p in placements)
     appearances = defaultdict(set)  # wscid -> {(event_id, event_date, role)}

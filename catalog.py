@@ -175,8 +175,15 @@ DATASETS = {
         "candidate_wscids": LIST,  # most votes first
         "conflict_type": STR,  # see dancer_identity.classify_conflict() (DECISIONS.md [109])
         "likely_duplicate_registration": STR}),  # why it looks like one person twice, else blank (DECISIONS.md [109])
-    "dancer_aliases_name_mismatch": ("03_primary", "crosswalks", {  # DECISIONS.md [126]
-        "scraped_name": STR, "wscid": STR, "wsdc_name": STR, "n_votes": INT, "methods": STR, "evidence": STR}),
+    "dancer_aliases_name_review": ("03_primary", "crosswalks", {  # DECISIONS.md [126]/[127]
+        "scraped_name": STR, "wscid": STR, "wsdc_name": STR,
+        "relation": STR,  # dancer_identity.name_relation()
+        "outcome": STR,   # kept/dropped, and why
+        "n_events": INT, "methods": STR,
+        "scraped_name_years": STR, "wsdc_name_years": STR,  # first-last year each name appears
+        "timeline": STR,  # "one after the other" (a name change) / "overlapping"
+        "competitions_with_both": INT,  # competition rounds listing both names -- two people
+        "evidence": STR}),
 
     # ---- 03_primary: merge
     "normalized_results": ("03_primary", "merge", {
@@ -220,7 +227,7 @@ REVIEW_DIR = "Data Quality Checks"
 REVIEW_DATASETS = {
     "eepro_rejections", "dc_rejections", "sd_rejections", "wdr_rejections", "wsdc_rejections",
     "scoring_software_unmatched", "event_crosswalk_unmatched", "dancer_aliases_conflicts",
-    "merge_conflicts", "contested_rows_unresolved", "dc_score_failures", "dancer_aliases_name_mismatch",
+    "merge_conflicts", "contested_rows_unresolved", "dc_score_failures", "dancer_aliases_name_review",
 }
 
 

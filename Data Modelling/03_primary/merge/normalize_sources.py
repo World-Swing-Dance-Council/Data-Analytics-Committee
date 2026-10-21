@@ -718,6 +718,63 @@ CANDIDATES = {}   # contested norm_name -> its candidate wscids, from dancer_ali
 VOTE_REASON = {"outvoted": "outvoted", "contested": "contested_name"}
 
 
+SHEET_NAMES = {}  # (source_url, division, page's norm_name) -> the scoresheet's name, when it wins ([141])
+
+
+def scoresheet_backed_names(dc_rows, crosswalk, aliases):
+    """{(source_url, division, page name): scoresheet name} for a danceconvention
+    final where the round's scoresheet names someone the page doesn't, and only
+    the scoresheet's dancer is backed by other evidence (DECISIONS.md [141]):
+    they're on an earlier round's scoresheet of the same contest, or among
+    WSDC's finalists for that final, and the page's dancer is neither. Wild Wild
+    Westie 2022's All-Stars final: the page has "Mélodie Paletta" 7th leading
+    Mara Flores; the scoresheet has Byron Brunerie, called back on the prelim and
+    semi sheets and a finalist in WSDC's record; Mélodie is on no sheet and not
+    in WSDC's final. The page's prelim/semi rows for her were carried forward
+    from its final ([65]) -- the page itself lists her nowhere else -- so the
+    swap holds for the whole contest. A spelling of the same name is left to
+    alt_fallback() ([121])."""
+    secs = {x["round_id"]: x for x in catalog.load("dc_score_sections")}
+    on_sheet = defaultdict(set)
+    for c in catalog.load("dc_score_competitors"):
+        for n in (c["name"] or "").split("|"):
+            if n:
+                on_sheet[c["round_id"]].add(norm_name(n))
+    rounds_of = defaultdict(set)
+    finals_of = defaultdict(list)
+    for rid, x in secs.items():
+        rounds_of[(x["event_id"], x["contest_id"])].add(rid)
+        if x["is_final"]:
+            finals_of[x["event_id"]].append(rid)
+    finalists = defaultdict(set)
+    for pl in catalog.load("wsdc_placements"):
+        finalists[(pl["event_id"], pl["event_date"], pl["division_abbr"])].add(pl["wscid"])
+    out = {}
+    for r in dc_rows:
+        if r.get("round") != "final" or not r.get("alt_competitors"):
+            continue
+        page = split_couple(r["competitors"] or "") or [norm_name(r["competitors"] or "")]
+        sheet_text = split_couple(r["alt_competitors"]) and re.split(r"\s+and\s+", r["alt_competitors"], maxsplit=1, flags=re.I)
+        sheet_text = sheet_text or [r["alt_competitors"]]
+        sheet = [norm_name(t) for t in sheet_text]
+        if len(page) != len(sheet):
+            continue
+        native_id = NATIVE_ID_FN["danceconvention"](r.get("source_url") or "")
+        wsdc_key = crosswalk.get(("danceconvention", native_id))
+        level = level_for("danceconvention", r)
+        in_final = finalists.get((wsdc_key[0], wsdc_key[1], level), set()) if wsdc_key and wsdc_key[0] and level else set()
+        for p, sn, st in zip(page, sheet, sheet_text):
+            if not p or not sn or p == sn or is_redacted(p) or is_redacted(sn) or name_matches(p, sn):
+                continue
+            finals = [f for f in finals_of[native_id] if sn in on_sheet[f]]
+            earlier = set().union(*(rounds_of[(native_id, secs[f]["contest_id"])] - {f} for f in finals)) if finals else set()
+            sheet_ok = any(sn in on_sheet[x] for x in earlier) or aliases.get(sn) in in_final
+            page_ok = any(p in on_sheet[x] for x in earlier) or aliases.get(p) in in_final
+            if sheet_ok and not page_ok:
+                out[(r["source_url"], r["division"], p)] = st.strip()
+    return out
+
+
 def load_identity_evidence():
     for a in catalog.load("dancer_aliases"):
         ALIAS_INFO[a["scraped_name"]] = (a["method"], a["n_votes"])
@@ -811,6 +868,8 @@ def main():
     contradicted = contradicted_sd_ids(rows_by_source["scoringdance"], id_crosswalk, wsdc_slots)
     ROW_LEVEL.update(load_row_level_conflicts())
     load_identity_evidence()
+    SHEET_NAMES.update(scoresheet_backed_names(rows_by_source["danceconvention"], crosswalk, aliases))
+    print("  danceconvention names the scoresheet corrects (DECISIONS.md [141]): %d" % len(SHEET_NAMES), flush=True)
     NICKNAMES.update(load_nicknames())
     NAME_PARTS.update(build_wsdc_name_parts())
     CONFIRMED.update(load_confirmed())
@@ -865,6 +924,20 @@ def main():
             couple_key = "%s:%d" % (source, n_couples)
             positional = collide and len(slots) == len(printed_pos) and not PRO_AM_RE.search(row.get("division") or "")
             for idx, (bucket, level, role, place, raw_name, callback, partner_raw_name, *side) in enumerate(slots):
+                page_name = None
+                if source == "danceconvention":  # the scoresheet's dancer, where only they are backed ([141])
+                    def sheet_for(name):
+                        # never trade a page name that resolves for a scoresheet spelling that doesn't
+                        # ("fadzli jumahat" / "muhamad fadzli bin jumahat")
+                        sn = SHEET_NAMES.get((row.get("source_url"), row.get("division"), norm_name(name or "")))
+                        if sn and resolve_identity(sn, aliases).startswith("n:") and \
+                                not resolve_identity(name, aliases).startswith("n:"):
+                            return None
+                        return sn
+                    sheet_name = sheet_for(raw_name)
+                    if sheet_name:
+                        page_name, raw_name = raw_name, sheet_name
+                    partner_raw_name = sheet_for(partner_raw_name) or partner_raw_name
                 base = resolve_identity(raw_name, aliases)
                 stated = explicit_id(raw_name, base, printed, contradicted, native_id)
                 identity = alt_fallback(stated, raw_name, alt, aliases)
@@ -876,6 +949,12 @@ def main():
                 if taken:
                     identity, how = taken, "printed:" + relation
                 info = row_identity_info(identity, raw_name, how, alt.get(name_key, ""), source, native_id, *seen)
+                if page_name:
+                    info["detail"] = ((info.get("detail") + "; ") if info.get("detail") else "") + \
+                        "the page names %s here; its scoresheet, backed by the contest's earlier sheets or WSDC, names %s" \
+                        % (page_name, raw_name)
+                    II.add_alternative(info, resolve_identity(page_name, aliases), "page_name_differs",
+                                       "the page names %s" % page_name, identity)
                 partner_identity = (explicit_id(partner_raw_name, resolve_identity(partner_raw_name, aliases),
                                                 printed, contradicted, native_id) if partner_raw_name else "")
                 if partner_raw_name:

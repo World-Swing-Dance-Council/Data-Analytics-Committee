@@ -39,13 +39,15 @@ the page's row in that placing), loose_end_skipped ([129]'s rule saw the
 pair but didn't merge -- detail says why), page_resolved_id (on a row WSDC's
 record was merged into, [134]: the id the page's name had resolved to),
 spelling_variant (the name is one letter from this dancer's registered name
-but [140]'s guards held it back -- detail says why).
+but [140]'s guards held it back -- detail says why), page_name_differs (the
+page named someone else in this slot; its scoresheet's dancer, backed by the
+contest's earlier sheets or WSDC, was taken instead, [141]).
 """
 import json
 
 REASONS = ("printed_id_differs", "printed_id_contradicted", "name_check_dropped", "outvoted",
            "contested_name", "wsdc_record_same_slot", "scraped_row_same_slot", "loose_end_skipped",
-           "page_resolved_id", "spelling_variant")
+           "page_resolved_id", "spelling_variant", "page_name_differs")
 
 
 def new(method, basis, detail=""):

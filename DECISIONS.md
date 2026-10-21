@@ -4990,3 +4990,37 @@ a `spelling_variant` alternative in identity_info. Effect: 635 names resolve
 unresolved scraped rows 59,519 -> 58,048; WSDC-only rows 135,605 -> 135,580;
 `results` 712,559 -> 712,534; no row that had a wscid changed it; no final
 gained a wscid twice in one role (350).
+
+**[141]** 2026-10-21 — **danceconvention: the scoresheet's dancer wins when
+only they are backed.** Todd: at Wild Wild Westie 2022 the 7th-place
+leader disagreed across the scoresheet PDF, the webpage and WSDC (which
+gives only "F"). The All-Stars final page has "Mélodie Paletta" 7th leading
+Mara Flores; its scoresheet has bib 300 as Mara Flores / Byron Brunerie;
+WSDC records Byron (and Roberto Corporan) as unranked finalists. Byron (bib
+143) is called back on the prelim and semi scoresheets; Mélodie is on no
+sheet, and the page names her only in the final -- its prelim/semi rows for
+her were carried forward from that final by `dc_clean.py` ([65]). So the
+results page carried a data-entry error; two of three sources agree.
+[121] only ever used a scoresheet's name as a spelling fallback when the
+page's name didn't resolve. Measured with the earlier rounds' SCORESHEETS as
+evidence (the page's own earlier rows are partly rebuilt from its final, so
+using them biased the count toward the page): of ~815 finals slots where
+page and scoresheet name someone differently -- two-thirds surname changes
+-- 333 are backed only by the scoresheet, 41 only by the page, 327 by both,
+114 by neither. `normalize_sources.py`'s `scoresheet_backed_names()`: in a
+danceconvention final, when the scoresheet names someone other than the
+page (not a spelling of the same name) and only the scoresheet's dancer is
+on an earlier round's sheet of the contest or among WSDC's finalists for
+that final, the row -- and that dancer's rows in the contest's other rounds
+and as a partner -- takes the scoresheet's name; the page's id stays as
+`page_name_differs` in identity_info. Never when the scoresheet's spelling
+would leave a dancer the page resolved unresolved: a first version did that
+311 times ("fadzli jumahat" / "muhamad fadzli bin jumahat"). Effect: 186
+rows take the scoresheet's dancer -- 119 newly resolved, 33 to another id
+(mostly danceconvention listing Chris Pugmire where the sheets and WSDC have
+Ani Fuller, at six events in 2016-17), 34 unresolved either way. Wild Wild
+Westie 2022's All-Stars final: Byron Brunerie 7th (11139, WSDC's point),
+and with him matched, [129]'s loose end gives the hidden 9th-place leader
+WSDC's other finalist, Roberto Corporan. Unresolved scraped rows 58,048 ->
+57,983; WSDC-only rows 135,580 -> 135,573; `results` 712,534 -> 712,527; no
+final gained a wscid twice in one role (350).

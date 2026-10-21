@@ -22,7 +22,7 @@ WSDC record merged into the page's row in the same final slot), printed_id
 taking the one WSDC dancer in its final placing, [111]), hidden_finalist
 ([120]), loose_end ([129]), or the dancer_aliases method the row's name
 resolved by (scraped_id, placement_triangulation, name_match, supermajority,
-name_verified, loose_end); unresolved / hidden_name when there's no wscid.
+name_verified, loose_end, spelling_variant); unresolved / hidden_name when there's no wscid.
 
 `basis`: explicit_wsdc -- WSDC's own record of this result names this id
 (a WSDC-only row, or a scraped row that took its WSDC placement);
@@ -37,13 +37,15 @@ name's candidates, [109]), wsdc_record_same_slot (WSDC records someone else
 unmatched in this final placing), scraped_row_same_slot (on a WSDC-only row:
 the page's row in that placing), loose_end_skipped ([129]'s rule saw the
 pair but didn't merge -- detail says why), page_resolved_id (on a row WSDC's
-record was merged into, [134]: the id the page's name had resolved to).
+record was merged into, [134]: the id the page's name had resolved to),
+spelling_variant (the name is one letter from this dancer's registered name
+but [140]'s guards held it back -- detail says why).
 """
 import json
 
 REASONS = ("printed_id_differs", "printed_id_contradicted", "name_check_dropped", "outvoted",
            "contested_name", "wsdc_record_same_slot", "scraped_row_same_slot", "loose_end_skipped",
-           "page_resolved_id")
+           "page_resolved_id", "spelling_variant")
 
 
 def new(method, basis, detail=""):

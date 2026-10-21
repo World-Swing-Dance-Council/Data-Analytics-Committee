@@ -4964,3 +4964,29 @@ unlinked, beside their leaders (its "(JunL)" twin lists the junior leaders
 first, correctly). None is a WSDC contest, so [97] can't check them.
 Effect: 81 tables flipped (52 finals), was 78; 126 `results` rows change
 role; row counts unchanged.
+
+**[140]** 2026-10-21 — **A one-letter misspelling of exactly one registration
+resolves to it.** Todd: why is "melodie palletta" unresolved at Global
+Grand Prix WCS 2025's All-Star/Champs Battle final? She's Melodie Paletta
+(16285, 61 events of evidence under that spelling); this row has no printed
+id, the contest isn't WSDC's, and plain name matching (method 3) needs the
+exact name. Measured before choosing: 1,099 unresolved names were >= 0.9
+alike to one registration, but that bar also catches different people
+(daniel steenerson / Daniel Stevenson). `dancer_identity.py`'s new method
+3b, `spelling_variants()`, after the exact-name match: an unresolved name
+one edit from exactly one registration's name (a letter added, dropped,
+changed or two swapped) resolves to it, method `spelling_variant` -- unless
+the surname is under 3 letters, the name is also another registration's by
+nickname, initial or middle name, both names share a competition round, or
+the name's years miss the dancer's WSDC years by more than 2 (Todd's
+confirmed list either way). Checked against names evidence had already
+resolved: without the other-registration guard it agreed on 433 of 438
+(david kahn is one letter from David Hahn, but is Dave Kahn; chris lo /
+Chris Low vs Christopher Lo; jon ham / Jon Pham vs Jonathan Ham); with it,
+321 of 321. A held-back match is listed in `identity_votes` on each event the
+name appears at (outcome `dropped: <why>`, never a vote), so its rows carry
+a `spelling_variant` alternative in identity_info. Effect: 635 names resolve
+(1,638 rows, Melodie's among them), 439 held back (1,262 rows flagged);
+unresolved scraped rows 59,519 -> 58,048; WSDC-only rows 135,605 -> 135,580;
+`results` 712,559 -> 712,534; no row that had a wscid changed it; no final
+gained a wscid twice in one role (350).

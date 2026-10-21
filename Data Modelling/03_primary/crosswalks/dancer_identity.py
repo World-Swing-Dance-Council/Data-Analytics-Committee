@@ -41,6 +41,9 @@ Method, in precedence order (same playbook as wcs_elo's dancer_aliases.py):
      against WSDC's own dancer list. Lowest confidence, last resort, and
      the only method that ever looks at the name string.
 
+  3b. SPELLING VARIANT -- an unresolved name one letter from exactly one
+     registration, under guards (spelling_variants(), DECISIONS.md [140]).
+
   4. LOOSE END -- in a final where, after 1-3, exactly one scraped name is
      unresolved and exactly one WSDC finalist is unclaimed, the two are one
      dancer when places, partners and names fit (loose_end_votes(),
@@ -729,6 +732,77 @@ def build_wsdc_slot_index():
     return index
 
 
+def one_edit(a, b):
+    """True when two strings are at most one edit apart: a letter added,
+    dropped, changed, or two neighbours swapped (Damerau-Levenshtein <= 1)."""
+    if a == b:
+        return True
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        d = [i for i in range(len(a)) if a[i] != b[i]]
+        return len(d) == 1 or (len(d) == 2 and d[1] == d[0] + 1 and a[d[0]] == b[d[1]] and a[d[1]] == b[d[0]])
+    if len(a) > len(b):
+        a, b = b, a
+    i = 0
+    while i < len(a) and a[i] == b[i]:
+        i += 1
+    return a[i:] == b[i + 1:]
+
+
+def spelling_variants(unresolved, dancers, name_parts, name_years, name_comps, comp_names, confirmed):
+    """{name: (wscid, None)} for an unresolved name that is a one-letter
+    misspelling of exactly one WSDC registration, or {name: (wscid, why)} when
+    such a match was held back (DECISIONS.md [140]). "melodie palletta" for
+    Melodie Paletta (Global Grand Prix WCS 2025): no printed id, no WSDC record
+    to triangulate, and plain name matching needs the exact name. Held back
+    when: the surname is under 3 letters ("lina h"); the name is also, by
+    nickname, initial or middle name, another registration's ("david kahn" is
+    one letter from David Hahn but is Dave Kahn) -- the guard that took the
+    rule from 433 of 438 to 321 of 321 right on names evidence had already
+    resolved; both names appear in one competition round; or the name's years
+    miss the dancer's WSDC placement years by more than 2."""
+    by_name, by_len, by_last = defaultdict(set), defaultdict(list), defaultdict(set)
+    for w, n in dancers.items():
+        by_name[n].add(w)
+    for n in by_name:
+        by_len[len(n)].append(n)
+    for w, (_, last) in name_parts.items():
+        for t in (last or "").split():
+            by_last[t[:3]].add(w)
+    years = defaultdict(set)
+    for p in catalog.load("wsdc_placements"):
+        years[p["wscid"]].add(p["event_date"].year)
+    out = {}
+    for n in unresolved:
+        toks = n.split()
+        if len(toks) < 2 or n in by_name:
+            continue
+        hits = {m for size in (len(n) - 1, len(n), len(n) + 1) for m in by_len.get(size, ())
+                if m[:1] == n[:1] and one_edit(n, m)}
+        ids = set().union(*(by_name[m] for m in hits)) if hits else set()
+        if len(ids) != 1:
+            continue
+        w = next(iter(ids))
+        others = {x for t in toks for x in by_last.get(t[:3], ())} - {w}
+        ny, wy = name_years.get(n, set()), years.get(w, set())
+        why = None
+        if confirmed.get((n, w)) == "different people":
+            why = "confirmed different people"
+        elif confirmed.get((n, w)) == "same person":
+            why = None
+        elif len(toks[-1].strip(".")) < 3:
+            why = "surname too short to judge"
+        elif any(name_relation(n, *name_parts[x]) == "same" for x in others if x in name_parts):
+            why = "also another registration's name"
+        elif any(m in comp_names[c] for c in name_comps.get(n, ()) for m in hits):
+            why = "both names in one competition"
+        elif ny and wy and not any(min(wy) - 2 <= y <= max(wy) + 2 for y in ny):
+            why = "years don't overlap the dancer's WSDC years"
+        out[n] = (w, why)
+    return out
+
+
 def build_wsdc_finalists():
     """(event_id, event_date) -> {(level, role): {wscid: result}} -- every West
     Coast Swing finalist WSDC records, its 'F' (unranked) finalists too, for
@@ -1108,6 +1182,24 @@ def main():
             for name in names:
                 if name and name not in resolved_names and name in dancer_names:
                     record(name, dancer_names[name], "name_match", "%s exact name" % source, (source, "name_match"))
+
+    # method 3b: a one-letter misspelling of exactly one registration (DECISIONS.md [140])
+    variants = spelling_variants([n for n in name_comps if n not in votes and not is_redacted(n)],
+                                 dancers, name_parts, name_years, name_comps, comp_names, confirmed)
+    for name, (w, why) in variants.items():
+        events = {(c[0], c[1]) for c in name_comps.get(name, ())}
+        if why is None:
+            record(name, w, "spelling_variant", "one letter from %s's registered name" % (display_names.get(w) or w),
+                   ("spelling_variant", "spelling_variant"))
+            continue
+        for event in events:  # held back: listed on each of the name's events, never a vote
+            ledger.append({"scraped_name": name, "wscid": w, "method": "spelling_variant",
+                           "source": event[0], "native_id": event[1],
+                           "note": "one letter from %s's registered name" % (display_names.get(w) or w)})
+        dropped[(name, w)] = "dropped: %s" % why
+    print("spelling variants: %d resolved, %d held back"
+          % (sum(1 for w, why in variants.values() if why is None), sum(1 for w, why in variants.values() if why)),
+          flush=True)
 
     # method 4: the one loose end left on each side of a final (DECISIONS.md [129])
     loose = loose_end_votes(finals, wsdc_finalists, votes, name_parts, confirmed, comp_names, name_comps)

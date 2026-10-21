@@ -777,7 +777,9 @@ def row_identity_info(identity, raw_name, how, alt_name, source, native_id, prin
         II.add_alternative(info, printed, "printed_id_contradicted" if contradicted else "printed_id_differs",
                            "printed on this row", identity)
     for v in EVENT_VOTES.get((source, native_id, key), ()):
-        if v["outcome"].startswith("dropped"):
+        if v["outcome"].startswith("dropped") and v["method"] == "spelling_variant":
+            II.add_alternative(info, v["wscid"], "spelling_variant", v["outcome"][9:], identity)
+        elif v["outcome"].startswith("dropped"):
             II.add_alternative(info, v["wscid"], "name_check_dropped", "%s (%s)" % (v["outcome"][9:], v["method"]),
                                identity)
         elif v["outcome"] in VOTE_REASON:

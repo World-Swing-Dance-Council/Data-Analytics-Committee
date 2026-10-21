@@ -16,8 +16,7 @@ just named. Numbered references like `[41]` point to that entry in
 
 **Data quality outputs live in one folder.** The review datasets -- every
 `*_rejections`, `dc_score_failures`, `scoring_software_unmatched`, `event_crosswalk_unmatched`,
-`dancer_aliases_conflicts`, `dancer_aliases_name_review`, `merge_conflicts`,
-`contested_rows_unresolved` and `loose_end_review` -- are written to the data root's `Data Quality Checks/` folder rather than
+`dancer_aliases_conflicts`, `wsdc_aliases`, `merge_conflicts` and `identity_review` -- are written to the data root's `Data Quality Checks/` folder rather than
 beside their stage, named `<layer>_<folder>_<name>` to keep their
 provenance, e.g. `Data Quality Checks/03_primary_merge_merge_conflicts.csv`
 (`catalog.REVIEW_DATASETS`, DECISIONS.md `[112]`), as CSV only -- no
@@ -476,19 +475,6 @@ One row per distinct scraped name with a resolved WSDC dancer id (`dancer_identi
 | `n_votes` | integer | How many independent pieces of evidence (events/slots) pointed at this `wscid` for this name. |
 | `evidence` | text | Up to 5 example vote sources, pipe-joined, for spot-checking. |
 
-### contested_rows_unresolved (`[111]`)
-
-`03_primary/merge/`, written by `normalize_sources.py`: every scraped row of a name in `dancer_aliases_conflicts` that still has a provisional `n:` identity -- the row itself says nothing about which candidate it is (no valid scoring.dance printed id, no WSDC final placing). Rows that do say are given that wscid when it's registered under the dancer's own name. One row per scraped row; sorted by name, event, division.
-
-| Column | Type | Description |
-|---|---|---|
-| `scraped_name` | text | The contested name (matches `dancer_aliases_conflicts.scraped_name`). |
-| `event_edition_id` / `event` | text | The event. |
-| `raw_division` / `round` / `role` / `place` | text / text / text / integer | The row. |
-| `partner_name` | text | Partner, when known. |
-| `source` / `source_url` | text | Where it was scraped. |
-| `reason` | text | Why the row states no usable wscid, in two parts: what scoring.dance printed beside the name (or that the platform prints no ids), and what WSDC records for that final placing (or that WSDC records finals only, the event isn't matched to WSDC, nobody/a tie/someone else holds the placing). |
-
 ### dancer_aliases_conflicts
 
 One row per scraped name where different evidence pointed at genuinely different WSDC dancers, left unresolved rather than guessed.
@@ -498,42 +484,10 @@ One row per scraped name where different evidence pointed at genuinely different
 | `scraped_name` | text | The normalized scraped competitor name. |
 | `n_votes` | integer | Total votes across all candidates -- one per name, candidate and event (`[127]`). The file is sorted by this, most contested first. |
 | `candidate_wscids` | text[] | The candidate wscids, most votes first. |
-| `conflict_type` | text | `possible duplicate registration` (every candidate carries this name and none ever placed in the same role at one event -- one dancer registered twice, or two people who never met; highlighted only), `different people, same name` (two candidates placed in the same role at one event), or `id belongs to someone else` (a candidate's WSDC name isn't this name, or the id isn't registered -- a mistyped or misattributed id). For every type, a row that states its wscid -- a valid scoring.dance printed id or the WSDC dancer in that final placing -- gets it when it's registered under this name (`[111]`); the rest are listed in `contested_rows_unresolved`. `[109]` |
+| `conflict_type` | text | `possible duplicate registration` (every candidate carries this name and none ever placed in the same role at one event -- one dancer registered twice, or two people who never met; highlighted only), `different people, same name` (two candidates placed in the same role at one event), or `id belongs to someone else` (a candidate's WSDC name isn't this name, or the id isn't registered -- a mistyped or misattributed id). For every type, a row that states its wscid -- a valid scoring.dance printed id or the WSDC dancer in that final placing -- gets it when it's registered under this name (`[111]`); the rest stay `n:`, the candidates listed in their `identity_info` (`[133]`) and in `identity_review` (`[136]`). `[109]` |
 | `likely_duplicate_registration` | text | For possible duplicate registrations: why, with each candidate's WSDC placement count. Blank otherwise. |
 | `wscid_votes` | text | Every candidate `wscid` with WSDC's name for it and its vote count, e.g. `7758 (Jamie Singley):8 \| 7762 (Jean Paul Marchand):6`, so the split is visible without re-deriving it. An id WSDC's registry doesn't have shows `(not in WSDC registry)`. |
 | `evidence` | text | Example vote sources for each candidate, for spot-checking. |
-
-### dancer_aliases_name_review (`[126]`/`[127]`)
-
-`03_primary/crosswalks/`, written by `dancer_identity.py`: every printed-id or placement-triangulation vote whose scraped name isn't plainly the WSDC dancer's own name, and what the name check did with it. Dropped votes don't count; the name can still match a WSDC dancer of exactly that name. Sorted dropped first. To overrule a row, add it to `confirmed_name_changes.csv` in the same data folder (columns `scraped_name`, `wscid`, `wsdc_name`, `decision` = `same person` or `different people`, `note`; any other columns are ignored; a blank decision does nothing) and rerun from `dancer_identity.py`.
-
-| Column | Type | Description |
-|---|---|---|
-| `scraped_name` | text | The normalized scraped name. |
-| `wscid` | text | The WSDC id the votes named. |
-| `wsdc_name` | text | WSDC's registered name for that id. |
-| `relation` | text | `surname differs` (first name alike -- spelling, nickname, initials -- surname not: a married name), `first name differs` (surname alike, first name not: often a partner or relative), `surname only` (no first name given -- "bichon bichon" -- surname alike; kept), `nothing alike`, `not a WSDC id` (not in WSDC's registry -- a mistyped id), or `same` (only listed when confirmed different people). |
-| `outcome` | text | `kept: surname differs`, `kept: surname only`, `kept: alias (<relation>)` (`[135]`: enough independent events, see `wsdc_aliases`), `kept: confirmed same person`, `dropped: <relation>; too little evidence`, `dropped: <relation>; the name is registered to <wscid>`, `dropped: not a WSDC id`, `dropped: both names in one competition` (one competition round lists both this name and the dancer's own -- two people), `dropped: confirmed different people`. |
-| `n_events` | integer | Events whose evidence named this id. |
-| `methods` | text | `scraped_id` (a printed id) and/or `placement_triangulation`, or `loose_end` (`[129]`; listed when the names aren't `same`, all kept). |
-| `scraped_name_years`, `wsdc_name_years` | text | First-last year each name appears in the scraped results. |
-| `timeline` | text | `one after the other` (the names never overlap -- consistent with a name change) or `overlapping`. A weak signal: organizers often keep using an old name for years. |
-| `competitions_with_both` | integer | Competition rounds listing both names. |
-| `evidence` | text | Example vote sources. |
-
-### loose_end_review (`[129]`)
-
-`03_primary/merge/`, written by `merge_wsdc.py`: every WSDC-pointed final (edition, division, role) with exactly one scraped row still unresolved (an `n:` name, hidden or unreadable) and exactly one WSDC record on no scraped row, and whether the two were merged. A merged scraped row takes WSDC's id, points and result for that final only; the name resolves everywhere only through `dancer_identity.py`'s `loose_end` votes, which need the names alike. Sorted merged first.
-
-| Column | Type | Description |
-|---|---|---|
-| `event_edition_id` / `event` | text | The event. |
-| `wsdc_division` / `role` | text | The final (division abbreviation). |
-| `scraped_name` / `scraped_identity` / `scraped_place` | text / text / integer | The unresolved scraped row. |
-| `wscid` / `wsdc_name` / `wsdc_place` | text | WSDC's unmatched record; `wsdc_place` is a number or `F` (unranked finalist). |
-| `name_relation` | text | `dancer_identity.name_relation()` of the two names, or `hidden name`. |
-| `outcome` | text | `merged`, or `skipped:` `nothing alike` / `not a WSDC id`, `places don't fit` (neither the same place nor WSDC's `F` below every place WSDC ranked), `partners disagree`, `confirmed different people` (`confirmed_name_changes.csv`), or `a dancer here with a wscid WSDC doesn't place could be this record's` (another scraped row's name relates to WSDC's -- more than one loose end). |
-| `source` / `source_url` | text | Where the scraped row came from. |
 
 ---
 
@@ -567,6 +521,20 @@ Stage 1 output (`normalize_sources.py`): one row per individual competitor per r
 | `judge_marks` | text | Passed through from the source, verbatim. |
 | `source` | text | Which of the four platforms this row came from. |
 | `source_url` | text | The exact page/URL this row came from. |
+
+### identity_review (`[136]`)
+
+`03_primary/merge/`, written by `calculated_fields.py`: every `results` row whose `identity_info` names another id -- the one review list for identities (replaces `dancer_aliases_name_review`, `contested_rows_unresolved` and `loose_end_review`). Sorted by `identity_rows`, most first, so a fix that settles many rows is reviewed first. To settle a name, add it to `confirmed_name_changes.csv` and rerun from `dancer_identity.py`.
+
+| Column | Type | Description |
+|---|---|---|
+| `identity` / `competitor_name` | text | The row's identity and name, as in `results`. |
+| `event_edition_id` / `event` / `event_date` | text / text / date | The event. |
+| `raw_division` / `wsdc_division` / `round` / `role` / `place` | text | The row. |
+| `method` / `basis` | text | How `identity` was chosen (`identity_info`). |
+| `alternatives` | text | Each other id with its reasons: `<id>: <reason> (<detail>); <reason> ... \| <id>: ...`. |
+| `source` / `source_url` | text | Where the row came from. |
+| `identity_rows` | integer | Rows of this identity in the list. |
 
 ### merged_results
 

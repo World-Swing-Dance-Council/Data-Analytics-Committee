@@ -168,10 +168,6 @@ DATASETS = {
         "recall": FLOAT, "n_shared": INT, "n_wsdc_roster": INT}),
     "dancer_aliases": ("03_primary", "crosswalks", {
         "scraped_name": STR, "wscid": STR, "method": STR, "n_votes": INT, "evidence": STR}),
-    "contested_rows_unresolved": ("03_primary", "merge", {  # DECISIONS.md [111]
-        "scraped_name": STR, "event_edition_id": STR, "event": STR, "raw_division": STR, "round": STR,
-        "role": STR, "place": INT, "partner_name": STR, "source": STR, "source_url": STR,
-        "reason": STR}),  # why the row states no usable wscid
     "dancer_aliases_conflicts": ("03_primary", "crosswalks", {  # most contested first
         "scraped_name": STR, "n_votes": INT, "wscid_votes": STR, "evidence": STR,
         "candidate_wscids": LIST,  # most votes first
@@ -190,15 +186,6 @@ DATASETS = {
         "first_year": INT, "last_year": INT,  # years the alias appears in scraped results
         "status": STR,         # alias / lost tie-break: <why> / rejected: <why>
         "evidence": STR}),
-    "dancer_aliases_name_review": ("03_primary", "crosswalks", {  # DECISIONS.md [126]/[127]
-        "scraped_name": STR, "wscid": STR, "wsdc_name": STR,
-        "relation": STR,  # dancer_identity.name_relation()
-        "outcome": STR,   # kept/dropped, and why
-        "n_events": INT, "methods": STR,
-        "scraped_name_years": STR, "wsdc_name_years": STR,  # first-last year each name appears
-        "timeline": STR,  # "one after the other" (a name change) / "overlapping"
-        "competitions_with_both": INT,  # competition rounds listing both names -- two people
-        "evidence": STR}),
 
     # ---- 03_primary: merge
     "normalized_results": ("03_primary", "merge", {
@@ -210,13 +197,13 @@ DATASETS = {
         "proam_side": STR,
         "couple_key": STR}),  # shared by the two rows of one couple entry (DECISIONS.md [134])
     "merged_results": ("03_primary", "merge", MERGED_RESULTS),
-    "loose_end_review": ("03_primary", "merge", {  # DECISIONS.md [129]: one candidate final per row
-        "event_edition_id": STR, "event": STR, "wsdc_division": STR, "role": STR,
-        "scraped_name": STR, "scraped_identity": STR, "scraped_place": INT,
-        "wscid": STR, "wsdc_name": STR, "wsdc_place": STR,
-        "name_relation": STR,  # dancer_identity.name_relation(), or "hidden name"
-        "outcome": STR,        # merged, or skipped and why
-        "source": STR, "source_url": STR}),
+    "identity_review": ("03_primary", "merge", {  # DECISIONS.md [136]: rows whose identity_info names other ids
+        "identity": STR, "competitor_name": STR, "event_edition_id": STR, "event": STR, "event_date": DATE,
+        "raw_division": STR, "wsdc_division": STR, "round": STR, "role": STR, "place": STR,
+        "method": STR, "basis": STR,  # how identity was chosen (identity_info)
+        "alternatives": STR,   # "<id>: <reason> (<detail>); ... | <id>: ..."
+        "source": STR, "source_url": STR,
+        "identity_rows": INT}),  # rows of this identity in the list -- sorted by it, most first
     "merge_conflicts": ("03_primary", "merge", {
         "conflict_type": STR, "event_edition_id": STR, "wsdc_event_id": STR, "event_date": DATE,
         "raw_division": STR, "wsdc_division": STR, "role": STR, "place": INT, "identities": LIST,
@@ -254,8 +241,7 @@ REVIEW_DIR = "Data Quality Checks"
 REVIEW_DATASETS = {
     "eepro_rejections", "dc_rejections", "sd_rejections", "wdr_rejections", "wsdc_rejections",
     "scoring_software_unmatched", "event_crosswalk_unmatched", "dancer_aliases_conflicts",
-    "merge_conflicts", "contested_rows_unresolved", "dc_score_failures", "dancer_aliases_name_review",
-    "loose_end_review", "wsdc_aliases",
+    "merge_conflicts", "dc_score_failures", "identity_review", "wsdc_aliases",
 }
 
 

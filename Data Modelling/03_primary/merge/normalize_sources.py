@@ -510,9 +510,8 @@ def rescue_unmatched_events(rows):
 #   - for a final, the one WSDC dancer recorded in that exact placing,
 # when it's one of the name's candidates AND registered under the dancer's
 # own name (name_matches) -- so a mistyped printed id (123459 for "jon
-# skelton") is never attached. Every other row of the name stays n: and is
-# listed in `contested_rows_unresolved` for review (Todd's call: the rows
-# that say who they are get it; the rest are the issues).
+# skelton") is never attached. Every other row of the name stays n:, its
+# candidates listed in its identity_info (DECISIONS.md [133]/[136]).
 ROW_LEVEL = {}  # norm_name -> set of candidate wscids registered under that name
 
 
@@ -534,44 +533,6 @@ def explicit_id(raw_name, identity, printed, contradicted, native_id):
         if wid in ROW_LEVEL[key] and (native_id, key, wid) not in contradicted:
             return wid
     return identity
-
-
-PRINTED_SEEN = {}  # id(row dict) -> (printed wscid or None, contradicted?) for contested rows
-
-
-def unresolved_reason(r, slots, names):
-    """Why a contested name's row has no wscid ([111]): what scoring.dance
-    printed beside it, and what WSDC records for that final placing."""
-    why = []
-    if r["source"] == "scoringdance":
-        printed, contradicted = PRINTED_SEEN.get(id(r), (None, False))
-        if not printed:
-            why.append("scoring.dance printed no WSDC id")
-        elif contradicted:
-            why.append("printed id %s contradicted by WSDC's placings at this event" % printed)
-        else:
-            why.append("printed id %s isn't registered under this name (%s)"
-                       % (printed, names.get(printed) or "not in WSDC registry"))
-    else:
-        why.append("%s doesn't print WSDC ids" % r["source"])
-    if r["round"] != "final":
-        why.append("%s round: WSDC records finals only" % r["round"])
-    elif not r["wsdc_event_id"]:
-        why.append("final at an event not matched to WSDC")
-    elif not r["division"]:
-        why.append("final of a contest WSDC doesn't record")
-    else:
-        holders = (slots.get((r["wsdc_event_id"], r["wsdc_event_date"])) or {}).get(
-            (r["division"], r["role"], r["place"])) or set()
-        if not holders:
-            why.append("WSDC records no one in this final placing")
-        elif len(holders) > 1:
-            why.append("WSDC records a tie in this placing (%s)" % ", ".join(sorted(holders)))
-        else:
-            h = next(iter(holders))
-            why.append("WSDC's placing is %s (%s), not registered under this name"
-                       % (h, names.get(h) or "not in WSDC registry"))
-    return "; ".join(why)
 
 
 def placing_ids(rows, slots):
@@ -944,7 +905,6 @@ def main():
                     "couple_key": couple_key if partner_raw_name else "",
                     "judge_marks": row.get("judge_marks", ""),
                     "source": source, "source_url": row.get("source_url", ""),
-                    **({"_printed": seen} if source == "scoringdance" else {}),
                     "proam_side": side[0] if side else "",
                 })
 
@@ -961,25 +921,6 @@ def main():
           flush=True)
 
     relabel_missing_prelims(all_rows)
-
-    # Rows of contested names that still say nothing about who they are --
-    # the review list for dancer_aliases_conflicts ([111]).
-    contested = {r["scraped_name"] for r in catalog.load("dancer_aliases_conflicts")}
-    display = build_wsdc_display_names()
-    for r in all_rows:
-        if "_printed" in r:
-            PRINTED_SEEN[id(r)] = r.pop("_printed")
-    unresolved = [{"scraped_name": norm_name(r["raw_name"]), "event_edition_id": r["event_edition_id"],
-                   "event": r["event"], "raw_division": r["raw_division"], "round": r["round"],
-                   "role": r["role"], "place": r["place"], "partner_name": r["partner_name"],
-                   "source": r["source"], "source_url": r["source_url"],
-                   "reason": unresolved_reason(r, wsdc_slots, display)}
-                  for r in all_rows
-                  if r["identity"].startswith("n:") and r["raw_name"] and norm_name(r["raw_name"]) in contested]
-    catalog.save("contested_rows_unresolved",
-                 sorted(unresolved, key=lambda u: (u["scraped_name"], u["event_edition_id"], u["raw_division"])))
-    print("contested rows still without an identity: %d (of %d names)"
-          % (len(unresolved), len({u["scraped_name"] for u in unresolved})), flush=True)
 
     # How many individuals (this role only, e.g. 50 leaders vs 62
     # followers if uneven -- Todd's direction) competed in this exact

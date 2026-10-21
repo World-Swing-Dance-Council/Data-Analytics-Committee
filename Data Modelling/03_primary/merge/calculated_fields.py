@@ -55,8 +55,11 @@ merged_results.csv already has.
 
 Usage: py calculated_fields.py
 """
+import datetime
+import json
 import os
 import sys
+from collections import Counter
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
 import config  # noqa: E402
@@ -203,8 +206,41 @@ def main():
           % (dated, sum(1 for r in results if r["event_edition_date"]) - dated,
              sum(1 for r in results if not r["event_edition_date"])), flush=True)
     catalog.save("results", results)
+    review = identity_review(results)
+    catalog.save("identity_review", review)
+    print("  identity_review: %d rows whose identity_info names other ids, %d identities"
+          % (len(review), len({r["identity"] for r in review})), flush=True)
 
     print("wrote %s" % OUT)
+
+
+def identity_review(results):
+    """The review list for identities (DECISIONS.md [136]; replaces
+    dancer_aliases_name_review, contested_rows_unresolved and loose_end_review):
+    every `results` row whose identity_info names another id, with how its
+    identity was chosen and each alternative and why. Sorted by how many such
+    rows the identity has, most first, so a fix that settles many rows is
+    reviewed first."""
+    out = []
+    for r in results:
+        info = json.loads(r["identity_info"]) if r["identity_info"] else {}
+        if not info.get("alternatives"):
+            continue
+        out.append({
+            "identity": r["identity"], "competitor_name": r["competitor_name"],
+            "event_edition_id": r["event_edition_id"], "event": r["event_edition_name"],
+            "event_date": r["event_edition_date"], "raw_division": r["raw_division"],
+            "wsdc_division": r["wsdc_division"], "round": r["round"], "role": r["role"], "place": r["place"],
+            "method": info.get("method"), "basis": info.get("basis"),
+            "alternatives": " | ".join("%s: %s" % (a["wscid"], "; ".join(
+                x["reason"] + (" (%s)" % x["detail"] if x.get("detail") else "") for x in a["reasons"]))
+                for a in info["alternatives"]),
+            "source": r["source"], "source_url": r["source_url"]})
+    per_identity = Counter(r["identity"] for r in out)
+    for r in out:
+        r["identity_rows"] = per_identity[r["identity"]]
+    return sorted(out, key=lambda r: (-r["identity_rows"], r["identity"], r["event_date"] or datetime.date.min,
+                                      r["event_edition_id"], r["raw_division"] or ""))
 
 
 if __name__ == "__main__":

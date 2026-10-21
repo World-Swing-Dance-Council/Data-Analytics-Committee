@@ -1127,9 +1127,6 @@ def main():
                 "evidence": " | ".join(note for _, note in notes[:5])})
     print("loose-end votes (one unresolved name beside one unclaimed WSDC finalist): %d for %d names"
           % (len(loose), len({n for n, _, _, _ in loose})), flush=True)
-    order = {"dropped": 0, "kept": 1}
-    catalog.save("dancer_aliases_name_review", sorted(
-        review, key=lambda r: (order[r["outcome"].split(":")[0]], r["outcome"], -r["n_events"], r["scraped_name"])))
 
     aliases_out, conflicts_out = [], []
     placements = catalog.load("wsdc_placements")

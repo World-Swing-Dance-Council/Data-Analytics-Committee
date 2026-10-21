@@ -4900,3 +4900,20 @@ take a wscid (Stanislav Ivanov 298 -> 10047, which now has 454 rows);
 unresolved scraped rows 68,299 -> 67,880; WSDC-only rows 135,645 ->
 135,617; `results` 712,599 -> 712,571; no final gained a wscid twice in
 one role (350).
+
+**[136]** 2026-10-20 — **Old identity review files retired; one
+`identity_review` from identity_info.** Todd: retire them. Removed, code and
+files: `dancer_aliases_name_review` ([126]/[127]; superseded by
+`wsdc_aliases` and `identity_votes`), `contested_rows_unresolved` ([111];
+a contested name's candidates are in the row's identity_info) and
+`loose_end_review` ([129]; identity_info's loose_end / loose_end_skipped).
+Kept: `dancer_aliases_conflicts` -- `normalize_sources.py` reads it, and the
+Data Quality Check notebook -- and `merge_conflicts`, which now holds only
+place conflicts (7), not identity ones. New `identity_review` (written by
+`calculated_fields.py`, `Data Quality Checks/03_primary_merge_identity_review.csv`):
+every `results` row whose identity_info names another id, with its method,
+basis and each alternative with its reasons, sorted by how many such rows
+the identity has -- 2,849 rows, 646 identities, led by "felicia hoeppner"
+(111 rows; 17182 Noelle Hoeppner, dropped because both names share a
+round). The Data Quality Check notebook's section 0.10 now reads it.
+`results` unchanged.

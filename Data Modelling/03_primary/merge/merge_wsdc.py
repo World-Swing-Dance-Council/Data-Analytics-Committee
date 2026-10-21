@@ -326,7 +326,7 @@ def merge_loose_ends(rows):
     at that place pointing at the old identity points at this dancer. Unlike
     dancer_identity.loose_end_votes(), which credits the name everywhere when the
     names are alike, this reaches only the final row. Every candidate final is
-    listed with its outcome in `loose_end_review`. In place; returns how many
+    recorded in identity_info (loose_end / loose_end_skipped). In place; returns how many
     merged."""
     from dancer_identity import NICKNAMES, load_nicknames, load_confirmed, build_wsdc_name_parts, \
         name_relation, norm_name
@@ -356,7 +356,7 @@ def merge_loose_ends(rows):
         if r["source"] and r["round"] == "final" and r["place"] is not None:
             by_slot[(r["event_edition_id"], r["division"], r["role"], str(r["place"]))].append(i)
 
-    drop, review = set(), []
+    drop = set()
     for (edition, division, role), f in finals.items():
         if len(f["loose"]) != 1 or len(f["wsdc"]) != 1:
             continue
@@ -380,11 +380,6 @@ def merge_loose_ends(rows):
             outcome = "skipped: %s" % relation
         else:
             outcome = "merged"
-        review.append({
-            "event_edition_id": edition, "event": sr.get("event"), "wsdc_division": division, "role": role,
-            "scraped_name": sr["raw_name"], "scraped_identity": sr["identity"], "scraped_place": place,
-            "wscid": w, "wsdc_name": wr["raw_name"], "wsdc_place": result, "name_relation": relation,
-            "outcome": outcome, "source": sr["source"], "source_url": sr.get("source_url")})
         if outcome != "merged":
             II.add_alternative(sr["identity_info"], w, "loose_end_skipped", "%s (%s)" % (outcome[9:], relation),
                                sr["identity"])
@@ -408,8 +403,6 @@ def merge_loose_ends(rows):
             partners[0]["partner_identity"], partners[0]["partner_name"] = w, sr["raw_name"]
         drop.add(f["wsdc"][0])
     rows[:] = [r for i, r in enumerate(rows) if i not in drop]
-    catalog.save("loose_end_review", sorted(review, key=lambda r: (r["outcome"] != "merged", r["outcome"],
-                                                                   r["event_edition_id"], r["wsdc_division"], r["role"])))
     return len(drop)
 
 

@@ -4917,3 +4917,19 @@ the identity has -- 2,849 rows, 646 identities, led by "felicia hoeppner"
 (111 rows; 17182 Noelle Hoeppner, dropped because both names share a
 round). The Data Quality Check notebook's section 0.10 now reads it.
 `results` unchanged.
+
+**[137]** 2026-10-20 — **scoring.dance blurred names are hidden names.** Todd:
+on pages like SwingTime Denver 2024's "Champions Jack&Jill final"
+(results/2267) the blurred names are redacted. scoring.dance blurs a hidden
+competitor by printing a scrambled stand-in ("Becazoon Dexflaas", "Gyqgndd
+Rwyyubfoi") in a cell or span of class "blured"; each had become its own
+`n:` identity (the scrambled names [126] dropped votes for). `sd_clean.py`
+now keeps a blurred name as the shared hidden-name placeholder
+"******* *******", so it's `redacted` downstream like danceconvention's,
+and drops the row's blurred judges' marks, scrambled too. Effect: 38 rows on
+8 pages (SwingTime Denver 2024, Bavarian Open 2023, Budafest 2024,
+SwingVester 2024/25, French Open 2024 ...); [120]'s hidden-finalist merge
+then gives finalists WSDC's record of their placing -- SwingTime Denver
+2024's 4th and 5th are Sean McKeever / Victoria Henk and Austin Kois /
+Alyssa McKeever (hidden-finalist merges 83 -> 95); `results` 712,571 ->
+712,559; WSDC-only rows 135,617 -> 135,605.

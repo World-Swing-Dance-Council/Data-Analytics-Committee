@@ -91,6 +91,14 @@ MARK_MAP = {"yes": "Y", "no": "N", "alt1": "A1", "alt2": "A2", "alt3": "A3",
 # as "no one was here" instead of "someone was, unnamed").
 MISSING_NAME = "(name not provided)"
 
+# A name the page blurs (class "blured", on the cell or a span inside it) is a
+# scrambled stand-in -- "Becazoon Dexflaas" at SwingTime Denver 2024's Champions
+# final -- not a name: kept as the shared hidden-name placeholder every source's
+# hidden names use, so it's `redacted` downstream; its blurred marks are dropped
+# (DECISIONS.md [137]).
+BLURRED_NAME = "******* *******"
+BLURRED_RE = re.compile(r'class="[^"]*\bblured\b')
+
 # Internal-only placeholder for a blank name-slot cell, used while a
 # table's rows are still being collected -- only resolved to MISSING_NAME
 # (a real missing partner) or dropped (a solo-format table whose template
@@ -182,7 +190,7 @@ def parse_table(thead_html, tbody_html, is_final, event=None, division=None, url
             text = cell_text(cell)
             if title:
                 seen_title = True
-                if text:
+                if text and not BLURRED_RE.search(cell):  # a blurred mark is scrambled too ([137])
                     marks[title.replace(" (Chiefjudge)", "").strip()] = \
                         MARK_MAP.get(text.lower(), text)
                 continue
@@ -207,7 +215,7 @@ def parse_table(thead_html, tbody_html, is_final, event=None, division=None, url
             # Valentine Swing 2024's Newcomer prelim has a "+0.1" adjustment
             # cell, which made its table look paired ([132])
             if text and not seen_title and not re.match(r"^[\d.\-/\s]+$", text):
-                names.append(text)
+                names.append(BLURRED_NAME if BLURRED_RE.search(cell) else text)
                 wsdcs.append(cell_wsdc(cell) or "")
             elif not text and not seen_title and names:
                 # a blank name-slot cell, but only once this row has

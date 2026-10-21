@@ -4946,3 +4946,21 @@ touched, nor is "651 - DQ - Registration Error" (an entry, not a dancer).
 Effect: 14 eepro rows; Keerigan Rudd, Sam Vaden, Ryan Pflumm, Myles Munroe
 and Rodrigo Thomaz resolve on them; unresolved scraped rows 59,532 ->
 59,519; `results` unchanged in size (712,559).
+
+**[139]** 2026-10-20 — **A couples table flips on one column's evidence when
+the other column prints no ids.** Todd: D-Town Swing 2024's "Jack&Jill
+All-European" semi and final had the roles reversed. The page lists them
+follower first (Muriel Guthoff / Michael Kuss, Lucie Renaud / Maxence Martin;
+Benji Schwimmer followed Dominik Neugebauer) -- 24 and 10 follower-first
+votes against 1 -- but links only the first column's dancers, so [132]'s
+guard (>= 2 follower-first votes from EACH side) could never pass. It was
+added against one-sided evidence that a second column could have
+contradicted; here there's nothing in the other column to disagree. Now a
+table also flips, at the same >= 5 votes and >= 90%, when one column has no
+printed ids at all (Newcomer still skipped). Measured first: 3 more tables
+-- the D-Town semi and final, and Boogie by the Bay 2024's "Next
+Generational JAck&Jill (JunF) final", junior followers listed first,
+unlinked, beside their leaders (its "(JunL)" twin lists the junior leaders
+first, correctly). None is a WSDC contest, so [97] can't check them.
+Effect: 81 tables flipped (52 finals), was 78; 126 `results` rows change
+role; row counts unchanged.

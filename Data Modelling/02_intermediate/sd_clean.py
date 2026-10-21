@@ -502,6 +502,10 @@ def couples_follower_first(rows_out):
     couple must vote (>= 2 follower-first votes each from the first and the
     second name): at SwingVester 2025/26 and Westie Spring Thing 2024 only the
     Newcomer leaders' ids were printed, women who led then and follow now.
+    Except a table whose other column has no printed ids at all, so nothing
+    there can disagree (DECISIONS.md [139]): D-Town Swing 2024's All-European
+    semi and final, and Boogie by the Bay 2024's Next Generational (JunF)
+    final -- junior followers listed first, unlinked, beside their leaders.
     Checked against WSDC's placements at the
     event itself on the 20 pages where both apply: 20 agree, none disagree.
     Switch and Pro-Am tables
@@ -518,7 +522,7 @@ def couples_follower_first(rows_out):
             usual[w] = top
     # (url, division, table) -> [leader first, follower first, follower-first votes
     # from the first name, from the second name]
-    votes = defaultdict(lambda: [0, 0, 0, 0])
+    votes = defaultdict(lambda: [0, 0, 0, 0, 0, 0])  # ... + rows with a printed first / second id
     for r in rows_out:
         ids = (r["wsdc_ids"] or "").split("|")
         if (r["role"] != "couple" or len(ids) != 2 or re.search(r"pro[\s-]*am", r["division"], re.I)
@@ -529,9 +533,11 @@ def couples_follower_first(rows_out):
         v[1] += (usual.get(ids[0]) == "follower") + (usual.get(ids[1]) == "leader")
         v[2] += usual.get(ids[0]) == "follower"
         v[3] += usual.get(ids[1]) == "leader"
-    flip = {k for k, (lead_first, follow_first, by_first, by_second) in votes.items()
+        v[4] += bool(ids[0])
+        v[5] += bool(ids[1])
+    flip = {k for k, (lead_first, follow_first, by_first, by_second, n_first, n_second) in votes.items()
             if follow_first >= FLIP_MIN_VOTES and follow_first >= FLIP_MIN_SHARE * (lead_first + follow_first)
-            and by_first >= 2 and by_second >= 2}
+            and ((by_first >= 2 and by_second >= 2) or not n_first or not n_second)}
     for r in rows_out:
         if r["role"] == "couple" and (r["source_url"], r["division"], r["table_index"]) in flip:
             a, b = r["competitors"].split(" and ", 1)

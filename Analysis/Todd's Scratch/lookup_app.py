@@ -33,7 +33,7 @@ import os
 import re
 import socket
 import sys
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 
 import duckdb
 from flask import Flask, jsonify, redirect, render_template_string, request, url_for
@@ -464,6 +464,7 @@ def pair_couples(rs):
             "marks": one["_marks"], "total": " / ".join(str(t) for t in totals),
             "role": one["role"] if one["role"] not in ("leader", "follower") else None,
             "proam_side": " / ".join(x["proam_side"] for x in (lead, follow) if x and x["proam_side"]),
+            "note": couple_note(lead, follow),
         })
     couples.sort(key=lambda c: (not (c["place"] or "").isdigit(), int(c["place"]) if (c["place"] or "").isdigit() else 0))
     return couples
@@ -479,11 +480,17 @@ def load_rounds(edition, source, division):
     out = []
     for name, rs in sorted(rounds.items(), key=lambda kv: ROUND_ORDER.get(kv[0], 9)):
         judges, seen, by_role, sizes = [], {}, {}, {}
+        shared = Counter()
         for r in rs:
             try:
                 r["_marks"] = json.loads(r["judge_marks"]) if r["judge_marks"] else {}
             except ValueError:
                 r["_marks"] = {"(unreadable)": r["judge_marks"]}
+            info = json.loads(r["row_info"]) if r.get("row_info") else {}
+            r["_note"] = row_cell_note(info)
+            for sec in ("role", "round"):
+                if info.get(sec, {}).get("method"):
+                    shared["%s: %s" % (sec, info[sec]["method"])] += 1
             judges += [j for j in r["_marks"] if j not in judges]
             if r["identity"] and not r["identity"].startswith("n:") and r["identity"] != "redacted":
                 seen.setdefault((r["role"], r["identity"]), []).append(r)
@@ -514,6 +521,7 @@ def load_rounds(edition, source, division):
         out.append({
             "name": name, "rows": rs, "judges": judges, "notes": notes, "cols": cols,
             "couples": pair_couples(rs) if couple else None, "groups": groups,
+            "shared_notes": ["%s (%d row%s)" % (n, k, "" if k == 1 else "s") for n, k in shared.most_common()],
             "odd_roles": len({r["role"] for r in rs}) > 1 and any(r["role"] not in ("leader", "follower") for r in rs),
             "sides": ("Switch 1", "Switch 2") if all(r["role"] == "switch" for r in rs) else ("Leader", "Follower"),
             "proam": any(r["proam_side"] for r in rs),
@@ -550,7 +558,7 @@ def competition():
             FROM results
             WHERE event_edition_id = ? AND wsdc_division = ? AND round = 'final'
               AND (result_from_wsdc OR source IS NULL)
-            ORDER BY role, TRY_CAST(place AS INT) NULLS LAST, place, competitor_name""", [eid, wsdc_division])
+            ORDER BY role, points DESC NULLS LAST, TRY_CAST(place AS INT) NULLS LAST, place, competitor_name""", [eid, wsdc_division])
         cols = [c[0] for c in res.description]
         wsdc = [dict(zip(cols, r)) for r in res.fetchall()]
     if wsdc_division and homes.get(wsdc_division) == (source, division):
@@ -572,13 +580,14 @@ COMPETITION_BODY = """
 {% for rnd in rounds %}
   <h3>{{ rnd.name }} <small class="meta">&middot; {{ rnd.counts }} &middot; {{ rnd.with_marks }} with marks</small></h3>
   {% for n in rnd.notes %}<div class="notes">{{ n }}</div>{% endfor %}
+  {% for n in rnd.shared_notes %}<div class="meta round-note">{{ n }}</div>{% endfor %}
   {% set final = rnd.name == "final" %}
   {% if rnd.couples %}
   <table>
     <tr>{% if rnd.odd_roles %}<th>Role</th>{% endif %}<th>Place</th><th>Of</th>{% if not final %}<th>Callback</th>{% endif %}
         {% for side in rnd.sides %}<th class="{{ role_class(side) }}">{{ side }}</th><th class="{{ role_class(side) }}">{{ side }} identity</th>{% if final %}<th>{{ side }} pts</th>{% endif %}{% endfor %}
         {% if rnd.proam %}<th>Pro-Am side</th>{% endif %}
-        {% for j in rnd.judges %}<th title="{{ j }}">{{ j }}</th>{% endfor %}</tr>
+        {% for j in rnd.judges %}<th title="{{ j }}">{{ j }}</th>{% endfor %}<th>Notes</th></tr>
     {% for c in rnd.couples %}
     <tr>
       {% if rnd.odd_roles %}<td>{{ role_tag(c.role) }}</td>{% endif %}
@@ -597,6 +606,7 @@ COMPETITION_BODY = """
       {% endfor %}
       {% if rnd.proam %}<td>{{ c.proam_side }}</td>{% endif %}
       {% for j in rnd.judges %}<td class="mark">{{ c.marks.get(j, "") }}</td>{% endfor %}
+      <td class="meta">{{ c.note }}</td>
     </tr>
     {% endfor %}
   </table>
@@ -607,7 +617,7 @@ COMPETITION_BODY = """
     <tr>{% if not g.role %}<th>Role</th>{% endif %}<th>Place</th><th>Of</th>{% if not final %}<th>Callback</th>{% endif %}
         <th>Competitor</th><th>Identity</th>{% if partners %}<th>Partner</th>{% endif %}
         {% if final %}<th>Points</th>{% endif %}{% if rnd.proam %}<th>Pro-Am side</th>{% endif %}
-        {% for j in g.judges %}<th title="{{ j }}">{{ j }}</th>{% endfor %}</tr>
+        {% for j in g.judges %}<th title="{{ j }}">{{ j }}</th>{% endfor %}<th>Notes</th></tr>
     {% for r in g.rows %}
     <tr>
       {% if not g.role %}<td>{{ role_tag(r.role) }}</td>{% endif %}
@@ -620,6 +630,7 @@ COMPETITION_BODY = """
       {% if final %}<td class="num">{{ r.points if r.points is not none else "" }}</td>{% endif %}
       {% if rnd.proam %}<td>{{ r.proam_side or "" }}</td>{% endif %}
       {% for j in g.judges %}<td class="mark">{{ r._marks.get(j, "") }}</td>{% endfor %}
+      <td class="meta">{{ r._note }}</td>
     </tr>
     {% endfor %}
   </table>
@@ -646,10 +657,10 @@ COMPETITION_BODY = """
 {% if wsdc %}
   <details class="section"><summary><h3>WSDC's record: {{ wsdc_division }} final</h3></summary>
   <table>
-    <tr><th>Role</th><th>Place</th><th>Points</th><th>Competitor</th><th>Row from</th></tr>
+    <tr><th>Role</th><th>Points</th><th>Competitor</th></tr>
     {% for r in wsdc %}
-    <tr><td>{{ role_tag(r.role) }}</td><td class="num">{{ r.place or "" }}</td><td class="num">{{ r.points if r.points is not none else "" }}</td>
-        <td>{{ dancer_link(r.identity, r.competitor_name) }}</td><td>{{ r.source }}</td></tr>
+    <tr><td>{{ role_tag(r.role) }}</td><td class="num">{{ r.points if r.points is not none else "" }}</td>
+        <td>{{ dancer_link(r.identity, r.competitor_name) }}</td></tr>
     {% endfor %}
   </table>
   </details>
@@ -683,6 +694,7 @@ LAYOUT = """
   td.num { text-align: right; }
   td.mark { text-align: center; }
   .role-leader { color: #1a4fa0; }
+  .round-note { margin: 0.1rem 0; font-size: 0.85rem; }
   .role-follower { color: #c0262d; }
   .role-switch { color: #7b3fa8; }
   td.marks span { white-space: nowrap; }
@@ -770,6 +782,33 @@ def dancer_link(identity, name):
     if not identity or identity == "redacted":
         return escape(name)
     return Markup('<a href="%s">%s</a>') % (url_for("dancer", id=identity), name)
+
+
+def row_cell_note(info):
+    """The row-specific part of row_info for a table cell: WSDC's place
+    differing, a tie or place from WSDC, field size from WSDC, possible other
+    identities. Role and round notes go under the round's heading instead."""
+    out = []
+    res = info.get("result", {})
+    if res.get("wsdc_place") and str(res["wsdc_place"]).isdigit():
+        out.append("WSDC place %s" % res["wsdc_place"])
+    if res.get("method") and "disagree" not in res["method"]:
+        out.append(res["method"] + (" (page %s)" % res["page_place"] if res.get("page_place") else ""))
+    if res.get("total_competitors_source"):
+        out.append("field size from WSDC (page %s)" % res.get("page_count"))
+    alts = info.get("identity", {}).get("alternatives")
+    if alts:
+        out.append("may be " + ", ".join("%s (%s)" % (identity_name(a["wscid"]), ", ".join(
+            x["reason"].replace("_", " ") for x in a["reasons"])) for a in alts))
+    return "; ".join(out)
+
+
+def couple_note(lead, follow):
+    """Both partners' notes in one cell; a note they share is shown once."""
+    notes = [(side, x["_note"]) for side, x in (("L", lead), ("F", follow)) if x and x.get("_note")]
+    if len({n for _, n in notes}) <= 1:
+        return notes[0][1] if notes else ""
+    return "; ".join("%s: %s" % kv for kv in notes)
 
 
 def row_notes(row_info):

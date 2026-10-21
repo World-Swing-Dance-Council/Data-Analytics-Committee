@@ -5122,3 +5122,21 @@ the other sections in a Notes column on the dancer page. `identity_review`
 reads `row_info.identity`; its own columns are unchanged. Effect: the 7
 conflicting rows are back in `results` (712,529 -> 712,536); both finals
 run 1-10 for each role; identities unchanged.
+
+**[146]** 2026-10-21 — **A dancer the scoresheet restores ([141]) takes that
+round's marks from the scoresheet.** Todd: Byron Brunerie's prelim and semi
+marks at Wild Wild Westie 2022 (All-Stars) were missing. Those rows exist
+only because [141] put him where the page has Mélodie Paletta, and the page
+names her only in its final -- `dc_clean.py` carried her into the earlier
+rounds from there ([65]), so no scoresheet marks were ever matched to them.
+His bib (143) has marks on the prelim and semi sheets. `normalize_sources.py`'s
+`scoresheet_backed_names()` now also collects, for each swapped dancer, the
+marks on each earlier round's sheet of the contest (one bib with marks, else
+none), and a swapped row with no marks of its own takes them. Effect: 204
+rows gain marks; nothing else changes. Also, in the lookup app, `row_info`
+notes are shown in the competition page's tables (Todd's choice over one
+coalesced section): a Notes column with what's specific to the row (WSDC's
+place differing, a tie broken, field size from WSDC, possible other
+identities) and the round's shared role/round notes once under its heading;
+and the WSDC's-record section lists role, points and competitor, by points
+then place.

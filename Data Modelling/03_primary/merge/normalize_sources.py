@@ -76,6 +76,7 @@ placement records for rows with no scraped partner at all.
 
 Usage: py normalize_sources.py
 """
+import json
 import os
 import re
 import sys
@@ -762,6 +763,7 @@ VOTE_REASON = {"outvoted": "outvoted", "contested": "contested_name"}
 
 
 SHEET_NAMES = {}  # (source_url, division, page's norm_name) -> the scoresheet's name, when it wins ([141])
+SHEET_MARKS = {}  # (source_url, division, scoresheet's norm_name, round) -> that round's judge_marks JSON ([146])
 
 
 def scoresheet_backed_names(dc_rows, crosswalk, aliases):
@@ -779,10 +781,16 @@ def scoresheet_backed_names(dc_rows, crosswalk, aliases):
     alt_fallback() ([121])."""
     secs = {x["round_id"]: x for x in catalog.load("dc_score_sections")}
     on_sheet = defaultdict(set)
+    bibs = defaultdict(set)  # (round_id, norm_name) -> {(section_index, bib)}
     for c in catalog.load("dc_score_competitors"):
         for n in (c["name"] or "").split("|"):
             if n:
                 on_sheet[c["round_id"]].add(norm_name(n))
+                bibs[(c["round_id"], norm_name(n))].add((c["section_index"], c["bib"]))
+    marks = defaultdict(dict)  # (round_id, section_index, bib) -> {judge: mark}
+    for m in catalog.load("dc_score_marks"):
+        if m["mark_raw"] not in (None, ""):
+            marks[(m["round_id"], m["section_index"], m["bib"])][m["judge_name"] or m["judge_initials"]] = m["mark_raw"]
     rounds_of = defaultdict(set)
     finals_of = defaultdict(list)
     for rid, x in secs.items():
@@ -815,6 +823,14 @@ def scoresheet_backed_names(dc_rows, crosswalk, aliases):
             page_ok = any(p in on_sheet[x] for x in earlier) or aliases.get(p) in in_final
             if sheet_ok and not page_ok:
                 out[(r["source_url"], r["division"], p)] = st.strip()
+                # the page's earlier rows for this dancer were carried forward from its final,
+                # so they have no marks; the scoresheets of those rounds do ([146])
+                for x in earlier:
+                    name = (secs[x]["round_name"] or "").lower()
+                    rnd = "semi" if "semi" in name else "quarter" if "quarter" in name else "prelim"
+                    found = [marks[(x,) + sb] for sb in bibs.get((x, sn), ()) if marks.get((x,) + sb)]
+                    if len(found) == 1:
+                        SHEET_MARKS[(r["source_url"], r["division"], sn, rnd)] = json.dumps(found[0], ensure_ascii=False)
     return out
 
 
@@ -1031,7 +1047,9 @@ def main():
                     "identity": identity, "raw_name": raw_name, "row_info": {"identity": info},
                     "partner_identity": partner_identity, "partner_name": partner_raw_name or "",
                     "couple_key": couple_key if partner_raw_name else "",
-                    "judge_marks": row.get("judge_marks", ""),
+                    "judge_marks": row.get("judge_marks", "") or (SHEET_MARKS.get(
+                        (row.get("source_url"), row.get("division"), norm_name(raw_name or ""), bucket), "")
+                        if page_name else ""),
                     "source": source, "source_url": row.get("source_url", ""),
                     "proam_side": side[0] if side else "",
                 })

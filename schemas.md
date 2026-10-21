@@ -437,6 +437,20 @@ Written by `03_primary/merge/normalize_sources.py`, not the crosswalk script: un
 | `recall` | float | Share of the edition's WSDC roster among the instance's finalists. |
 | `n_shared` / `n_wsdc_roster` | integer | The overlap, and the roster size. |
 
+### wsdc_aliases (`[135]`)
+
+`03_primary/crosswalks/`, written by `dancer_identity.py`: every name a WSDC dancer is listed under that isn't plainly their registered name (any `name_relation()` but `same`), and whether it's in use. An alias resolves that name to the wscid everywhere it appears. Sorted aliases first.
+
+| Column | Type | Description |
+|---|---|---|
+| `wscid` / `wsdc_name` | text | The WSDC dancer and their registered name. |
+| `alias` | text | The normalized scraped name. |
+| `relation` | text | `surname differs`, `surname only`, `first name differs`, `nothing alike` or `not a WSDC id`. |
+| `n_events` / `n_wsdc_backed` / `n_printed` | integer | Independent events naming this dancer under this name; of them, those where WSDC's own placement in that final slot did (triangulation) and those where the page printed the id. |
+| `first_year` / `last_year` | integer | Years the alias appears in scraped results. |
+| `status` | text | `alias` (in use); `lost tie-break: resolves to <wscid>` / `contested` (the name's other evidence wins); `rejected: <why>` -- `both names in one competition` (two people), `the name is registered to another dancer`, `too little evidence` (a first-name-differs alias needs 2+ events, or one where the printed id and WSDC's slot agree; a nothing-alike one 3+ events or both kinds of evidence), `not a WSDC id`, `confirmed different people`. |
+| `evidence` | text | Example votes. |
+
 ### identity_votes (`[133]`)
 
 `03_primary/crosswalks/`, written by `dancer_identity.py`: every identity vote cast -- one per scraped name, wscid and event -- and what became of it. `normalize_sources.py` attaches a row's own event's votes for its name to the row's `identity_info`, so an id the name check dropped or that was outvoted stays visible.
@@ -499,7 +513,7 @@ One row per scraped name where different evidence pointed at genuinely different
 | `wscid` | text | The WSDC id the votes named. |
 | `wsdc_name` | text | WSDC's registered name for that id. |
 | `relation` | text | `surname differs` (first name alike -- spelling, nickname, initials -- surname not: a married name), `first name differs` (surname alike, first name not: often a partner or relative), `surname only` (no first name given -- "bichon bichon" -- surname alike; kept), `nothing alike`, `not a WSDC id` (not in WSDC's registry -- a mistyped id), or `same` (only listed when confirmed different people). |
-| `outcome` | text | `kept: surname differs`, `kept: confirmed same person`, `dropped: first name differs`, `dropped: nothing alike`, `dropped: not a WSDC id`, `dropped: both names in one competition` (one competition round lists both this name and the dancer's own -- two people), `dropped: confirmed different people`. |
+| `outcome` | text | `kept: surname differs`, `kept: surname only`, `kept: alias (<relation>)` (`[135]`: enough independent events, see `wsdc_aliases`), `kept: confirmed same person`, `dropped: <relation>; too little evidence`, `dropped: <relation>; the name is registered to <wscid>`, `dropped: not a WSDC id`, `dropped: both names in one competition` (one competition round lists both this name and the dancer's own -- two people), `dropped: confirmed different people`. |
 | `n_events` | integer | Events whose evidence named this id. |
 | `methods` | text | `scraped_id` (a printed id) and/or `placement_triangulation`, or `loose_end` (`[129]`; listed when the names aren't `same`, all kept). |
 | `scraped_name_years`, `wsdc_name_years` | text | First-last year each name appears in the scraped results. |

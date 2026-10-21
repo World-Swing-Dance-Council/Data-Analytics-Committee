@@ -183,6 +183,13 @@ DATASETS = {
         "source": STR, "native_id": STR,  # the event the vote came from ("name_match" for plain name matches)
         "note": STR,
         "outcome": STR}),  # kept / outvoted / contested / dropped: <why> (the name check, [127])
+    "wsdc_aliases": ("03_primary", "crosswalks", {  # DECISIONS.md [135]: names a WSDC dancer goes by
+        "wscid": STR, "wsdc_name": STR, "alias": STR,
+        "relation": STR,       # dancer_identity.name_relation() of the alias to the WSDC name
+        "n_events": INT, "n_wsdc_backed": INT, "n_printed": INT,  # independent events; WSDC-slot / printed-id ones
+        "first_year": INT, "last_year": INT,  # years the alias appears in scraped results
+        "status": STR,         # alias / lost tie-break: <why> / rejected: <why>
+        "evidence": STR}),
     "dancer_aliases_name_review": ("03_primary", "crosswalks", {  # DECISIONS.md [126]/[127]
         "scraped_name": STR, "wscid": STR, "wsdc_name": STR,
         "relation": STR,  # dancer_identity.name_relation()
@@ -248,7 +255,7 @@ REVIEW_DATASETS = {
     "eepro_rejections", "dc_rejections", "sd_rejections", "wdr_rejections", "wsdc_rejections",
     "scoring_software_unmatched", "event_crosswalk_unmatched", "dancer_aliases_conflicts",
     "merge_conflicts", "contested_rows_unresolved", "dc_score_failures", "dancer_aliases_name_review",
-    "loose_end_review",
+    "loose_end_review", "wsdc_aliases",
 }
 
 

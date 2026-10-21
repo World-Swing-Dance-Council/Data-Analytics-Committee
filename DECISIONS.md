@@ -4861,3 +4861,42 @@ Effect: `results` 712,760 -> 712,599 (159 WSDC-only rows merged, 2 more by
 loose ends); unresolved/hidden scraped rows 68,561 -> 68,299; WSDC-only
 135,806 -> 135,645; no final gained a wscid twice in one role (350 before
 and after).
+
+**[135]** 2026-10-20 — **A WSDC dancer's aliases: a name unlike theirs that
+independent events keep pairing with their id is their alias.** Todd, on
+Stanislav Ivanov / Alex Kim (10047): add the name as an alias of the id, and
+attach the id wherever the name appears; typos will need tie-breaks, which
+should mostly be clear. Measured first: of the name/id pairs [127]'s name
+check dropped (ids WSDC has), 182 rest on one event -- mostly typos and
+couples listed the other way round -- 10 on two, 19 on three or more
+(stanislav ivanov -> 10047 on 23). `dancer_identity.py`'s name check no
+longer drops "first name differs" / "nothing alike" outright; such a pair is
+kept as an alias when, besides [127]'s checks (not a WSDC id; both names in
+one competition round -- two people, which still rejects elena afonasova ->
+Yelena Fedotova on 9 events, felicia -> Noelle Hoeppner on 15 and william ->
+Bert Martin on 6; Todd's confirmed list either way):
+  - the name isn't itself registered to another WSDC dancer (49 rejected);
+  - independent events back it: 2+, or one where the printed id and WSDC's
+    own placement in that slot agree -- one triangulation vote alone is how
+    [126]'s reversed couple got through (68 rejected, Lane Mattox's 1 among
+    them); a "nothing alike" name needs 3+ events or both kinds of evidence:
+    a first version also aliased "jason abner" to Hana Titania on 2 events,
+    both triangulation, a couple reversed twice.
+Tie-breaks between candidates are the existing ones (supermajority,
+name_verified, contested); `identity_info` keeps the losers. New review
+table `Data Quality Checks/03_primary_crosswalks_wsdc_aliases.csv`: every
+non-identical name per wscid with its events (WSDC-backed / printed),
+years and status -- 383 aliases (323 surname changes, 6 surname-only, 12
+Todd-confirmed -- paul gudeman -> Oliv Haight among them -- and new: 8
+first-name-differs and 1 nothing-alike, Stanislav Ivanov's), 6
+lost tie-breaks, 244 rejected. Of the 10 pairs [128] left blank in
+`confirmed_name_changes.csv`, 9 are now aliases (Stanislav Ivanov / Alex
+Kim; Tim and Timothy Kenny / Emma Kenny; Dalynne / Wanda Roberts; Igal /
+Gabriel Korb; Rebecca / Reina Ludwick; Mishelle / Mannchee Yam; Jun / Joe
+Wang; James / Stuart McKellar) and Jason Abner / Hana Titania is rejected;
+a "different people" line there overrides. The lookup app lists a
+dancer's aliases on their page. Effect: 421 scraped rows across 10 names
+take a wscid (Stanislav Ivanov 298 -> 10047, which now has 454 rows);
+unresolved scraped rows 68,299 -> 67,880; WSDC-only rows 135,645 ->
+135,617; `results` 712,599 -> 712,571; no final gained a wscid twice in
+one role (350).

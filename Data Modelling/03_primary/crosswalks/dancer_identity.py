@@ -1023,6 +1023,24 @@ def main():
     name_parts = build_wsdc_name_parts()
     confirmed = load_confirmed()
     review = []
+    event_methods = defaultdict(lambda: defaultdict(set))  # (name, wscid) -> event -> {method}
+    for v in ledger:
+        event_methods[(v["scraped_name"], v["wscid"])][(v["source"], v["native_id"])].add(v["method"])
+
+    both = {"scraped_id", "placement_triangulation"}
+
+    def alias_backed(name, w, relation):
+        """A name unlike the WSDC dancer's is their alias when independent events
+        back it (DECISIONS.md [135]): 2+ events, or one where the printed id and
+        WSDC's own placement in that slot both name them -- one triangulation vote
+        alone is how [126]'s couple listed the other way round got through. A name
+        with nothing alike needs 3+ events or both kinds of evidence: "jason abner"
+        -> Hana Titania had 2 events, both triangulation, a couple reversed twice."""
+        events = event_methods[(name, w)]
+        kinds = set().union(*events.values()) if events else set()
+        if relation == "nothing alike":
+            return len(events) >= 3 or (len(events) >= 2 and both <= kinds) or any(both <= m for m in events.values())
+        return len(events) >= 2 or any(both <= m for m in events.values())
     for name in list(votes):
         for w, n in list(votes[name].items()):
             # an id WSDC's registry doesn't have is a typo (an organizer's "135775" for
@@ -1042,8 +1060,14 @@ def main():
                 outcome = "dropped: both names in one competition"
             elif relation in ("surname differs", "surname only"):
                 outcome = "kept: %s" % relation
+            elif relation == "not a WSDC id":
+                outcome = "dropped: not a WSDC id"
+            elif dancer_names.get(name) not in (None, w):
+                outcome = "dropped: %s; the name is registered to %s" % (relation, dancer_names[name])
+            elif alias_backed(name, w, relation):
+                outcome = "kept: alias (%s)" % relation
             else:
-                outcome = "dropped: %s" % relation
+                outcome = "dropped: %s; too little evidence" % relation
             a_years, b_years = name_years.get(name, set()), name_years.get(own, set())
             timeline = ""
             if a_years and b_years:
@@ -1070,7 +1094,8 @@ def main():
             methods[name] += Counter()  # drop zero counts
         if not votes[name]:
             del votes[name], methods[name], evidence[name]
-    print("name check on votes: %s" % dict(Counter(r["outcome"] for r in review)), flush=True)
+    print("name check on votes: %s" % dict(Counter(re.sub(r" registered to \d+", " registered to another dancer",
+                                                             r["outcome"]) for r in review)), flush=True)
 
     # method 3: plain name match for anything still unresolved
     resolved_names = set(votes)
@@ -1202,6 +1227,27 @@ def main():
                         "contested" if v["scraped_name"] in contested else
                         "kept" if chosen.get(v["scraped_name"]) == v["wscid"] else "outvoted")
     catalog.save("identity_votes", ledger)
+
+    # every name a WSDC dancer is listed under that isn't plainly their own, and
+    # whether it's in use (DECISIONS.md [135])
+    aliases_table = []
+    for r in review:
+        name, w = r["scraped_name"], r["wscid"]
+        events = event_methods[(name, w)]
+        years = sorted(name_years.get(name, ()))
+        status = (r["outcome"].replace("dropped", "rejected", 1) if r["outcome"].startswith("dropped") else
+                  "alias" if chosen.get(name) == w else
+                  "lost tie-break: contested" if name in contested else
+                  "lost tie-break: resolves to %s" % chosen.get(name, "?"))
+        aliases_table.append({
+            "wscid": w, "wsdc_name": r["wsdc_name"], "alias": name, "relation": r["relation"],
+            "n_events": len(events),
+            "n_wsdc_backed": sum(1 for m in events.values() if "placement_triangulation" in m),
+            "n_printed": sum(1 for m in events.values() if "scraped_id" in m),
+            "first_year": years[0] if years else None, "last_year": years[-1] if years else None,
+            "status": status, "evidence": r["evidence"]})
+    catalog.save("wsdc_aliases", sorted(aliases_table, key=lambda a: (a["status"] != "alias", a["wscid"], a["alias"])))
+    print("wsdc_aliases: %s" % dict(Counter(a["status"].split(":")[0] for a in aliases_table)), flush=True)
     print("identity votes: %s" % dict(Counter(v["outcome"].split(":")[0] for v in ledger)), flush=True)
 
     print("resolved: %d distinct names (%d by supermajority, %d name-verified), conflicts: %d"

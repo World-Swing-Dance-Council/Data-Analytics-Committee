@@ -87,6 +87,11 @@ for ident, name, n in CON.execute("""
     DANCERS.append({"id": ident, "name": name, "name_lower": (name or "").lower(),
                     "detail": "unresolved, %d row%s" % (n, "" if n == 1 else "s")})
 DANCERS_BY_ID = {d["id"]: d for d in DANCERS}
+# names a WSDC dancer goes by besides their registered one (DECISIONS.md [135])
+WSDC_ALIASES = {}
+for a in catalog.load("wsdc_aliases"):
+    if a["status"] == "alias":
+        WSDC_ALIASES.setdefault(a["wscid"], []).append(a)
 
 
 def _prefix_index(items):
@@ -206,7 +211,7 @@ def dancer():
     names = CON.execute("""SELECT competitor_name, COUNT(*) FROM results WHERE identity = ?
                            GROUP BY 1 ORDER BY 2 DESC""", [ident]).fetchall()
     return render_page((d["name"] if d else ident), DANCER_BODY, ident=ident, dancer=d, rows=rows, names=names,
-                       possible=possible)
+                       possible=possible, aliases=WSDC_ALIASES.get(ident, []))
 
 
 def dancer_rows(query, ident):
@@ -226,6 +231,7 @@ DANCER_BODY = """
 <h2>{{ dancer.name if dancer else ident }} <small>{{ ident }}</small></h2>
 <p class="meta">{{ rows|length }} result{{ '' if rows|length == 1 else 's' }}
   {%- if names|length > 1 %} &middot; recorded as: {% for n, c in names %}{{ n }} ({{ c }}){{ ", " if not loop.last }}{% endfor %}{% endif %}</p>
+{% if aliases %}<p class="meta">Aliases: {% for a in aliases %}<b>{{ a.alias }}</b> <small>({{ a.relation }}, {{ a.n_events }} event{{ '' if a.n_events == 1 else 's' }}{% if a.first_year %}, {{ a.first_year }}{% if a.last_year != a.first_year %}&ndash;{{ a.last_year }}{% endif %}{% endif %})</small>{{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
 {% if rows %}
 <table>
   <tr><th>Date</th><th>Event</th><th>Competition</th><th>Round</th><th>Role</th><th>Result</th><th>Points</th>

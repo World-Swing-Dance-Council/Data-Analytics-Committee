@@ -452,6 +452,7 @@ def resolve_roles(rows_out, rej):
             wids.update(w for w in r["wsdc_ids"].split("|") if w)
         lov, fov = len(wids & lset), len(wids & fset)
         role, ambiguous = majority_role(lov, fov)
+        how = "table matched to the contest's final by WSDC ids ([41])"
         if ambiguous:
             # this group can span more than one page (a division's prelim
             # AND semi round share a table_index group -- see the grouping
@@ -465,13 +466,14 @@ def resolve_roles(rows_out, rej):
             names = {r["competitors"].strip().casefold() for r in group_rows}
             lnov, fnov = len(names & lname_set), len(names & fname_set)
             role, ambiguous = majority_role(lnov, fnov)
+            how = "table matched to the contest's final by names ([56])"
             if ambiguous:
                 urls = "|".join(sorted({r["source_url"] for r in group_rows}))
                 rej[(event, root, "prelim/semi table role ambiguous by name (tied leader/follower overlap)", urls)] += 1
                 continue
         if role:
             for r in group_rows:
-                r["role"] = role
+                r["role"], r["role_source"] = role, how
         elif not (lset or fset or finals_leader_names.get((event, root)) or finals_follower_names.get((event, root))):
             no_final[(event, root)].append((t_idx, group_rows, wids))
 
@@ -548,6 +550,7 @@ def couples_follower_first(rows_out):
             a, b = r["competitors"].split(" and ", 1)
             r["competitors"] = "%s and %s" % (b, a)
             r["wsdc_ids"] = "|".join(reversed((r["wsdc_ids"] or "|").split("|")))
+            r["role_source"] = "couples listed follower first; put leader first by WSDC role histories ([132])"
     return {(u, d) for u, d, _ in flip}
 
 
@@ -583,7 +586,7 @@ def roles_from_history(no_final, rej):
             continue  # a table undecided, or two tables claiming one role
         for role, group_rows in decided:
             for r in group_rows:
-                r["role"] = role
+                r["role"], r["role_source"] = role, "table's dancers' WSDC role histories; no final ([118])"
 
 
 def main():
@@ -673,6 +676,8 @@ def main():
     # `table_index` stays on each row dict through resolve_roles() above (it tells a prelim/semi
     # page's two same-page tables apart -- see resolve_roles()), but nothing downstream reads it,
     # so it's dropped from the output here rather than carried as dead provenance.
+    for r in rows_out:
+        r.setdefault("role_source", "")
     catalog.save("sd_results", [{k: v for k, v in r.items() if k != "table_index"} for r in rows_out])
 
     # one row per distinct event instance (native id = the numeric event id,

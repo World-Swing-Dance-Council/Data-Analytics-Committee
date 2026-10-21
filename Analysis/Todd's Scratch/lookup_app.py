@@ -52,11 +52,11 @@ CON.execute("""CREATE TABLE results AS
     LEFT JOIN (SELECT couple_key, _rn, identity FROM base WHERE couple_key <> '') p
       ON p.couple_key = NULLIF(b.couple_key, '') AND p._rn <> b._rn""")
 CON.execute("DROP TABLE base")
-# every id a row's identity_info names as an alternative (DECISIONS.md [133]), so a
+# every id a row's row_info.identity names as an alternative (DECISIONS.md [133]/[145]), so a
 # dancer's page can list the rows that might be theirs too
 ALTERNATIVES = []
-for rowid, info in CON.execute("SELECT rowid, identity_info FROM results WHERE identity_info LIKE '%alternatives%'").fetchall():
-    for alt in json.loads(info).get("alternatives", ()):
+for rowid, info in CON.execute("SELECT rowid, row_info FROM results WHERE row_info LIKE '%alternatives%'").fetchall():
+    for alt in json.loads(info).get("identity", {}).get("alternatives", ()):
         ALTERNATIVES.append((rowid, alt["wscid"], "; ".join(
             x["reason"].replace("_", " ") + (" (%s)" % x["detail"] if x.get("detail") else "") for x in alt["reasons"])))
 CON.execute("CREATE TABLE alternatives (row_id BIGINT, alt_id VARCHAR, reasons VARCHAR)")
@@ -180,7 +180,7 @@ DANCER_QUERY = """
         place || ' of ' || total_competitors AS place,
         partner_name, partner_identity, judge_marks, source_url,
         event_edition_date AS _date, competition_bucket AS bucket,
-        identity, identity_info{extra}
+        identity, row_info{extra}
     FROM results{join}
     WHERE {where}
 """
@@ -193,7 +193,9 @@ def dancer():
     possible = dancer_rows(DANCER_QUERY.format(
         extra=", a.reasons", join=" JOIN alternatives a ON a.row_id = results.rowid", where="a.alt_id = ?"), ident)
     for r in rows + possible:
-        info = json.loads(r["identity_info"]) if r["identity_info"] else {}
+        row_info = json.loads(r["row_info"]) if r["row_info"] else {}
+        info = row_info.get("identity", {})
+        r["_notes"] = row_notes(row_info)
         r["_how"] = "%s, %s" % (info.get("method", ""), info.get("basis", "")) if info else ""
         r["_n_alts"] = len(info.get("alternatives", ()))
     prev_event, stripe = object(), False
@@ -235,7 +237,7 @@ DANCER_BODY = """
 {% if rows %}
 <table>
   <tr><th>Date</th><th>Event</th><th>Competition</th><th>Round</th><th>Role</th><th>Result</th><th>Place</th>
-      <th>Points</th><th>Partner</th><th>Marks</th><th>Source</th><th title="identity_info: how the id was chosen">Identity</th></tr>
+      <th>Points</th><th>Partner</th><th>Marks</th><th>Source</th><th title="row_info.identity: how the id was chosen">Identity</th><th title="row_info: how result, role and round were settled">Notes</th></tr>
   {% for r in rows %}
   <tr class="{{ 'stripe' if r._stripe else '' }}">
     <td>{{ r.date if r._first else "" }}</td>
@@ -248,7 +250,8 @@ DANCER_BODY = """
     <td>{{ dancer_link(r.partner_identity, r.partner_name) }}</td>
     <td class="marks">{% for j, m in r._marks.items() %}<span title="{{ j }}">{{ m }}</span>{{ " " if not loop.last }}{% endfor %}</td>
     <td>{% if r.source_url %}<a href="{{ r.source_url }}" target="_blank" rel="noopener">{{ r.source }}</a>{% else %}{{ r.source }}{% endif %}</td>
-    <td class="meta" title="{{ r.identity_info }}">{{ r._how }}{% if r._n_alts %} <span class="warn">+{{ r._n_alts }} alt</span>{% endif %}</td>
+    <td class="meta" title="{{ r.row_info }}">{{ r._how }}{% if r._n_alts %} <span class="warn">+{{ r._n_alts }} alt</span>{% endif %}</td>
+    <td class="meta">{{ r._notes }}</td>
   </tr>
   {% endfor %}
 </table>
@@ -767,6 +770,23 @@ def dancer_link(identity, name):
     if not identity or identity == "redacted":
         return escape(name)
     return Markup('<a href="%s">%s</a>') % (url_for("dancer", id=identity), name)
+
+
+def row_notes(row_info):
+    """A short line from row_info's result, role and round sections (DECISIONS.md [145])."""
+    out = []
+    res = row_info.get("result", {})
+    if res.get("wsdc_place"):
+        out.append("WSDC place %s" % res["wsdc_place"])
+    if res.get("page_place"):
+        out.append("page place %s" % res["page_place"])
+    if res.get("total_competitors_source"):
+        out.append("field size from WSDC (page %s)" % res.get("page_count"))
+    for name in ("result", "role", "round"):
+        method = row_info.get(name, {}).get("method")
+        if method:
+            out.append("%s: %s" % (name, method))
+    return "; ".join(out)
 
 
 def identity_name(identity):

@@ -60,7 +60,7 @@ MERGED_RESULTS = {
     "total_competitors": INT,
     "place": STR,  # a number, or WSDC's "F" (finalist, unranked) when that's all that's known -- kept as text by choice
     "wsdc_result": STR, "callback": STR, "points": INT, "identity": STR, "raw_name": STR,
-    "identity_info": STR,  # JSON (DECISIONS.md [133]); see Data Modelling/03_primary/merge/identity_info.py
+    "row_info": STR,  # JSON (DECISIONS.md [133]/[145]); see Data Modelling/03_primary/merge/identity_info.py
     "partner_identity": STR, "partner_name": STR, "judge_marks": STR, "source": STR, "source_url": STR,
     "result_from_wsdc": BOOL, "result_from_other_source": BOOL,
     "proam_side": STR,
@@ -91,7 +91,8 @@ DATASETS = {
     "sd_results": ("02_intermediate", "scoringdance", {
         "event": STR, "event_date": DATE, "division": STR, "place": INT, "competitors": STR,
         "wsdc_ids": LIST,  # positional: [leader id, follower id] for a couple row; a missing side is null
-        "callback": STR, "judge_marks": STR, "role": STR, "source_url": STR}),
+        "callback": STR, "judge_marks": STR, "role": STR, "source_url": STR,
+        "role_source": STR}),  # how `role` was inferred when the page doesn't say (DECISIONS.md [145]); blank if it does
     "sd_event_editions": ("02_intermediate", "scoringdance", dict(EDITIONS_BY_DATE, wsdc_ids_seen=LIST)),
     "sd_rejections": ("02_intermediate", "scoringdance", REJECTIONS),
 
@@ -192,7 +193,7 @@ DATASETS = {
         "event_edition_id": STR, "wsdc_event_id": STR, "wsdc_event_date": DATE, "event": STR,
         "raw_division": STR, "division": STR, "is_recognized": BOOL, "round": STR, "role": STR,
         "total_competitors": INT, "place": INT, "callback": STR, "identity": STR, "raw_name": STR,
-        "identity_info": STR,  # JSON: how identity was chosen + alternatives (DECISIONS.md [133])
+        "row_info": STR,  # JSON: how the row's identity, result, role and round were settled (DECISIONS.md [133]/[145])
         "partner_identity": STR, "partner_name": STR, "judge_marks": STR, "source": STR, "source_url": STR,
         "proam_side": STR,
         "couple_key": STR}),  # shared by the two rows of one couple entry (DECISIONS.md [134])
@@ -220,7 +221,7 @@ DATASETS = {
         "place": STR,  # a number, or WSDC's "F" (finalist, unranked) when that's all that's known
         "callback": STR, "points": INT,
         "identity": STR, "competitor_name": STR,
-        "identity_info": STR,  # JSON: how identity was chosen + other ids the evidence names ([133])
+        "row_info": STR,  # JSON: identity, result, role, round -- how each was settled ([133]/[145])
         "partner_name": STR,
         "couple_key": STR,  # shared by a couple's two rows; the partner is the other row with this key ([134])
         "proam_side": STR,  # Pro-Am only: "amateur"/"pro", blank if unknown (DECISIONS.md [94])

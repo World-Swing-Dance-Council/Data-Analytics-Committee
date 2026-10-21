@@ -294,9 +294,11 @@ def merge_hidden_finalists(rows):
         if not _hidden(sp) and wp and sp.strip().lower() != wp.strip().lower():
             continue
         sr["identity"], sr["raw_name"] = wr["identity"], wr["raw_name"]
-        sr["identity_info"] = II.new("hidden_finalist", "explicit_wsdc",
+        sr["row_info"]["identity"] = II.new("hidden_finalist", "explicit_wsdc",
                                      "hidden name; WSDC's one record in this final placing")
         sr["points"], sr["wsdc_result"], sr["result_from_wsdc"] = wr["points"], wr["wsdc_result"], True
+        if str(sr["place"]) != str(wr["wsdc_result"]):
+            II.section(sr, "result", wsdc_place=wr["wsdc_result"])
         if _hidden(sp) and wr.get("partner_name"):
             sr["partner_name"], sr["partner_identity"] = wr["partner_name"], wr["partner_identity"]
         partners = [rows[i] for i in scraped.get(key[:2] + (other[key[2]], key[3]), [])
@@ -381,17 +383,19 @@ def merge_loose_ends(rows):
         else:
             outcome = "merged"
         if outcome != "merged":
-            II.add_alternative(sr["identity_info"], w, "loose_end_skipped", "%s (%s)" % (outcome[9:], relation),
+            II.add_alternative(sr["row_info"]["identity"], w, "loose_end_skipped", "%s (%s)" % (outcome[9:], relation),
                                sr["identity"])
-            II.add_alternative(wr["identity_info"], sr["identity"], "loose_end_skipped",
+            II.add_alternative(wr["row_info"]["identity"], sr["identity"], "loose_end_skipped",
                                "%s (%s)" % (outcome[9:], relation), w)
             continue
         old = sr["identity"]
         info = II.new("loose_end", "explicit_wsdc", "the final's one unresolved row beside WSDC's one unmatched "
                       "record; names: %s" % relation)
-        II.carry_alternatives(sr["identity_info"], info, w)
-        sr["identity_info"] = info
+        II.carry_alternatives(sr["row_info"]["identity"], info, w)
+        sr["row_info"]["identity"] = info
         sr["identity"], sr["points"], sr["wsdc_result"], sr["result_from_wsdc"] = w, wr["points"], wr["wsdc_result"], True
+        if str(sr["place"]) != str(wr["wsdc_result"]):
+            II.section(sr, "result", wsdc_place=wr["wsdc_result"])
         if hidden:
             sr["raw_name"] = wr["raw_name"]
         if (not sr.get("partner_name") or _hidden(sr.get("partner_name"))) and wr.get("partner_name"):
@@ -479,14 +483,16 @@ def merge_same_slot(rows):
         if (decision == "different people" or (relation not in SAME_SLOT_MERGE_RELATIONS and decision != "same person")
                 or (sp and wp and sp[:2] != "n:" and sp != "redacted" and sp != wp)):
             continue
-        old_id, old_info = p["identity"], p["identity_info"]
+        old_id, old_info = p["identity"], p["row_info"]["identity"]
         info = II.new("wsdc_record", "explicit_wsdc", "WSDC's record in this final slot (%s, %s); names: %s"
                       % (w["raw_name"], w["place"], relation))
         if not old_id.startswith("n:") and old_id != "redacted":
             II.add_alternative(info, old_id, "page_resolved_id", "the page's name resolved to this id", w["identity"])
         II.carry_alternatives(old_info, info, w["identity"])
-        p["identity"], p["identity_info"] = w["identity"], info
+        p["identity"], p["row_info"]["identity"] = w["identity"], info
         p["points"], p["wsdc_result"], p["result_from_wsdc"] = w["points"], w["wsdc_result"], True
+        if str(p["place"]) != str(w["wsdc_result"]):
+            II.section(p, "result", wsdc_place=w["wsdc_result"])
         if hidden:
             p["raw_name"] = w["raw_name"]
         if not p.get("partner_name") and w.get("partner_name"):
@@ -504,9 +510,9 @@ def same_slot_alternatives(rows):
     touched = set()
     for w, cands in same_slot_pairs(rows):
         for p in cands:
-            II.add_alternative(p["identity_info"], w["identity"], "wsdc_record_same_slot",
+            II.add_alternative(p["row_info"]["identity"], w["identity"], "wsdc_record_same_slot",
                                "WSDC: %s, %s %s" % (w["raw_name"], w["role"], w["place"]), p["identity"])
-            II.add_alternative(w["identity_info"], p["identity"], "scraped_row_same_slot",
+            II.add_alternative(w["row_info"]["identity"], p["identity"], "scraped_row_same_slot",
                                "page: %s, %s %s" % (p["raw_name"], p["role"], p["place"]), w["identity"])
             touched.update((id(p), id(w)))
     return len(touched)
@@ -566,6 +572,7 @@ def break_remaining_ties(rows):
         free = sorted(set(range(p, p + len(members))) - set(placed))
         for r in left:
             if free and r["place"] != free[0]:
+                II.section(r, "result", method="rest of a tie WSDC broke ([116])", page_place=r["place"])
                 r["place"] = free[0]
                 moved += 1
     return moved + break_ties_by_partner(groups)
@@ -605,6 +612,7 @@ def break_ties_by_partner(groups):
             continue
         for r in members:
             if id(r) in new and r["place"] != new[id(r)]:
+                II.section(r, "result", method="tied; takes their partner's place ([117])", page_place=r["place"])
                 r["place"] = new[id(r)]
                 moved += 1
     return moved
@@ -619,10 +627,13 @@ def merge_wsdc_source(merged_out, wsdc_index, wsdc_names, wsdc_finals):
     unmatched WSDC placements appended as brand-new rows at the end;
     place_conflicts holds rows where WSDC and the scraped source both gave
     a specific numeric place for the same person/event/division/role/round
-    and DISAGREED -- Todd chose not to guess here (unlike the "F vs 11"
-    case, where the scraped number is unambiguously more specific), so
-    these are dropped from merged_results.csv entirely and written to
-    merge_conflicts.csv instead, same treatment as an identity conflict.
+    and DISAGREED. They were once dropped from merged_results.csv entirely
+    (Todd's early choice not to guess), which lost real finalists -- Best Of
+    The Best 2026 Newcomer showed no 2nd or 3rd. Now the row stays with the
+    page's place -- where they finished in the final; WSDC's result is its
+    points placing, which can skip ineligible dancers (Festival City Swing
+    Edinburgh 2026) -- and WSDC's place is in row_info.result and
+    merge_conflicts.csv (DECISIONS.md [145]).
 
     Except a TIE (DECISIONS.md [98]): when k dancers of one role share
     scraped place p in the same final, a WSDC place from p to p+k-1 is WSDC
@@ -649,8 +660,13 @@ def merge_wsdc_source(merged_out, wsdc_index, wsdc_names, wsdc_finals):
             if (own_has_place and wsdc_place.isdigit() and tied > 1
                     and int(own_place) < int(wsdc_place) <= int(own_place) + tied - 1):
                 r["place"] = int(wsdc_place)  # WSDC broke a scraped tie
+                II.section(r, "result", method="wsdc broke a tie on the page ([98])", page_place=own_place)
             elif own_has_place and wsdc_place.isdigit() and int(own_place) != int(wsdc_place):
-                consumed.add(key)
+                # the page's place stays -- it's where they finished in the final; WSDC's
+                # (its points placing, which can skip ineligible dancers) goes in row_info
+                # and merge_conflicts (DECISIONS.md [145])
+                II.section(r, "result", method="page and WSDC disagree; place is the page's",
+                           detail="WSDC places this dancer %s; points are WSDC's" % wsdc_place)
                 place_conflicts.append({
                     "conflict_type": "place",
                     "event_edition_id": r["event_edition_id"],
@@ -661,15 +677,17 @@ def merge_wsdc_source(merged_out, wsdc_index, wsdc_names, wsdc_finals):
                     "wsdc_place": wsdc_place, "other_place": own_place,
                     "other_source": r["source"], "other_source_url": r.get("source_url", ""),
                 })
-                continue
             consumed.add(key)
-            r["identity_info"]["basis"] = "explicit_wsdc"
+            r["row_info"]["identity"]["basis"] = "explicit_wsdc"
             r["result_from_wsdc"] = True
             r["result_from_other_source"] = True
             r["points"] = wsdc_row["points"]
             r["wsdc_result"] = wsdc_place
             if not own_has_place:
                 r["place"] = wsdc_place
+                II.section(r, "result", method="place from WSDC; the page gives none")
+            elif str(r["place"]) != str(wsdc_place):
+                II.section(r, "result", wsdc_place=wsdc_place)
             if not r.get("partner_name"):
                 r["partner_identity"], r["partner_name"] = wsdc_partner(
                     wsdc_finals, wsdc_names, r["wsdc_event_id"], r["wsdc_event_date"],
@@ -708,7 +726,7 @@ def merge_wsdc_source(merged_out, wsdc_index, wsdc_names, wsdc_finals):
             "judge_marks": None,
             "source": None, "source_url": None,
             "result_from_wsdc": True, "result_from_other_source": False,
-            "identity_info": II.new("wsdc_record", "explicit_wsdc", "WSDC-only: no scraped row took it"),
+            "row_info": {"identity": II.new("wsdc_record", "explicit_wsdc", "WSDC-only: no scraped row took it")},
         })
     return out_rows, place_conflicts
 
@@ -717,7 +735,7 @@ def main():
     print("loading normalized rows, WSDC finals index...", flush=True)
     all_rows = catalog.load("normalized_results")
     for r in all_rows:
-        r["identity_info"] = II.loads(r["identity_info"])
+        r["row_info"] = II.loads(r["row_info"])
     wsdc_finals = load_wsdc_finals_index()
     wsdc_index = load_wsdc_index()
     wsdc_names = load_wsdc_names()
@@ -819,7 +837,7 @@ def main():
           % (n_before, len(merged_out), len(merged_out) - n_before), flush=True)
     print("  overlap: %d rows have both WSDC + a scraped source, %d WSDC-only, %d scraped-only"
           % (n_both, n_wsdc_only, n_other_only), flush=True)
-    print("  place conflicts (dropped, WSDC vs scraped both numeric and disagree): %d"
+    print("  place conflicts (page's place kept, WSDC's in row_info and merge_conflicts; DECISIONS.md [145]): %d"
           % len(place_conflicts), flush=True)
     print("  WSDC placements claimed by 2+ scraped competitions (kept on one, see wsdc_displaced_rows): %d rows displaced"
           % n_displaced, flush=True)
@@ -839,7 +857,7 @@ def main():
     n_wsdc_couples = wsdc_couple_keys(merged_out)
     print("  WSDC-only couples given a couple_key (DECISIONS.md [134]): %d" % n_wsdc_couples, flush=True)
     for r in merged_out:
-        r["identity_info"] = II.dumps(r["identity_info"])
+        r["row_info"] = II.dumps(r["row_info"])
     catalog.save("merged_results", [{k: r.get(k) for k in merged_columns} for r in merged_out])
 
     catalog.save("merge_conflicts", [{

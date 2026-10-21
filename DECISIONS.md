@@ -5080,3 +5080,45 @@ Bryan and Benjamin Plante at Phoenix 4th of July 2025; Lauren Anikis,
 Lionel Hebert, Hailey Toro, Matteo Bernardi, Mikele Da Silva Bois); 5
 entries become `redacted`; "TBD Murmylo" is "Murmylo", unresolved.
 Unresolved scraped rows 56,946 -> 56,932.
+
+**[145]** 2026-10-21 — **`row_info` replaces `identity_info`, adding how the
+result, role and round were settled; a final keeps the page's place.**
+Todd: Best Of The Best 2026's Newcomer final showed no 2nd or 3rd. The page
+has Louise Carstens / Lauren Mills 2nd and Andrew Morris / Giselle Bennett
+3rd; WSDC the reverse; and a place conflict dropped both rows from
+`results` entirely (Todd's early choice not to guess). Using WSDC's place
+instead broke Festival City Swing Edinburgh 2026: leaders there danced
+twice (Joanna Jacklin 1st and 3rd), WSDC places only Cameron Holden 1st and
+Tone Regine Lland 2nd, its points placing among eligible dancers, so
+forcing it gave two 1sts and no 4th. Todd: prefer the scraped placement;
+`points` and an info column tell what WSDC did. So `place` is where the
+dancer finished in the final, as the page reports it, and WSDC's place,
+where it differs, is recorded on the row; the 7 conflicts stay listed in
+`merge_conflicts` with both places. Ties WSDC broke still set `place`
+([98]/[116]/[117]) -- they add detail the page didn't give rather than
+contradict it -- and a WSDC-only row keeps WSDC's place.
+  Todd chose one JSON column for every such note, subsuming [133]'s
+`identity_info`: **`row_info`** = `{"identity": {...}, "result": {...},
+"role": {...}, "round": {...}}`, on `normalized_results`, `merged_results`
+and `results`. `identity` is [133]'s object, on every row; the others
+appear only where something was inferred or overridden, each with a
+`method`:
+  - result (merge_wsdc.py, calculated_fields.py): `wsdc_place` where it
+    differs from `place` (28,690 rows -- mostly WSDC's "F"); a tie WSDC
+    broke, with `page_place` (6); a place from WSDC where the page gives
+    none; page and WSDC disagreeing (7); field size from WSDC,
+    `total_competitors_source` / `page_count` ([119], 54).
+  - role: a scoring.dance table matched to its final by ids (127,737) or
+    names (7,425), its dancers' WSDC histories (951), a couples table put
+    leader first (4,688) or a contest flipped by [97] (52) -- recorded by
+    `sd_clean.py` in a new `sd_results.role_source` column -- and Pro-Am
+    contests naming no role (4,982). Roles read off the page get none.
+  - round: one-round contests made finals ([130], 14,460), worlddance-
+    registry numbered prelims counted back from the final ([77], 5,854),
+    eepro rounds from the page's file name ([108], 1,078), semis relabelled
+    where there's no prelim ([77]/[80], 199, with `page_round`).
+The lookup app reads `row_info.identity` for Possible matches and shows
+the other sections in a Notes column on the dancer page. `identity_review`
+reads `row_info.identity`; its own columns are unchanged. Effect: the 7
+conflicting rows are back in `results` (712,529 -> 712,536); both finals
+run 1-10 for each role; identities unchanged.

@@ -1,5 +1,16 @@
-"""identity_info: how a row's `identity` was chosen, and the other ids the
-evidence points at (DECISIONS.md [133]).
+"""row_info: how a row's identity, result, role and round were settled
+(DECISIONS.md [133]/[145]). One JSON object per row:
+
+    {"identity": {...},   # always -- described below
+     "result": {...},     # when the place, points or field size came from WSDC
+                          # or disagrees with it: wsdc_place, place_source,
+                          # page_place, total_competitors_source, page_count
+     "role": {...},       # when the role was inferred, not read off the page
+     "round": {...}}      # when the round was inferred, not read off the page
+
+Sections other than identity appear only when something was inferred or
+overridden; each has a "method" and usually a "detail". The identity section
+(first kept as its own column, identity_info, [133]) is:
 
 A row keeps ONE identity -- what totals, points and histories use -- and
 identity_info records the rest instead of dropping it: data entry errors
@@ -79,6 +90,14 @@ def carry_alternatives(old, new_info, identity):
     for alt in old.get("alternatives", ()):
         for x in alt["reasons"]:
             add_alternative(new_info, alt["wscid"], x["reason"], x.get("detail", ""), identity)
+
+
+def section(row, name, **fields):
+    """Sets fields in one row_info section of a row dict (row["row_info"]),
+    creating it; returns the section."""
+    sec = row["row_info"].setdefault(name, {})
+    sec.update({k: v for k, v in fields.items() if v is not None and v != ""})
+    return sec
 
 
 def loads(text):

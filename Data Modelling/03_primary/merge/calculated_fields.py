@@ -92,7 +92,7 @@ RESULTS_COLUMNS = {
     "points": "points",
     "identity": "identity",
     "competitor_name": "raw_name",
-    "identity_info": "identity_info",
+    "row_info": "row_info",
     "partner_name": "partner_name",
     "couple_key": "couple_key",  # the partner is the other row with this key ([134]); partner_identity dropped
     "proam_side": "proam_side",
@@ -197,6 +197,9 @@ def main():
     for r in merged_rows:
         row = {col: r[src] for col, src in RESULTS_COLUMNS.items() if src}
         if r["round"] == "final" and (r["event_edition_id"], r["wsdc_division"], r["role"]) in sizes:
+            info = json.loads(row["row_info"]) if row["row_info"] else {}
+            info.setdefault("result", {}).update(total_competitors_source="wsdc", page_count=row["total_competitors"])
+            row["row_info"] = json.dumps(info, ensure_ascii=False, separators=(",", ":"))
             row["total_competitors"] = sizes[(r["event_edition_id"], r["wsdc_division"], r["role"])]
         row["event_edition_name"] = names.get(r["event_edition_id"], r["event"])
         row["event_edition_date"] = starts.get(r["event_edition_id"]) or r["wsdc_event_date"]
@@ -212,7 +215,7 @@ def main():
     n_new = append_name_candidates(review)
     print("  confirmed_name_changes.csv: %d new name/id pairs to decide appended (DECISIONS.md [143])" % n_new,
           flush=True)
-    print("  identity_review: %d rows whose identity_info names other ids, %d identities"
+    print("  identity_review: %d rows whose row_info.identity names other ids, %d identities"
           % (len(review), len({r["identity"] for r in review})), flush=True)
 
     print("wrote %s" % OUT)
@@ -302,7 +305,7 @@ def identity_review(results):
     reviewed first."""
     out = []
     for r in results:
-        info = json.loads(r["identity_info"]) if r["identity_info"] else {}
+        info = (json.loads(r["row_info"]) if r["row_info"] else {}).get("identity", {})
         if not info.get("alternatives"):
             continue
         out.append({

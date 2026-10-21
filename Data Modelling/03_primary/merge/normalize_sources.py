@@ -92,7 +92,7 @@ from dancer_identity import (  # noqa: E402
 from event_crosswalk import HIGH_CONFIDENCE_RECALL  # noqa: E402
 from dancer_identity import (  # noqa: E402
     NICKNAMES, load_nicknames, load_confirmed, build_wsdc_name_parts, name_relation,
-    fix_sd_couple_order, eepro_round, contradicted_sd_ids, build_wsdc_slot_index,
+    fix_sd_couple_order, eepro_round, contradicted_sd_ids, build_wsdc_slot_index, sd_division_root,
     build_wsdc_dancers, build_wsdc_display_names, name_matches, load_crosswalk as load_identity_crosswalk)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -556,15 +556,31 @@ def placing_ids(rows, slots):
             if holders and len(holders) == 1 and next(iter(holders)) in ROW_LEVEL[key]:
                 r[id_col] = next(iter(holders))
                 if id_col == "identity":
-                    old = r["identity_info"]
-                    r["identity_info"] = II.new("wsdc_placing", "explicit_wsdc",
+                    old = r["row_info"]["identity"]
+                    r["row_info"]["identity"] = II.new("wsdc_placing", "explicit_wsdc",
                                                 "contested name; WSDC's one dancer in this final placing")
-                    II.carry_alternatives(old, r["identity_info"], r["identity"])
+                    II.carry_alternatives(old, r["row_info"]["identity"], r["identity"])
                 n += 1
     return n
 
 
 ROUND_WORD_RE = re.compile(r"\b(prelim\w*|heats?|round|qualif\w*|quarter\w*|semi\w*|finals?)\b", re.I)
+
+
+def round_note(source, row, bucket):
+    """How a row's round was inferred when the page doesn't name it ([145]):
+    eepro's file-name fallback or default ([108]), worlddanceregistry's
+    numbered prelim rounds counted back from the final ([77]). None when the
+    division names its round."""
+    division = row.get("division") or ""
+    if source == "eepro" and not re.search(r"quarter|semi|finals?\b|prelim", division, re.I):
+        page = (row.get("source_url") or "").rsplit("/", 1)[-1].lower()
+        if any(w in page for w in ("quarter", "semi", "final")):
+            return "round from the page's file name ([108])"
+        return "no round named: prelim by default ([108])"
+    if source == "worlddanceregistry" and WDR_PRELIM_ROUND_RE.search(division) and bucket in ("semi", "quarter"):
+        return "numbered prelim round counted back from the final ([77])"
+    return None
 
 
 def ranked_single_rounds_are_finals(rows):
@@ -590,6 +606,7 @@ def ranked_single_rounds_are_finals(rows):
             continue
         for r in members:
             r["round"] = "final"
+            II.section(r, "round", method="one round ranking everyone, no callbacks: a final ([130])")
         n += len(members)
     return n
 
@@ -619,6 +636,8 @@ def relabel_missing_prelims(rows):
     for r in rows:
         m = relabel.get((r["source"], r["event_edition_id"], r["division"], r["role"]))
         if m and r["round"] in m:
+            II.section(r, "round", method="no prelim in this competition: relabelled counting back from the "
+                                           "final ([77]/[80])", page_round=r["round"])
             r["round"] = m[r["round"]]
             n += 1
     print("relabeled %d rows in %d competition(s) with no prelim:" % (n, len(relabel)), flush=True)
@@ -889,6 +908,9 @@ def main():
                       for source, dataset in RESULTS.items()}
     id_crosswalk, wsdc_slots = load_identity_crosswalk(), build_wsdc_slot_index()
     fixed = fix_sd_couple_order(rows_by_source["scoringdance"], id_crosswalk, wsdc_slots)  # DECISIONS.md [97]
+    for row in rows_by_source["scoringdance"]:
+        if (row["event"], sd_division_root(row["division"])) in fixed:
+            row["role_source"] = "contest listed follower first, per WSDC's placings at the event; flipped ([97])"
     contradicted = contradicted_sd_ids(rows_by_source["scoringdance"], id_crosswalk, wsdc_slots)
     ROW_LEVEL.update(load_row_level_conflicts())
     load_identity_evidence()
@@ -1006,13 +1028,22 @@ def main():
                     "round": bucket, "role": role or "",
                     "place": place if place is not None else "",
                     "callback": callback or "",
-                    "identity": identity, "raw_name": raw_name, "identity_info": info,
+                    "identity": identity, "raw_name": raw_name, "row_info": {"identity": info},
                     "partner_identity": partner_identity, "partner_name": partner_raw_name or "",
                     "couple_key": couple_key if partner_raw_name else "",
                     "judge_marks": row.get("judge_marks", ""),
                     "source": source, "source_url": row.get("source_url", ""),
                     "proam_side": side[0] if side else "",
                 })
+                rec = all_rows[-1]  # how role and round were inferred, when they were ([145])
+                if row.get("role_source") and rec["role"]:
+                    II.section(rec, "role", method=row["role_source"])
+                elif side and side[0] and not proam_am_role(row.get("division") or ""):
+                    II.section(rec, "role", method="Pro-Am with no role named: from known pros and WSDC role "
+                                                   "histories ([90]-[94])")
+                note = round_note(source, row, bucket)
+                if note:
+                    II.section(rec, "round", method=note, page_label=row.get("division"))
 
     n_finals = ranked_single_rounds_are_finals(all_rows)
     print("one-round contests ranking everyone with no callbacks, now finals (DECISIONS.md [130]): %d rows"
@@ -1050,7 +1081,7 @@ def main():
             (r["source"], r["event_edition_id"], r["raw_division"], r["round"], role)]
 
     for r in all_rows:
-        r["identity_info"] = II.dumps(r["identity_info"])
+        r["row_info"] = II.dumps(r["row_info"])
     catalog.save("normalized_results", all_rows)
     print("normalized rows: %d" % len(all_rows))
     print("wrote %s" % OUT)

@@ -87,6 +87,21 @@ def load_event_dates():
     return dates
 
 
+# A tier label the page put before a name: "R1 - Sam Vaden", "SV3 - Myles Munroe"
+# (Summer Hummer 2026's NASDE Classic and Showcase finals) -- letters then a digit,
+# so a first initial ("K. Jeselle Clark") is never taken for one (DECISIONS.md [138]).
+TIER_LABEL_RE = re.compile(r"^\s*[a-z]{1,3}\d{1,2}\s*-\s+(?=\S)", re.I)
+
+
+def strip_tier_labels(competitors):
+    """The competitors text with a tier label removed from each name (left
+    exactly as it was when there's none)."""
+    parts = re.split(r"(?i)(\s+and\s+)", competitors or "", maxsplit=1)
+    if not any(TIER_LABEL_RE.match(p) for p in parts[::2]):
+        return competitors
+    return "".join(TIER_LABEL_RE.sub("", p) if i % 2 == 0 else p for i, p in enumerate(parts))
+
+
 def strip_tags(h):
     # unescape AFTER stripping tags -- an entity-decoded name could
     # theoretically contain "<"/">" text, which must not be re-parsed as a tag
@@ -357,7 +372,7 @@ def main():
                     "event_date": event_date,
                     "division": division,
                     "place": place,
-                    "competitors": r["name"],
+                    "competitors": strip_tier_labels(r["name"]),
                     "callback": callback,
                     "judge_marks": json.dumps(r["marks"]) if r["marks"] else "",
                     "source_url": url,

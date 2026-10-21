@@ -4933,3 +4933,16 @@ then gives finalists WSDC's record of their placing -- SwingTime Denver
 2024's 4th and 5th are Sean McKeever / Victoria Henk and Austin Kois /
 Alyssa McKeever (hidden-finalist merges 83 -> 95); `results` 712,571 ->
 712,559; WSDC-only rows 135,617 -> 135,605.
+
+**[138]** 2026-10-20 — **eepro tier labels stripped from names.** Found with
+Todd at Summer Hummer 2026's Classic final: "r1 - sam vaden", "r2 - ryan
+pflumm" -- a NASDE tier label the page put before the leader's name, which
+left each unresolved. Across all sources the pattern is eepro only: "R1 - " /
+"R2 - " (12 rows, Classic and Classic NASDE finals) and "SV3 - " (2,
+Showcase NASDE finals). `eepro_clean.py`'s `strip_tier_labels()` removes a
+leading label of letters then a digit then " - " from each name; a first
+initial ("K. Jeselle Clark", "W. Keith Barnhill") has no digit and is never
+touched, nor is "651 - DQ - Registration Error" (an entry, not a dancer).
+Effect: 14 eepro rows; Keerigan Rudd, Sam Vaden, Ryan Pflumm, Myles Munroe
+and Rodrigo Thomaz resolve on them; unresolved scraped rows 59,532 ->
+59,519; `results` unchanged in size (712,559).

@@ -234,8 +234,8 @@ DANCER_BODY = """
 {% if aliases %}<p class="meta">Aliases: {% for a in aliases %}<b>{{ a.alias }}</b> <small>({{ a.relation }}, {{ a.n_events }} event{{ '' if a.n_events == 1 else 's' }}{% if a.first_year %}, {{ a.first_year }}{% if a.last_year != a.first_year %}&ndash;{{ a.last_year }}{% endif %}{% endif %})</small>{{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
 {% if rows %}
 <table>
-  <tr><th>Date</th><th>Event</th><th>Competition</th><th>Round</th><th>Role</th><th>Points</th><th>Result</th>
-      <th>Place</th><th>Partner</th><th>Marks</th><th>Source</th><th title="identity_info: how the id was chosen">Identity</th></tr>
+  <tr><th>Date</th><th>Event</th><th>Competition</th><th>Round</th><th>Role</th><th>Result</th><th>Place</th>
+      <th>Points</th><th>Partner</th><th>Marks</th><th>Source</th><th title="identity_info: how the id was chosen">Identity</th></tr>
   {% for r in rows %}
   <tr class="{{ 'stripe' if r._stripe else '' }}">
     <td>{{ r.date if r._first else "" }}</td>
@@ -243,8 +243,8 @@ DANCER_BODY = """
     <td><a href="{{ url_for('competition', event=r.event_edition_id, source=r.source, division=r.division) }}">{{ r.division }}</a>
         {% if r.wsdc_division %}<small class="meta"><b>{{ r.wsdc_division }}</b></small>{% endif %}</td>
     <td>{{ r.round or "" }}</td><td>{{ role_tag(r.role) }}</td>
-    <td class="num">{{ r.points if r.points is not none else "" }}</td><td>{{ r.result or "" }}</td>
-    <td>{{ r.place or "" }}</td>
+    <td>{{ r.result or "" }}</td><td>{{ r.place or "" }}</td>
+    <td class="num">{{ r.points if r.points is not none else "" }}</td>
     <td>{{ dancer_link(r.partner_identity, r.partner_name) }}</td>
     <td class="marks">{% for j, m in r._marks.items() %}<span title="{{ j }}">{{ m }}</span>{{ " " if not loop.last }}{% endfor %}</td>
     <td>{% if r.source_url %}<a href="{{ r.source_url }}" target="_blank" rel="noopener">{{ r.source }}</a>{% else %}{{ r.source }}{% endif %}</td>

@@ -266,7 +266,7 @@ DANCER_BODY = """
         {% if r.wsdc_division %}<small class="meta"><b>{{ r.wsdc_division }}</b></small>{% endif %}</td>
     <td>{{ r.round or "" }}</td><td>{{ role_tag(r.role) }}</td><td>{{ r.result or "" }}</td>
     <td>{{ r.competitor_name or "" }}</td>
-    <td>{{ dancer_link(r.identity, r.identity) }}</td>
+    <td>{{ dancer_link(r.identity, identity_name(r.identity)) }}</td>
     <td class="notes">{{ r.reasons }}</td>
     <td>{% if r.source_url %}<a href="{{ r.source_url }}" target="_blank" rel="noopener">{{ r.source }}</a>{% else %}{{ r.source }}{% endif %}</td>
   </tr>
@@ -769,6 +769,13 @@ def dancer_link(identity, name):
     return Markup('<a href="%s">%s</a>') % (url_for("dancer", id=identity), name)
 
 
+def identity_name(identity):
+    """A dancer's name for an identity -- WSDC's registered name, or an
+    unresolved name as scraped -- else the identity itself."""
+    d = DANCERS_BY_ID.get(identity)
+    return d["name"] if d and d["name"] else identity
+
+
 def role_class(role):
     """CSS class colouring a role: leader blue, follower red, switch purple."""
     word = (role or "").split()[0].lower() if role else ""
@@ -786,7 +793,7 @@ def role_tag(role):
 def render_page(title, body_template=None, body=None, **ctx):
     if body is None:
         body = render_template_string(body_template, dancer_link=dancer_link, role_tag=role_tag,
-                                      role_class=role_class, **ctx)
+                                      role_class=role_class, identity_name=identity_name, **ctx)
     return render_template_string(LAYOUT, title=title, body=body)
 
 

@@ -373,6 +373,8 @@ def main():
                     "division": division,
                     "place": place,
                     "competitors": strip_tier_labels(r["name"]),
+                    # the page's own text, kept when a tier label was stripped from it ([148])
+                    "page_competitors": r["name"] if strip_tier_labels(r["name"]) != r["name"] else "",
                     "callback": callback,
                     "judge_marks": json.dumps(r["marks"]) if r["marks"] else "",
                     "source_url": url,

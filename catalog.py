@@ -74,7 +74,8 @@ DATASETS = {
         "event": STR, "event_year": INT,
         "event_date": DATE,  # the event's start date, from eepro's per-year listing pages
         "division": STR, "place": INT, "competitors": STR,
-        "callback": STR, "judge_marks": STR, "source_url": STR}),
+        "callback": STR, "judge_marks": STR, "source_url": STR,
+        "page_competitors": STR}),  # the page's text when a tier label was stripped from it ([138]/[148]), else blank
     "eepro_event_editions": ("02_intermediate", "eepro", {
         "native_event_id": STR, "event": STR, "event_year": INT, "event_date": DATE, "n_rows": INT,
         "n_competitors": INT, "divisions": LIST, "competitor_names": LIST, "source_url": STR}),
@@ -84,7 +85,8 @@ DATASETS = {
         "event": STR, "event_date": DATE, "division": STR, "division_type": STR, "round": STR, "role": STR,
         "place": INT, "competitors": STR, "callback": STR, "judge_marks": STR, "source_url": STR,
         "proam_amateur": STR,  # couple rows of PROAM_* contests: "leader"/"follower", the amateur's side
-        "alt_competitors": STR}),  # the round scoresheet's spelling, where it differs ([121]); same form as competitors
+        "alt_competitors": STR,  # the round scoresheet's spelling, where it differs ([121]); same form as competitors
+        "origin": STR}),  # where the row comes from when it isn't simply on the page ([148]); blank when it is
     "dc_event_editions": ("02_intermediate", "danceconvention", EDITIONS_BY_DATE),
     "dc_rejections": ("02_intermediate", "danceconvention", REJECTIONS),
 

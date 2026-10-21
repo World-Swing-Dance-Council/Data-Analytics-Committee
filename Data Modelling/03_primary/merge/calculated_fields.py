@@ -197,14 +197,16 @@ def main():
     for r in merged_rows:
         row = {col: r[src] for col, src in RESULTS_COLUMNS.items() if src}
         if r["round"] == "final" and (r["event_edition_id"], r["wsdc_division"], r["role"]) in sizes:
+            # the page's count stays; WSDC's larger one is noted ([148]; was the value, [119])
             info = json.loads(row["row_info"]) if row["row_info"] else {}
-            info.setdefault("result", {}).update(total_competitors_source="wsdc", page_count=row["total_competitors"])
+            info.setdefault("result", {}).update(
+                total_competitors_wsdc=sizes[(r["event_edition_id"], r["wsdc_division"], r["role"])])
             row["row_info"] = json.dumps(info, ensure_ascii=False, separators=(",", ":"))
-            row["total_competitors"] = sizes[(r["event_edition_id"], r["wsdc_division"], r["role"])]
         row["event_edition_name"] = names.get(r["event_edition_id"], r["event"])
         row["event_edition_date"] = starts.get(r["event_edition_id"]) or r["wsdc_event_date"]
         results.append(row)
-    print("  finals sized from WSDC's own count (scraped page lists fewer): %d" % len(sizes), flush=True)
+    print("  finals where WSDC records more finalists than the page lists (noted in row_info): %d" % len(sizes),
+          flush=True)
     dated = sum(1 for r in merged_rows if r["event_edition_id"] in starts)
     print("  event_edition_date: %d rows from a scraped start date, %d from WSDC's month, %d blank"
           % (dated, sum(1 for r in results if r["event_edition_date"]) - dated,

@@ -158,6 +158,21 @@ SHEETS = {}  # round_id -> [section dicts]
 ADDED = Counter()  # competitors added from scoresheets
 FILLED = Counter()  # hidden prelim names filled from a sheet
 ZEROED = Counter()  # page dancers given NO marks by a sheet that leaves them out
+# Where a row comes from when it isn't simply on the page (DECISIONS.md [148]), per
+# standing entry (elim round idx, role, name key, rank); reset for each contest.
+ORIGIN = {}
+SHEET_ONLY = "from the round's scoresheet only; the page doesn't list them ([121])"
+SHEET_NAMED = "name from the round's scoresheet; the page hides it ([121])"
+CARRIED = "not on the page for this round: carried forward from the round they reached ([51]/[65])"
+
+
+def origin_of(elim, role, name, rank, partner=None):
+    """The ORIGIN note for a standing entry, or its partner's, or ""."""
+    other = {"LEADER": "FOLLOWER", "FOLLOWER": "LEADER"}.get(role)
+    return (ORIGIN.get((elim, role, _key(name or ""), rank)) or
+            (ORIGIN.get((elim, other, _key(partner), rank)) if partner and other else None) or "")
+
+
 HIDDEN_CALLBACK = Counter()  # a round's one hidden called-back dancer given the sheet's one hidden callback's marks ([147])
 
 
@@ -405,8 +420,11 @@ def _couple_prelim(idx, sec, standing, known, extras, am):
             continue  # danced an earlier round on the page but not this one: a mismatch
         for role, name, partner in (("LEADER", lead, follow), ("FOLLOWER", follow, lead)):
             standing.append((idx, role, name, rank, partner, am))
+            ORIGIN[(idx, role, _key(name), rank)] = SHEET_ONLY
             known.add((role, _key(name)))
-            extras[(idx, role, _key(name))] = extra
+            # a hidden name's marks by place, as [147] does for one-dancer prelims -- by name
+            # alone one hidden couple's marks would land on every hidden couple
+            extras[(idx, role, _key(name), rank) if is_redacted(name) else (idx, role, _key(name))] = extra
         added += 2
     return added
 
@@ -456,9 +474,11 @@ def _individual_prelim(idx, sec, role, standing, known, extras, am):
         if hidden:  # the page hides a dancer at this rank: that's them -- take the sheet's name, as finals do
             e = standing[hidden[0]]
             standing[hidden[0]] = (e[0], e[1], name, e[3], e[4], e[5])
+            ORIGIN[(e[0], e[1], _key(name), e[3])] = SHEET_NAMED
             FILLED[role] += 1
         else:
             standing.append((idx, role, name, rank, None, role.lower() if am else ""))
+            ORIGIN[(idx, role, _key(name), rank)] = SHEET_ONLY
             added += 1
         known.add((role, _key(name)))
         extras[(idx, role, _key(name), rank) if is_redacted(name) else (idx, role, _key(name))] = extra
@@ -537,6 +557,7 @@ def complete_from_sheets(rounds, standing, extras):
                         elif len(at) == 1 and hidden and not is_redacted(name):
                             e = standing[hidden[0]]   # hidden name at this place: take the sheet's
                             standing[hidden[0]] = (e[0], e[1], name, e[3], e[4] if not is_redacted(e[4] or "x") else partner, e[5])
+                            ORIGIN[(e[0], e[1], _key(name), e[3])] = SHEET_NAMED
                             other = "FOLLOWER" if role == "LEADER" else "LEADER"
                             for i in by_place.get((0, other, place), []):  # the partner's entry names them too
                                 o = standing[i]
@@ -544,6 +565,7 @@ def complete_from_sheets(rounds, standing, extras):
                                     standing[i] = (o[0], o[1], o[2], o[3], name, o[5])
                         elif not at:
                             standing.append((0, role, name, place, partner, am))
+                            ORIGIN[(0, role, _key(name), place)] = SHEET_ONLY
                             added += 1
                         elif len(at) == 1 and not hidden:
                             # the page has one dancer at this place under another name. The
@@ -677,6 +699,7 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
     is_proam = div_type.startswith("PROAM_")
 
     standing = []  # (elim_round_idx, role, name, rank, partner_or_None, amateur_side)
+    ORIGIN.clear()
     for idx, rnd in enumerate(rounds):
         for rk in rnd["rankings"]:
             role = rk.get("competitorRole")
@@ -735,6 +758,7 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
                     "role": "switch", "place": rank, "competitors": name,
                     "callback": own_callback,
                     "judge_marks": "", "source_url": url,
+                    "origin": origin_of(elim, role, name, rank, partner),
                 })
             elif partner:
                 couple_key = (elim, rank, frozenset((name, partner)))
@@ -749,6 +773,7 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
                     "place": rank, "competitors": "%s and %s" % (leader, follower),
                     "callback": own_callback, "proam_amateur": am_side,
                     "judge_marks": "", "source_url": url,
+                    "origin": origin_of(elim, role, name, rank, partner),
                 }, round_idx, "LEADER", leader, extras, ("FOLLOWER", follower)))
             else:
                 rows_out.append(_apply_extras({
@@ -757,6 +782,7 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
                     "role": ROLE_WORD[role], "place": rank, "competitors": name,
                     "callback": own_callback,
                     "judge_marks": "", "source_url": url,
+                    "origin": origin_of(elim, role, name, rank, partner),
                 }, round_idx, ROLE_WORD[role], name, extras))
 
         for elim, role, name, rank, partner, am_side in carried_forward:
@@ -778,6 +804,7 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
                     "role": "switch", "place": 1, "competitors": name,
                     "callback": "Y",
                     "judge_marks": "", "source_url": url,
+                    "origin": "; ".join(x for x in (CARRIED, origin_of(elim, role, name, rank, partner)) if x),
                 })
             elif partner and div_type != "RANDOM_PARTNER":
                 # a fixed couple danced every round together: one couple row. A Jack
@@ -796,6 +823,7 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
                     "place": 1, "competitors": "%s and %s" % (leader, follower),
                     "callback": "Y", "proam_amateur": am_side,
                     "judge_marks": "", "source_url": url,
+                    "origin": "; ".join(x for x in (CARRIED, origin_of(elim, role, name, rank, partner)) if x),
                 }, round_idx, "LEADER", leader, extras, ("FOLLOWER", follower)))
             else:
                 if (role, _key(name)) in seen_dancers and not is_redacted(name):
@@ -807,6 +835,7 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
                     "role": ROLE_WORD[role], "place": 1, "competitors": name,
                     "callback": "Y",
                     "judge_marks": "", "source_url": url,
+                    "origin": "; ".join(x for x in (CARRIED, origin_of(elim, role, name, rank, partner)) if x),
                 }, round_idx, ROLE_WORD[role], name, extras))
 
 
@@ -849,6 +878,8 @@ def main():
         {"event": ev, "division": div, "reason": why, "source_url": u, "count": c}
         for (ev, div, why, u), c in sorted(rej.items())])
 
+    for r in rows_out:
+        r.setdefault("origin", "")
     catalog.save("dc_results", rows_out)
     print("competitors added from round scoresheets: %d" % sum(ADDED.values()), flush=True)
     print("hidden prelim names filled from sheets: %d" % sum(FILLED.values()), flush=True)

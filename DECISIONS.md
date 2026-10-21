@@ -5167,3 +5167,38 @@ dancers take their sheet line's marks (the semi's 1st: bib 379's), hidden rows
 with all-zero marks 527 -> 31 (those left were cut, and the zeros are theirs);
 13 rows' `alt_competitors` lose a hidden partner's borrowed name, which nothing
 used. `results` otherwise unchanged.
+
+**[148]** 2026-10-21 — **Show what the sources say; corrections and where a
+row came from go in `row_info`.** Todd asked where else the pipeline could
+keep the website's and scoresheets' values and note the conflicts. Three
+changes, none to any identity:
+  - **Synthesized rows are marked.** `dc_clean.py` records an `origin` on
+    each `dc_results` row that isn't simply on the page: carried forward
+    from the round the dancer reached ([51]/[65] -- the page lists a
+    finalist only in the final; their prelim and semi rows are rebuilt),
+    from the round's scoresheet only, or a name the scoresheet gives where
+    the page hides it ([121]). It reaches `row_info.source.method` (37,185
+    carried forward, 4,337 hidden names named by a scoresheet, 634
+    scoresheet-only), and scoring.dance's blurred names say so (76). The
+    Mélodie Paletta prelim rows of [141] were exactly such rows.
+  - **The page's own name text is kept** where `results` shows another:
+    `row_info.source.page_name` (a scoresheet's dancer, [141]; a TBD note
+    stripped, [144]) and `page_text` (eepro's text before a tier label was
+    stripped, [138]; `eepro_results` gains `page_competitors` to carry it).
+    A disqualification noted in a name is about the result (Todd), so it's
+    `row_info.result` -- "disqualified: the page notes a DQ", with the
+    page's text as `page_note` (13 rows).
+  - **The page's field size and ties stay.** [119] replaced
+    `total_competitors` with WSDC's count where WSDC records more finalists;
+    the page's count now stays and WSDC's is `result.total_competitors_wsdc`
+    (82 rows). [98]/[116]/[117] replaced a page tie with WSDC's order; the
+    tie now stays and the broken place is `result.tie_break_place` (6
+    rows), which [116]/[117] read in place of `place`.
+Also fixed: [147] keyed a hidden dancer's marks by place only for
+one-dancer prelims; `_couple_prelim` still keyed scoresheet-only hidden
+couples by the shared hidden name, and which of them got which marks
+depended on Python's set iteration order -- 13 rows changed marks between
+two identical runs. Keyed by place there too; two runs with different hash
+seeds now produce identical `dc_results`. The lookup app shows the
+tie-broken place, WSDC's finalist count, the page's name and a DQ in the
+Notes column, and origins once under each round's heading.

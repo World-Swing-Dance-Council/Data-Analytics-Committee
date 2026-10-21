@@ -571,9 +571,9 @@ def break_remaining_ties(rows):
                 if not (r["result_from_wsdc"] and str(r.get("wsdc_result") or "").isdigit())]
         free = sorted(set(range(p, p + len(members))) - set(placed))
         for r in left:
-            if free and r["place"] != free[0]:
-                II.section(r, "result", method="rest of a tie WSDC broke ([116])", page_place=r["place"])
-                r["place"] = free[0]
+            if free and (r["row_info"].get("result", {}).get("tie_break_place") or r["place"]) != free[0]:
+                II.section(r, "result", method="tied on the page; the rest of a tie WSDC broke ([116])",
+                           tie_break_place=free[0])
                 moved += 1
     return moved + break_ties_by_partner(groups)
 
@@ -598,22 +598,25 @@ def break_ties_by_partner(groups):
     repeated = {k[:3] for k, n in seen.items() if n > 1 or not k[4] or set(k[4]) <= set("* ")}
     other = {"leader": "follower", "follower": "leader"}
     moved = 0
+
+    def eff(x):  # a tie WSDC broke keeps the page's place; the broken one is in row_info ([148])
+        return x["row_info"].get("result", {}).get("tie_break_place") or x["place"]
     for (source, event, division, role, p), members in groups.items():
         if (len(members) < 2 or role not in other or (source, event, division) in repeated
-                or len({r["place"] for r in members}) == len(members)):
+                or len({eff(r) for r in members}) == len(members)):
             continue
         new = {}
         for r in members:
             partner = by_name.get((source, event, division, other[role], r.get("partner_name")))
             if (partner and partner.get("partner_name") == r["raw_name"]
-                    and partner["place"] is not None and p <= int(partner["place"]) < p + len(members)):
-                new[id(r)] = int(partner["place"])
+                    and eff(partner) is not None and p <= int(eff(partner)) < p + len(members)):
+                new[id(r)] = int(eff(partner))
         if len(set(new.values())) != len(new):
             continue
         for r in members:
-            if id(r) in new and r["place"] != new[id(r)]:
-                II.section(r, "result", method="tied; takes their partner's place ([117])", page_place=r["place"])
-                r["place"] = new[id(r)]
+            if id(r) in new and eff(r) != new[id(r)]:
+                II.section(r, "result", method="tied on the page; their partner's place breaks it ([117])",
+                           tie_break_place=new[id(r)])
                 moved += 1
     return moved
 
@@ -659,8 +662,9 @@ def merge_wsdc_source(merged_out, wsdc_index, wsdc_names, wsdc_finals):
             tied = tie_size[(r["source"], r["event_edition_id"], r["raw_division"], r["round"], r["role"], own_place)]
             if (own_has_place and wsdc_place.isdigit() and tied > 1
                     and int(own_place) < int(wsdc_place) <= int(own_place) + tied - 1):
-                r["place"] = int(wsdc_place)  # WSDC broke a scraped tie
-                II.section(r, "result", method="wsdc broke a tie on the page ([98])", page_place=own_place)
+                # WSDC broke a tie on the page: the page's tie stays, WSDC's place is noted ([148])
+                II.section(r, "result", method="tied on the page; WSDC breaks the tie ([98])",
+                           tie_break_place=int(wsdc_place))
             elif own_has_place and wsdc_place.isdigit() and int(own_place) != int(wsdc_place):
                 # the page's place stays -- it's where they finished in the final; WSDC's
                 # (its points placing, which can skip ineligible dancers) goes in row_info

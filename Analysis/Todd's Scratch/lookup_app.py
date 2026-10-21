@@ -488,7 +488,7 @@ def load_rounds(edition, source, division):
                 r["_marks"] = {"(unreadable)": r["judge_marks"]}
             info = json.loads(r["row_info"]) if r.get("row_info") else {}
             r["_note"] = row_cell_note(info)
-            for sec in ("role", "round"):
+            for sec in ("role", "round", "source"):
                 if info.get(sec, {}).get("method"):
                     shared["%s: %s" % (sec, info[sec]["method"])] += 1
             judges += [j for j in r["_marks"] if j not in judges]
@@ -792,10 +792,17 @@ def row_cell_note(info):
     res = info.get("result", {})
     if res.get("wsdc_place") and str(res["wsdc_place"]).isdigit():
         out.append("WSDC place %s" % res["wsdc_place"])
-    if res.get("method") and "disagree" not in res["method"]:
-        out.append(res["method"] + (" (page %s)" % res["page_place"] if res.get("page_place") else ""))
-    if res.get("total_competitors_source"):
-        out.append("field size from WSDC (page %s)" % res.get("page_count"))
+    if res.get("tie_break_place"):
+        out.append("%s: %s" % (res.get("method", "tie broken"), res["tie_break_place"]))
+    elif res.get("method") and "disagree" not in res["method"]:
+        out.append(res["method"] + (" (\"%s\")" % res["page_note"] if res.get("page_note") else ""))
+    if res.get("total_competitors_wsdc"):
+        out.append("WSDC records %s finalists" % res["total_competitors_wsdc"])
+    src = info.get("source", {})
+    if src.get("page_name"):
+        out.append("page: %s" % src["page_name"])
+    if src.get("page_text"):
+        out.append("page: %s" % src["page_text"])
     alts = info.get("identity", {}).get("alternatives")
     if alts:
         out.append("may be " + ", ".join("%s (%s)" % (identity_name(a["wscid"]), ", ".join(
@@ -819,9 +826,13 @@ def row_notes(row_info):
         out.append("WSDC place %s" % res["wsdc_place"])
     if res.get("page_place"):
         out.append("page place %s" % res["page_place"])
-    if res.get("total_competitors_source"):
-        out.append("field size from WSDC (page %s)" % res.get("page_count"))
-    for name in ("result", "role", "round"):
+    if res.get("tie_break_place"):
+        out.append("tie broken: %s" % res["tie_break_place"])
+    if res.get("total_competitors_wsdc"):
+        out.append("WSDC records %s finalists" % res["total_competitors_wsdc"])
+    if row_info.get("source", {}).get("page_name"):
+        out.append("page: %s" % row_info["source"]["page_name"])
+    for name in ("result", "role", "round", "source"):
         method = row_info.get(name, {}).get("method")
         if method:
             out.append("%s: %s" % (name, method))

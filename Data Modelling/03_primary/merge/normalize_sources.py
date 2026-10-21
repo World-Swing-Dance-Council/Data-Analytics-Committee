@@ -986,6 +986,7 @@ def main():
             couple_key = "%s:%d" % (source, n_couples)
             positional = collide and len(slots) == len(printed_pos) and not PRO_AM_RE.search(row.get("division") or "")
             for idx, (bucket, level, role, place, raw_name, callback, partner_raw_name, *side) in enumerate(slots):
+                page_raw = raw_name
                 raw_name, partner_raw_name = strip_name_note(raw_name), strip_name_note(partner_raw_name)  # [144]
                 page_name = None
                 if source == "danceconvention":  # the scoresheet's dancer, where only they are backed ([141])
@@ -1054,6 +1055,20 @@ def main():
                     "proam_side": side[0] if side else "",
                 })
                 rec = all_rows[-1]  # how role and round were inferred, when they were ([145])
+                # what the page itself says, where we show something else ([148])
+                if row.get("origin"):
+                    II.section(rec, "source", method=row["origin"])
+                if row.get("page_competitors"):
+                    II.section(rec, "source", page_text=row["page_competitors"])
+                if page_raw != raw_name and not page_name:
+                    if re.search(r"\bdq\b", page_raw or "", re.I):  # a disqualification is about the result ([148])
+                        II.section(rec, "result", method="disqualified: the page notes a DQ ([144])", page_note=page_raw)
+                    else:
+                        II.section(rec, "source", page_name=page_raw)
+                if page_name:
+                    II.section(rec, "source", page_name=page_name)
+                if source == "scoringdance" and is_redacted(page_raw or ""):
+                    II.section(rec, "source", method="blurred on the page ([137])")
                 if row.get("role_source") and rec["role"]:
                     II.section(rec, "role", method=row["role_source"])
                 elif side and side[0] and not proam_am_role(row.get("division") or ""):

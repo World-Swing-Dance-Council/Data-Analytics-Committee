@@ -712,6 +712,30 @@ def alt_fallback(identity, raw_name, alt, aliases):
     return identity
 
 
+# A judges' or organiser's note typed into a name field (DECISIONS.md [144]): a
+# disqualification ("guigo sortica (dq)", "lauren anikis *dq", "dq age - matteo
+# bernardi", "hailey toro v-too many weight support moves dq - blue jeans w/o
+# approval") or a placeholder ("TBD Murmylo"). Todd: the DQ isn't worth keeping --
+# strip it and resolve the name; an entry with no dancer in it ("DQ", "tbd",
+# "651 - DQ - Registration Error") is a hidden name.
+NOTE_RE = re.compile(r"\b(dq|tbd|tba)\b", re.I)
+NOT_A_NAME = {"dq", "tbd", "tba", "registration", "error", "age"}
+HIDDEN_NAME = "******* *******"
+
+
+def strip_name_note(name):
+    """The dancer's name without a DQ/TBD note; HIDDEN_NAME when no dancer is
+    left; the name unchanged when it carries no note."""
+    if not name or not NOTE_RE.search(name):
+        return name
+    for part in re.split(r"\s+-\s+|\s+v-|[()*]", name):
+        words = [w for w in re.findall(r"[^\W\d_][\w'.-]*", part) if w.lower() not in NOT_A_NAME]
+        if words and not re.search(r"\d", part) and len(words) <= 4 and \
+                len(words) == len(part.split()) - sum(1 for w in part.split() if w.lower() in NOT_A_NAME):
+            return " ".join(words)
+    return HIDDEN_NAME
+
+
 ALIAS_INFO = {}   # norm_name -> (method, n_votes), from dancer_aliases
 EVENT_VOTES = {}  # (source, native_id, norm_name) -> [identity_votes rows]
 CANDIDATES = {}   # contested norm_name -> its candidate wscids, from dancer_aliases_conflicts
@@ -924,6 +948,7 @@ def main():
             couple_key = "%s:%d" % (source, n_couples)
             positional = collide and len(slots) == len(printed_pos) and not PRO_AM_RE.search(row.get("division") or "")
             for idx, (bucket, level, role, place, raw_name, callback, partner_raw_name, *side) in enumerate(slots):
+                raw_name, partner_raw_name = strip_name_note(raw_name), strip_name_note(partner_raw_name)  # [144]
                 page_name = None
                 if source == "danceconvention":  # the scoresheet's dancer, where only they are backed ([141])
                     def sheet_for(name):

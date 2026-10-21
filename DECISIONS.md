@@ -5061,3 +5061,22 @@ is Magdalena Bosiacka (16606); Elena Afonasova and Yelena Fedotova are
 different people (one Swing & Snow 2021 prelim row keeps 16633: its
 scoresheet itself names Yelena Fedotova). Unresolved scraped rows 57,983 ->
 57,677.
+
+**[144]** 2026-10-21 — **DQ and TBD notes stripped from names; an entry with
+no dancer is a hidden name.** Fifteen scraped names carried a note typed
+into the name field -- 14 eepro, 1 scoring.dance: a disqualification
+("guigo sortica (dq)", "lauren anikis *dq", "Lionel Hebert (DQ)", "dq age -
+matteo bernardi", "hailey toro v-too many weight support moves dq - blue
+jeans w/o approval"), a placeholder ("TBD Murmylo", "tbd"), or no dancer at
+all ("DQ", "651 - DQ - Registration Error"); each was its own `n:` identity.
+Todd: the DQ isn't worth recording -- strip it and resolve the name, and
+treat an entry with no dancer as redacted. `normalize_sources.py`'s
+`strip_name_note()`, applied to every name and partner name before it is
+resolved: a name with "dq"/"tbd"/"tba" in it keeps the first segment that
+is a plain name (split on " - ", " v-", brackets and "*"; no digits, the
+note words dropped); none left -> the shared hidden-name placeholder, so
+`redacted`. Effect: 9 dancers resolve (Guigo Sortica, Caroline Skaar, Angie
+Bryan and Benjamin Plante at Phoenix 4th of July 2025; Lauren Anikis,
+Lionel Hebert, Hailey Toro, Matteo Bernardi, Mikele Da Silva Bois); 5
+entries become `redacted`; "TBD Murmylo" is "Murmylo", unresolved.
+Unresolved scraped rows 56,946 -> 56,932.

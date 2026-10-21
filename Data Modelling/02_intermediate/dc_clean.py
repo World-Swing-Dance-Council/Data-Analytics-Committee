@@ -158,6 +158,7 @@ SHEETS = {}  # round_id -> [section dicts]
 ADDED = Counter()  # competitors added from scoresheets
 FILLED = Counter()  # hidden prelim names filled from a sheet
 ZEROED = Counter()  # page dancers given NO marks by a sheet that leaves them out
+HIDDEN_CALLBACK = Counter()  # a round's one hidden called-back dancer given the sheet's one hidden callback's marks ([147])
 
 
 def load_sheets():
@@ -460,12 +461,22 @@ def _individual_prelim(idx, sec, role, standing, known, extras, am):
             standing.append((idx, role, name, rank, None, role.lower() if am else ""))
             added += 1
         known.add((role, _key(name)))
-        extras[(idx, role, _key(name))] = extra
+        extras[(idx, role, _key(name), rank) if is_redacted(name) else (idx, role, _key(name))] = extra
+    # the one hidden dancer called back on the sheet and the one on the page are the same
+    # dancer; with two or more there's no telling which is which, so none get marks ([147])
+    sheet_hidden = [c for c in comps if is_redacted(c["name"]) and c["result"] == "callback"]
+    # a dancer called back here is one eliminated in a LATER round (standing is cumulative);
+    # their row for this round is carried forward with place 1 ([51])
+    page_hidden = [s for s in standing if s[0] < idx and s[1] == role and is_redacted(s[2])]
+    if len(sheet_hidden) == 1 and len(page_hidden) == 1:
+        extras[(idx, role, _key(page_hidden[0][2]), 1)] = _extra(sheet_hidden[0])
+        HIDDEN_CALLBACK[role] += 1
     no = _no_mark(sec) if sec.get("omits_no_marks") and not unresolved else None
     if no:  # every line not called back is accounted for: the dancers cut here still unmatched were left off
         zero = json.dumps(no, ensure_ascii=False)
         for s in standing:
-            if s[0] == idx and s[1] == role and _key(s[2]) not in matched and (idx, role, _key(s[2])) not in extras:
+            if (s[0] == idx and s[1] == role and _key(s[2]) not in matched and (idx, role, _key(s[2])) not in extras
+                    and not is_redacted(s[2])):  # a hidden page dancer can't be matched by name -- not "left off" ([147])
                 extras[(idx, role, _key(s[2]))] = {"judge_marks": zero}
                 ZEROED[role] += 1
     return added
@@ -615,7 +626,9 @@ def _apply_extras(row, round_idx, role_word, name, extras, fallback=None):
     role_key = {"leaders": "LEADER", "followers": "FOLLOWER"}.get(role_word, role_word)
 
     def get(role, who):  # a final's marks are per place: one dancer can place twice
-        return extras.get((round_idx, role, _key(who), row["place"]) if round_idx == 0 else
+        # -- and so are a hidden dancer's in any round: every hidden name is the same
+        # placeholder, so by name alone one's marks would land on all of them ([147])
+        return extras.get((round_idx, role, _key(who), row["place"]) if round_idx == 0 or is_redacted(who) else
                           (round_idx, role, _key(who)))
     e = get(role_key, name)
     if fallback:  # a couple row: alternate spellings for both partners, "leader and follower"
@@ -840,6 +853,8 @@ def main():
     print("competitors added from round scoresheets: %d" % sum(ADDED.values()), flush=True)
     print("hidden prelim names filled from sheets: %d" % sum(FILLED.values()), flush=True)
     print("dancers given NO marks (left off a no-votes sheet): %d" % sum(ZEROED.values()), flush=True)
+    print("hidden called-back dancers given their sheet line's marks (DECISIONS.md [147]): %d"
+          % sum(HIDDEN_CALLBACK.values()), flush=True)
 
     # one row per distinct event instance (native id = the numeric eventId)
     editions = OrderedDict()

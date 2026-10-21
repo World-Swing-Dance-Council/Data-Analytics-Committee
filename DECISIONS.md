@@ -5140,3 +5140,30 @@ place differing, a tie broken, field size from WSDC, possible other
 identities) and the round's shared role/round notes once under its heading;
 and the WSDC's-record section lists role, points and competitor, by points
 then place.
+
+**[147]** 2026-10-21 — **Hidden danceconvention dancers' marks matched by place,
+never by name; hidden dancers are never zero-filled.** Todd: always check the
+scoresheet. Wild Wild Westie 2022's All-Stars semi had a hidden leader
+("******* *******") 1st with no marks; its prelim hidden leaders had all-zero
+marks. The scoresheets hide the same dancers but keep their bibs: semi leaders
+379 (called back: 10, 10, 10, 4.2, 10) and 163 (cut); prelim leaders 379 and
+163, both called back with mostly 10s. Two faults in `dc_clean.py`, both from
+every hidden name being the same placeholder:
+  - [124]'s "a sheet that leaves out dancers with no marks" gives NO from every
+    judge to each page dancer of the round it can't match to a sheet line --
+    and a hidden page dancer can never be matched by name, so hidden dancers
+    who were called back got zeros (527 hidden prelim/semi rows were all
+    zeros). Hidden page dancers are now never zero-filled.
+  - a hidden sheet line's marks were stored by name, so one hidden dancer's
+    marks could land on every hidden row in the round. They're now stored by
+    place, as finals' are ([125]), and looked up by place for a hidden row in
+    any round.
+And the one hidden dancer called back in a round on the sheet is the one
+hidden dancer on the page called back there -- a dancer eliminated in a later
+round, whose row here is carried forward at place 1 ([51]) -- so they take its
+marks; with two or more hidden on either side nothing is assigned. Effect: 627
+`dc_results` rows, all hidden dancers', change marks: 51 called-back hidden
+dancers take their sheet line's marks (the semi's 1st: bib 379's), hidden rows
+with all-zero marks 527 -> 31 (those left were cut, and the zeros are theirs);
+13 rows' `alt_competitors` lose a hidden partner's borrowed name, which nothing
+used. `results` otherwise unchanged.

@@ -5202,3 +5202,88 @@ two identical runs. Keyed by place there too; two runs with different hash
 seeds now produce identical `dc_results`. The lookup app shows the
 tie-broken place, WSDC's finalist count, the page's name and a DQ in the
 Notes column, and origins once under each round's heading.
+
+**[149]** 2026-10-21 — **danceconvention is built from the round scoresheets
+first, the results page second.** Todd: "First build from the pdf, then only
+backfill if/when necessary." Every danceconvention event has scoresheets; a
+round's sheet lists everyone who danced it, by bib, with every judge's mark,
+callbacks and alternates, from the scoring system -- the page lists each
+dancer once, at the round they went out in, and is where the hand-made errors
+were ([141]'s Wild Wild Westie 2022). New `02_intermediate/dc_clean_sheets.py`
+builds each contest; `dc_clean.py` runs it (its `main()` takes a
+`CONTEST_BUILDER`; `process_contest()` still reads the page), so the pipeline
+command and `dc_rejections`/`dc_event_editions` are unchanged. Per round:
+  - **Rows come from the sheet** (74,330 of 84,698): callback Y/A1../N and
+    marks from the sheet; a final's place from the sheet; advanced = called
+    back, or on the next round's sheet by bib (a promoted alternate).
+  - **Each sheet line is matched to the page's row**, one-to-one: (0) its bib
+    -- or, from a couple final, a partner's sheet name -- was matched to a page
+    dancer in a later round (30,563; bibs are stable within a contest: 4 of
+    33,602 dancers had two; never relied on across contests); (1) the same
+    name(s), both partners of a couple; (2) the most alike names, advanced
+    alike; (2b) a couple sharing one partner, each the other's only candidate
+    (1,301: the page and sheet disagree on the other partner); (2c) one dancer
+    a line with the same first name, each the other's only candidate (342:
+    a changed surname -- Jade Ruiz / Jade Bryan, Olesya Ulanova / Yarosh);
+    (3) a final's place; (4) hidden dancers, advanced alike, in turn.
+  - **The page decides names** ([124]: identities, WSDC matching and aliases
+    are built on page spellings): a matched row keeps the page's name, the
+    sheet's in new `sheet_competitors` (7,471) and, Latin-lettered, in
+    `alt_competitors` ([121]'s fallback); the sheet names only a dancer the
+    page hides or doesn't list (a Cyrillic one transliterated, its text in
+    `sheet_competitors`). **The page decides a cut dancer's place** in a
+    prelim/semi (the sheet prints none). Where the page's callback or a
+    final's place differs, the sheet's stands and the page's is kept:
+    `page_callback` (296; mostly N on the page, called back or dancing the
+    next round on the sheet -- Todd: the sheet's wins) and `page_place` (232).
+  - **The page backfills** what the sheet lacks, each with its `origin`: a
+    sheet that leaves out dancers with no marks ([124], 6,429); dancers tied
+    for the round's last place, not on the sheet -- registered, likely didn't
+    dance (1,804; Moscow Westie Fest 2025 lists 73 prelim followers, its sheet
+    53); unexplained (263); carried forward, not on this round's sheet (808).
+    Sheet-only dancers get rows (1,194; Todd: yes, with a note -- `origin`,
+    which reaches `row_info.source.method`).
+  - **Left to the page as dc_clean.py makes it:** rounds with no parsed sheet
+    (23), switch/team contests (42), rounds the page splits by role and the
+    sheet scores as couples (2), and a final whose sheet places no one
+    (Simply Adelaide 2024: a prelim's callback sheet -- the page's lone round
+    is labelled a final; to look at separately).
+`row_info` gains `result.page_place`, `result.page_callback` and
+`source.sheet_text`; the lookup app shows them in Notes. `dancer_identity`'s
+name check ([127]: both names in one competition, so two people) skips
+sheet-only rows -- they can be a page dancer under another name the build
+couldn't pair; counting them dropped 20+ name-change aliases (Ashley Daniels /
+Snow, Beth Farinha / Cronin). Against the page-first build: `dc_results`
+83,529 -> 84,698 rows; in `results`, danceconvention rows with judge marks
+97,913 -> 101,941, unresolved 14,771 -> 14,151, nameless 181 -> 7, WSDC
+finalists with no scraped row 135,502 -> 135,463 (none lost; NZ Open 2015's
+finals list 5 couples on the page, 15 on the sheet), no other source's
+identities changed, points unchanged. A side-by-side comparison before the
+switch (82,950 rows paired): names never changed, marks never lost, 82
+couples-prelim rows' marks corrected (the old build zero-filled or shifted
+them).
+
+**[150]** 2026-10-21 — **The scoresheet parser reads finals whose header it
+misread.** Three finals were linked to sheets that placed no one ([149]); two
+were real final sheets the column parser misread: judges' initials printed
+too tight to separate ("LCEMCPF EKMDSZS NW", Best Of The Best 2025), run into
+the placement matrix ("KMSKMMARAS1-11-21-3...", Swing Dance Mania), or a
+judge's "initials" a 6-letter first name ("Miguel", NZ Open 2015). The judge
+scan stopped short, the sheet read as a prelim with no judges, and with no
+judges nothing failed it -- "ok", with places like "4 - - 1". Pro-Am finals
+scored one dancer a line (not the leader / data / follower three) failed
+outright ("row-pattern"). `dc_scores_clean.py` now retries a finals header
+("1-1" in it) that failed or read with no judges, by position: the judges are
+the legend lines above whose first words joined spell the header's text
+before "1-1"; N is the number of data lines (checked against "1-1..1-N" where
+it reads); each data line's cells are the words right of the first judge
+column, on it and the lines beside it (a tally printed "4" above "(17)"),
+grouped where they overlap, bracketed totals joining the nearest cell; words
+are split at a narrower gap there (pdfplumber x_tolerance 1.5: marks "16"
+"19" came out "1619"). It's kept only if every mark is 1..N and the places
+run 1..N. A prelim header read with no judges and leftover columns now fails
+("header-misread") instead of passing. Failed sections 70 -> 18: 54
+recovered (about 40 Pro-Am finals; NZ Open 2015's finals; Austin Rocks, Best
+Of The Best 2025/2026), 588 more sheet lines, ~3,800 more marks; no other
+parsed row changed. Spot-checked against the page: NZ 2015 J&J Novice, KIWI
+fest 2014 Pro-Am, Asia WCS Open 2024 Pro-Am agree place for place.

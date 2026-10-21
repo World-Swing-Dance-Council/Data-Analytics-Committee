@@ -1031,10 +1031,15 @@ def main():
             couple = split_couple(row.get("competitors") or "")
             year = str(row.get("event_date") or row.get("event_year") or "")[:4]
             comp = (source, native_id, row.get("division"), row.get("round"))
+            # a danceconvention row only the round's scoresheet has can be a page dancer
+            # under another name (a changed surname the build couldn't pair), so it
+            # isn't evidence that two names are two people ([149])
+            sheet_only = "scoresheet only" in (row.get("origin") or "")
             for name in (couple if couple else [norm_name(row.get("competitors") or "")]):
                 if name and not is_redacted(name):
-                    name_comps[name].add(comp)
-                    comp_names[comp].add(name)
+                    if not sheet_only:
+                        name_comps[name].add(comp)
+                        comp_names[comp].add(name)
                     if year.isdigit():
                         name_years[name].add(int(year))
 

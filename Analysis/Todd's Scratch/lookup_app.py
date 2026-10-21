@@ -815,11 +815,15 @@ def row_cell_note(info):
         out.append(res["method"] + (" (\"%s\")" % res["page_note"] if res.get("page_note") else ""))
     if res.get("total_competitors_wsdc"):
         out.append("WSDC records %s finalists" % res["total_competitors_wsdc"])
+    if res.get("page_callback"):
+        out.append("page callback %s" % res["page_callback"])
     src = info.get("source", {})
     if src.get("page_name"):
         out.append("page: %s" % src["page_name"])
     if src.get("page_text"):
         out.append("page: %s" % src["page_text"])
+    if src.get("sheet_text"):
+        out.append("scoresheet: %s" % src["sheet_text"])
     alts = info.get("identity", {}).get("alternatives")
     if alts:
         out.append("may be " + ", ".join("%s (%s)" % (identity_name(a["wscid"]), ", ".join(
@@ -843,12 +847,16 @@ def row_notes(row_info):
         out.append("WSDC place %s" % res["wsdc_place"])
     if res.get("page_place"):
         out.append("page place %s" % res["page_place"])
+    if res.get("page_callback"):
+        out.append("page callback %s" % res["page_callback"])
     if res.get("tie_break_place"):
         out.append("tie broken: %s" % res["tie_break_place"])
     if res.get("total_competitors_wsdc"):
         out.append("WSDC records %s finalists" % res["total_competitors_wsdc"])
     if row_info.get("source", {}).get("page_name"):
         out.append("page: %s" % row_info["source"]["page_name"])
+    if row_info.get("source", {}).get("sheet_text"):
+        out.append("scoresheet: %s" % row_info["source"]["sheet_text"])
     for name in ("result", "role", "round", "source"):
         method = row_info.get(name, {}).get("method")
         if method:

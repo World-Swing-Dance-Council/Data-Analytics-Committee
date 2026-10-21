@@ -529,6 +529,151 @@ def _find_legend(all_lines, h, judge_tokens, same_page):
     return None, None, [], None, None
 
 
+def _matrix_n(text):
+    """N when `text` ends with the run-together placement-matrix header
+    "1-11-21-3...1-N", else 0 (the largest such N)."""
+    best, run = 0, ""
+    for n in range(1, 300):
+        run += "1-%d" % n
+        if len(run) > len(text):
+            break
+        if text.endswith(run):
+            best = n
+    return best
+
+
+def _parse_finals_by_position(pdf_id, si, all_lines, h, end, meta):
+    """A finals sheet whose header the column parser misreads ([150]): judges'
+    initials run together with each other and the placement matrix
+    ("KMSKMMARAS1-11-21-3...", Swing Dance Mania; "LCEMCPF EKMDSZS NW",
+    Best Of The Best 2025) or a judge's "initials" are a 6-letter first name
+    ("Miguel", NZ Open 2015). Rebuilt without the header's columns: the judges
+    from the legend lines above it, whose first words joined spell the header's
+    text before "1-1"; N from the data lines (bib under "#"; checked against the
+    "1-1..1-N" header where it reads); and each data line's cells from the words
+    right of the first judge column, on it and on the lines next to it (a tally
+    printed over two lines), grouped where they overlap: K marks, N tally cells,
+    the result. Left of that is the dancer's name (one dancer a line: a Pro-Am
+    final by role), or else the couple's are the lines above and below. Returns
+    None when the sheet doesn't read this way, so the caller's own result stands."""
+    words = all_lines[h]["words"]
+    if len(words) < 3:
+        return None
+    toks = [w["text"] for w in words[2:]]
+    labels = 0
+    while toks and not re.search(r"[\d-]", toks[-1]):
+        toks.pop()
+        labels += 1
+    joined = "".join(toks)
+    if not labels or "1-1" not in joined:
+        return None
+    N_header = _matrix_n(joined)  # 0 when the two-digit labels come out scrambled
+    judge_text = joined[:joined.index("1-1")]
+    if not judge_text:
+        return None
+    page = all_lines[h]["page"]
+    legend = None
+    for n_desc in range(1, 5):
+        cand_end = h - n_desc
+        for K in range(1, 16):
+            start = cand_end - K
+            if start < 0 or any(all_lines[i]["page"] != page or not all_lines[i]["words"] for i in range(start, cand_end)):
+                break
+            firsts = [all_lines[i]["words"][0]["text"] for i in range(start, cand_end)]
+            if "".join(firsts) == judge_text:
+                legend = (start, cand_end, firsts)
+                break
+            if len("".join(firsts)) > len(judge_text):
+                break
+        if legend:
+            break
+    if not legend:
+        return None
+    start, legend_end, initials = legend
+    K = len(initials)
+    judge_names = [" ".join(w["text"] for w in all_lines[i]["words"][1:]) for i in range(start, legend_end)]
+    title_line = all_lines[start - 2] if start >= 2 and all_lines[start - 2]["page"] == page else None
+    event_line = all_lines[start - 1] if start >= 1 and all_lines[start - 1]["page"] == page else None
+
+    # rows: a data line starts with the bib under "#"; every other line (a couple's
+    # names, or a tally cell printed over two lines -- "4" above, "(17)" below)
+    # belongs to the data line nearest it. Words right of the header's first judge
+    # column are cells, one per column of words whose extents overlap.
+    bib_x = words[0]["x0"]
+    boundary = words[2]["x0"] - 3
+    body, pages_seen = [], {page}
+    for i in range(h + 1, end):
+        l = all_lines[i]
+        pages_seen.add(l["page"])
+        ws = l.get("fine") or l["words"]
+        if not ws or ws[0]["text"] == "#" or ws[0]["text"].lower() in FOOTER_EXACT:
+            continue
+        top = sum(w["top"] for w in ws) / len(ws)
+        is_data = ws[0]["text"].isdigit() and abs(ws[0]["x0"] - bib_x) < 15 and ws[0]["x1"] < boundary
+        body.append({"page": l["page"], "top": top, "words": ws, "data": is_data, "rows": []})
+    data = [b for b in body if b["data"]]
+    N = len(data)
+    if not N or (N_header and N_header != N):
+        return None
+    gaps = sorted(b["top"] - a["top"] for a, b in zip(data, data[1:]) if a["page"] == b["page"])
+    reach = 0.6 * gaps[len(gaps) // 2] if gaps else 40
+    for b in body:
+        if not b["data"]:  # lines further off (the next section's title and legend) are dropped
+            near = min((d for d in data if d["page"] == b["page"]), key=lambda d: abs(d["top"] - b["top"]), default=None)
+            if near is not None and abs(near["top"] - b["top"]) <= reach:
+                near["rows"].append(b)
+    tail = K + N + 1
+    entries = []
+    for d in data:
+        cells = []
+        right = [w for l in [d] + d["rows"] for w in l["words"] if w["x0"] >= boundary]
+        for w in sorted([w for w in right if not w["text"].startswith("(")], key=lambda w: w["x0"]):
+            if cells and w["x0"] < cells[-1]["x1"]:
+                cells[-1]["words"].append(w)
+                cells[-1]["x1"] = max(cells[-1]["x1"], w["x1"])
+            else:
+                cells.append({"x0": w["x0"], "x1": w["x1"], "words": [w]})
+        for w in right:  # a bracketed tie-break total, printed under its count: that cell
+            if w["text"].startswith("(") and cells:
+                mid = (w["x0"] + w["x1"]) / 2
+                min(cells, key=lambda c: abs((c["x0"] + c["x1"]) / 2 - mid))["words"].append(w)
+        if len(cells) != tail:
+            return None
+        vals = []
+        for c in cells:
+            own = [w for w in c["words"] if w in d["words"]]
+            plain = [w for w in c["words"] if not w["text"].startswith("(")]
+            vals.append((own or plain or c["words"])[0]["text"])
+        name = " ".join(w["text"] for w in d["words"][1:] if w["x0"] < boundary)
+        above = [r for r in d["rows"] if r["top"] < d["top"]]
+        below = [r for r in d["rows"] if r["top"] > d["top"]]
+        leader = " ".join(w["text"] for r in above for w in r["words"] if w["x0"] < boundary)
+        follower = " ".join(w["text"] for r in below for w in r["words"] if w["x0"] < boundary)
+        if name:
+            leader = follower = ""
+        elif not leader or not follower:
+            return None
+        entries.append({"bib": int(d["words"][0]["text"]), "name": name, "leader_name": leader, "follower_name": follower,
+                        "judge_vals": vals[:K], "matrix_vals": vals[K:K + N], "result_raw": vals[-1], "remarks_raw": ""})
+    info = {"judge_tokens": [(x, None) for x in initials], "matrix_tokens": [("1-%d" % n, None) for n in range(1, N + 1)]}
+    if len(entries) != N or _validate_finals(entries, info):
+        return None
+    comp_rows, mark_rows = _build_finals_output(pdf_id, si, meta, entries, info, judge_names)
+    for c, e in zip(comp_rows, entries):
+        if e["name"]:  # one dancer a line
+            c["name_raw"], c["leader_name"], c["follower_name"] = e["name"], "", ""
+    round_row = dict(meta)
+    round_row.update({
+        "pdf_id": pdf_id, "section_index": si,
+        "section_title_raw": _line_text(title_line), "event_name_raw": _line_text(event_line),
+        "score_legend_raw": _line_text(all_lines[legend_end]),
+        "judge_count": K, "judges": "|".join("%s=%s" % (jt, jn) for jt, jn in zip(initials, judge_names)),
+        "n_competitors": N, "n_pages": len(pages_seen), "omits_no_marks": 0,
+        "parse_status": "ok", "fail_reason": "", "judge_names_listed": True,
+    })
+    return {"round_row": round_row, "comp_rows": comp_rows, "mark_rows": mark_rows}
+
+
 def _parse_section(pdf_id, si, all_lines, h, end, meta):
     info = parse_header_line(all_lines[h]["words"])
     if info is None:
@@ -603,6 +748,17 @@ def _parse_section(pdf_id, si, all_lines, h, end, meta):
         if fail_reason is None:
             comp_rows, mark_rows = _build_prelim_output(pdf_id, si, meta, rows, info, judge_names, n_comp)
 
+    header_text = "".join(w["text"] for w in all_lines[h]["words"])
+    if "1-1" in header_text and (fail_reason is not None or K == 0 or info["layout"] != "finals"):
+        by_position = _parse_finals_by_position(pdf_id, si, all_lines, h, end, meta)
+        if by_position:
+            return by_position
+    # a header the judge scan stopped short on leaves its other columns as a run of
+    # "trailing" labels: never a clean read, though with no judges nothing else fails it
+    if fail_reason is None and K == 0 and info["layout"] == "prelim" and info.get("sum_label"):
+        fail_reason = "header-misread"
+        comp_rows, mark_rows = [], []
+
     round_row = dict(meta)
     round_row.update({
         "pdf_id": pdf_id, "section_index": si,
@@ -624,8 +780,15 @@ def parse_pdf(path, pdf_id, qentry):
         with pdfplumber.open(path) as pdf:
             for pno, page in enumerate(pdf.pages):
                 words = page.extract_words(use_text_flow=False, keep_blank_chars=False)
+                # the same line split at narrower gaps -- for the by-position finals
+                # read, where two marks print close enough to join ("1619") ([150])
+                fine = group_lines(page.extract_words(use_text_flow=False, keep_blank_chars=False, x_tolerance=1.5))
+                fine_tops = [(sum(w["top"] for w in g) / len(g), g) for g in fine]
                 for grp in group_lines(words):
-                    all_lines.append({"page": pno, "words": grp})
+                    top = sum(w["top"] for w in grp) / len(grp)
+                    near = min(fine_tops, key=lambda t: abs(t[0] - top), default=None)
+                    all_lines.append({"page": pno, "words": grp,
+                                      "fine": near[1] if near and abs(near[0] - top) <= LINE_TOL else grp})
     except Exception as ex:
         return [_fail_section(pdf_id, 0, meta, "pdf-open-error:%s" % type(ex).__name__)]
 

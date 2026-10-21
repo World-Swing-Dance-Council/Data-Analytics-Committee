@@ -86,7 +86,11 @@ DATASETS = {
         "place": INT, "competitors": STR, "callback": STR, "judge_marks": STR, "source_url": STR,
         "proam_amateur": STR,  # couple rows of PROAM_* contests: "leader"/"follower", the amateur's side
         "alt_competitors": STR,  # the round scoresheet's spelling, where it differs ([121]); same form as competitors
-        "origin": STR}),  # where the row comes from when it isn't simply on the page ([148]); blank when it is
+        "origin": STR,  # where the row comes from when it isn't simply page and sheet ([148]/[149]); blank when it is
+        "bib": INT,                # the round scoresheet's bib (a couple final's: one partner's) ([149])
+        "sheet_competitors": STR,  # the scoresheet's name(s), where they differ from the page's ([149])
+        "page_place": INT,         # the page's place, where the scoresheet's differs ([149])
+        "page_callback": STR}),    # the page's callback, where the scoresheet's differs ([149])
     "dc_event_editions": ("02_intermediate", "danceconvention", EDITIONS_BY_DATE),
     "dc_rejections": ("02_intermediate", "danceconvention", REJECTIONS),
 

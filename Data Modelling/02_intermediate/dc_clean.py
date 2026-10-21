@@ -839,6 +839,12 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
                 }, round_idx, ROLE_WORD[role], name, extras))
 
 
+# builds one contest's rows: dc_clean_sheets.py's scoresheet-first builder, which reads
+# the page through process_contest() above and then rebuilds each round from its
+# sheet (DECISIONS.md [149]); process_contest() alone is the page-first build
+CONTEST_BUILDER = None
+
+
 def main():
     if not os.path.isdir(CACHE):
         raise SystemExit("no cache at %s -- run dc_scrape.py first" % CACHE)
@@ -871,7 +877,7 @@ def main():
 
         latinize_sheets(results)
         for contest in results:
-            process_contest(event_name, event_date, url, contest, rows_out, rej)
+            (CONTEST_BUILDER or process_contest)(event_name, event_date, url, contest, rows_out, rej)
 
     os.makedirs(DEST, exist_ok=True)
     catalog.save("dc_rejections", [
@@ -880,6 +886,8 @@ def main():
 
     for r in rows_out:
         r.setdefault("origin", "")
+        for k in ("bib", "sheet_competitors", "page_place", "page_callback"):
+            r.setdefault(k, None)
     catalog.save("dc_results", rows_out)
     print("competitors added from round scoresheets: %d" % sum(ADDED.values()), flush=True)
     print("hidden prelim names filled from sheets: %d" % sum(FILLED.values()), flush=True)
@@ -929,4 +937,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    # dc_results is the scoresheet-first build ([149])
+    import dc_clean_sheets
+    dc_clean_sheets.main()

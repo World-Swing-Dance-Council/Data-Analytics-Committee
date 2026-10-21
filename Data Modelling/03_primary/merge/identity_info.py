@@ -4,7 +4,9 @@
     {"identity": {...},   # always -- described below
      "result": {...},     # when the place, points or field size came from WSDC
                           # or disagrees with it: wsdc_place, place_source,
-                          # page_place, total_competitors_source, page_count
+                          # page_place, total_competitors_source, page_count;
+                          # danceconvention's page_place / page_callback where
+                          # the round's scoresheet differs ([149])
      "role": {...},       # when the role was inferred, not read off the page
      "round": {...}}      # when the round was inferred, not read off the page
 

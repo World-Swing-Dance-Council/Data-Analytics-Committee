@@ -1060,6 +1060,13 @@ def main():
                     II.section(rec, "source", method=row["origin"])
                 if row.get("page_competitors"):
                     II.section(rec, "source", page_text=row["page_competitors"])
+                # danceconvention, scoresheet-first ([149]): where the page says otherwise
+                if row.get("sheet_competitors"):
+                    II.section(rec, "source", sheet_text=row["sheet_competitors"])
+                if row.get("page_place") is not None:
+                    II.section(rec, "result", page_place=row["page_place"])
+                if row.get("page_callback") is not None:
+                    II.section(rec, "result", page_callback=row["page_callback"] or "(blank)")
                 if page_raw != raw_name and not page_name:
                     if re.search(r"\bdq\b", page_raw or "", re.I):  # a disqualification is about the result ([148])
                         II.section(rec, "result", method="disqualified: the page notes a DQ ([144])", page_note=page_raw)

@@ -5024,3 +5024,15 @@ and with him matched, [129]'s loose end gives the hidden 9th-place leader
 WSDC's other finalist, Roberto Corporan. Unresolved scraped rows 58,048 ->
 57,983; WSDC-only rows 135,580 -> 135,573; `results` 712,534 -> 712,527; no
 final gained a wscid twice in one role (350).
+
+**[142]** 2026-10-21 — **A small couples final flips on 4 unanimous votes from
+both sides.** Todd: Bavarian Open 2019's "Jack&Jill Juniors final" had the
+roles reversed. scoring.dance lists all six couples follower first ("Eileen
+Winkler and Byron Brunerie", "Melodie Paletta and Oliver Iwainski"), but
+only 4 of its dancers have a settled WSDC role (Melodie and Fanny Paletta
+following, Byron Brunerie twice leading) -- 4 follower-first votes, none
+against, below [132]'s 5. Now 4 votes are enough when none disagree and
+both sides of the couple vote (>= 2 each); the one-sided case of [139]
+still needs 5. Measured first: this is the only table it changes (3 votes
+would add none). Not a WSDC contest, so [97] can't check it. Effect: 82
+tables flipped (53 finals), was 81; 12 `results` rows change role.

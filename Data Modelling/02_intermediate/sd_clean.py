@@ -506,6 +506,9 @@ def couples_follower_first(rows_out):
     there can disagree (DECISIONS.md [139]): D-Town Swing 2024's All-European
     semi and final, and Boogie by the Bay 2024's Next Generational (JunF)
     final -- junior followers listed first, unlinked, beside their leaders.
+    And a small final with 4 votes, none against and both sides voting
+    (DECISIONS.md [142]): Bavarian Open 2019's six-couple Jack&Jill Juniors
+    final, listed follower first -- the only table that changes.
     Checked against WSDC's placements at the
     event itself on the 20 pages where both apply: 20 agree, none disagree.
     Switch and Pro-Am tables
@@ -536,8 +539,10 @@ def couples_follower_first(rows_out):
         v[4] += bool(ids[0])
         v[5] += bool(ids[1])
     flip = {k for k, (lead_first, follow_first, by_first, by_second, n_first, n_second) in votes.items()
-            if follow_first >= FLIP_MIN_VOTES and follow_first >= FLIP_MIN_SHARE * (lead_first + follow_first)
-            and ((by_first >= 2 and by_second >= 2) or not n_first or not n_second)}
+            if follow_first >= FLIP_MIN_SHARE * (lead_first + follow_first)
+            and ((follow_first >= FLIP_MIN_VOTES and ((by_first >= 2 and by_second >= 2) or not n_first or not n_second))
+                 # a small final: 4 votes, none against, both sides of the couple voting ([142])
+                 or (follow_first >= FLIP_MIN_VOTES - 1 and not lead_first and by_first >= 2 and by_second >= 2))}
     for r in rows_out:
         if r["role"] == "couple" and (r["source_url"], r["division"], r["table_index"]) in flip:
             a, b = r["competitors"].split(" and ", 1)

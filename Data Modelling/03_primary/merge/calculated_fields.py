@@ -58,6 +58,7 @@ Usage: py calculated_fields.py
 import datetime
 import json
 import os
+import re
 import sys
 from collections import Counter
 
@@ -208,10 +209,88 @@ def main():
     catalog.save("results", results)
     review = identity_review(results)
     catalog.save("identity_review", review)
+    n_new = append_name_candidates(review)
+    print("  confirmed_name_changes.csv: %d new name/id pairs to decide appended (DECISIONS.md [143])" % n_new,
+          flush=True)
     print("  identity_review: %d rows whose identity_info names other ids, %d identities"
           % (len(review), len({r["identity"] for r in review})), flush=True)
 
     print("wrote %s" % OUT)
+
+
+# Alternatives that ask "is this name that dancer?" -- the ones a line in
+# confirmed_name_changes.csv settles ([143]). Same-slot pairings and the like are
+# settled by the merge rules, not a name decision.
+NAME_REASONS = {"contested_name", "spelling_variant", "name_check_dropped", "page_name_differs",
+                "loose_end_skipped", "outvoted", "printed_id_differs"}
+
+
+def append_name_candidates(review):
+    """Adds to Todd's confirmed_name_changes.csv every name/id pair worth a
+    decision that isn't in it yet, decision blank (DECISIONS.md [143]): an
+    alternative id in identity_review whose reason asks whether the name is that
+    dancer (NAME_REASONS), registered with WSDC, on 2+ rows across 2+ events --
+    one event is usually one mistyped entry. Lines already in the file are never
+    changed; a blank decision does nothing until filled in. Returns how many
+    lines it added."""
+    import csv
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "crosswalks"))
+    from dancer_identity import CONFIRMED_PATH, CONFIRMED_COLUMNS, norm_name, is_redacted, build_wsdc_display_names
+    display = build_wsdc_display_names()
+    have = set()
+    if os.path.exists(CONFIRMED_PATH):
+        with open(CONFIRMED_PATH, encoding="utf-8", newline="") as f:
+            have = {(norm_name(r.get("scraped_name") or ""), (r.get("wscid") or "").strip()) for r in csv.DictReader(f)}
+    years = {}
+    for p in catalog.load("wsdc_placements"):
+        y = years.setdefault(p["wscid"], [p["event_date"].year, p["event_date"].year])
+        y[0], y[1] = min(y[0], p["event_date"].year), max(y[1], p["event_date"].year)
+    pairs = {}
+    for r in review:
+        name = norm_name(r["competitor_name"] or "")
+        if not name or is_redacted(name):
+            continue
+        for part in (r["alternatives"] or "").split(" | "):
+            wscid, _, reasons = part.partition(": ")
+            wscid = wscid.strip()
+            found = set(re.findall(r"(?:^|; )([a-z_]+)", reasons)) & NAME_REASONS
+            if not found or wscid not in display or (name, wscid) in have:
+                continue
+            p = pairs.setdefault((name, wscid), {"rows": 0, "events": set(), "reasons": Counter(), "identity": r["identity"],
+                                                  "years": set()})
+            p["rows"] += 1
+            p["events"].add(r["event_edition_id"])
+            p["reasons"].update(found)
+            if r["event_date"]:
+                p["years"].add(r["event_date"].year)
+    new = sorted(((k, v) for k, v in pairs.items() if v["rows"] >= 2 and len(v["events"]) >= 2),
+                 key=lambda kv: (-kv[1]["rows"], kv[0]))
+    if not new:
+        return 0
+    columns = CONFIRMED_COLUMNS + ["n_events", "rows", "scraped_name_years", "wsdc_name_years"]
+    with open(CONFIRMED_PATH, encoding="utf-8", newline="") as f:
+        header = next(csv.reader(f), None) or columns
+    with open(CONFIRMED_PATH, "rb") as f:
+        f.seek(0, 2)
+        size = f.tell()
+        f.seek(max(size - 1, 0))
+        ends_with_newline = size == 0 or f.read(1) == b"\n"
+    with open(CONFIRMED_PATH, "a", encoding="utf-8", newline="") as f:
+        if not ends_with_newline:
+            f.write("\r\n")
+        w = csv.DictWriter(f, fieldnames=header, lineterminator="\r\n", extrasaction="ignore")
+        today = datetime.date.today().isoformat()
+        for (name, wscid), v in new:
+            wy = years.get(wscid)
+            w.writerow({
+                "scraped_name": name, "wscid": wscid, "wsdc_name": display.get(wscid, ""), "decision": "",
+                "note": "added by the pipeline %s: currently %s; evidence on %d rows at %d events -- %s"
+                        % (today, v["identity"], v["rows"], len(v["events"]),
+                           ", ".join("%s x%d" % kv for kv in v["reasons"].most_common())),
+                "n_events": len(v["events"]), "rows": v["rows"],
+                "scraped_name_years": "%d-%d" % (min(v["years"]), max(v["years"])) if v["years"] else "",
+                "wsdc_name_years": "%d-%d" % tuple(wy) if wy else ""})
+    return len(new)
 
 
 def identity_review(results):

@@ -5036,3 +5036,28 @@ both sides of the couple vote (>= 2 each); the one-sided case of [139]
 still needs 5. Measured first: this is the only table it changes (3 votes
 would add none). Not a WSDC contest, so [97] can't check it. Effect: 82
 tables flipped (53 finals), was 81; 12 `results` rows change role.
+
+**[143]** 2026-10-21 — **New name/id pairs to decide are appended to
+`confirmed_name_changes.csv` automatically.** Todd asked whether the file
+fills itself as new potential matches appear: it didn't -- the pipeline only
+read it, and its suggested lines ([128], and 42 Claude added by hand from
+`identity_review` the same day) were one-offs. Todd chose to have the
+pipeline append to the file itself rather than write a separate candidates
+list. `calculated_fields.py`'s `append_name_candidates()`, after
+`identity_review`: every name/id pair whose alternative reason asks whether
+the name is that dancer (contested_name, spelling_variant,
+name_check_dropped, page_name_differs, loose_end_skipped, outvoted,
+printed_id_differs -- not the same-slot pairings the merge rules settle),
+with a registered wscid, on 2+ rows across 2+ events (one event is usually
+one mistyped entry; 1+ row would add 659, 2+ rows 427), not in the file yet,
+is appended with the decision blank, its evidence in the note and count
+columns, biggest first. Lines already there are never changed; a blank
+decision does nothing. First run: 171 pairs (103 held-back spelling
+variants, 61 names with two registrations); a second run adds none. Also
+applied the same day, Todd's decisions: Felicia Hoeppner is Noelle Hoeppner
+(17182, 261 rows); Beth Andrews is Beth Calverley's new name (14953);
+William, Bert and Burt Martin are one dancer (14248); Magdalena Bakinowska
+is Magdalena Bosiacka (16606); Elena Afonasova and Yelena Fedotova are
+different people (one Swing & Snow 2021 prelim row keeps 16633: its
+scoresheet itself names Yelena Fedotova). Unresolved scraped rows 57,983 ->
+57,677.

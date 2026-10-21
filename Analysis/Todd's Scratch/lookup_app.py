@@ -236,22 +236,22 @@ DANCER_BODY = """
 {% if aliases %}<p class="meta">Aliases: {% for a in aliases %}<b>{{ a.alias }}</b> <small>({{ a.relation }}, {{ a.n_events }} event{{ '' if a.n_events == 1 else 's' }}{% if a.first_year %}, {{ a.first_year }}{% if a.last_year != a.first_year %}&ndash;{{ a.last_year }}{% endif %}{% endif %})</small>{{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
 {% if rows %}
 <table>
-  <tr><th>Date</th><th>Event</th><th>Competition</th><th>Round</th><th>Role</th><th>Result</th><th>Place</th>
-      <th>Points</th><th>Partner</th><th>Marks</th><th>Source</th><th title="row_info.identity: how the id was chosen">Identity</th><th title="row_info: how result, role and round were settled">Notes</th></tr>
+  <tr><th>Date</th><th>Event</th><th>Competition Name</th><th>WSDC Competition</th><th>Round</th><th>Role</th><th>Result</th><th>Place</th>
+      <th>Points</th><th>Partner</th><th>Marks</th><th>Source</th><th class="dbg" title="row_info.identity: how the id was chosen">Identity</th><th class="dbg" title="row_info: how result, role and round were settled">Notes</th></tr>
   {% for r in rows %}
   <tr class="{{ 'stripe' if r._stripe else '' }}">
     <td>{{ r.date if r._first else "" }}</td>
     <td>{% if r._first %}<a href="{{ url_for('event', id=r.event_edition_id) }}">{{ r.event }}</a>{% endif %}</td>
-    <td><a href="{{ url_for('competition', event=r.event_edition_id, source=r.source, division=r.division) }}">{{ r.division }}</a>
-        {% if r.wsdc_division %}<small class="meta"><b>{{ r.wsdc_division }}</b></small>{% endif %}</td>
+    <td><a href="{{ url_for('competition', event=r.event_edition_id, source=r.source, division=r.division) }}">{{ r.division }}</a></td>
+    <td>{{ r.wsdc_division or "" }}</td>
     <td>{{ r.round or "" }}</td><td>{{ role_tag(r.role) }}</td>
     <td>{{ r.result or "" }}</td><td>{{ r.place or "" }}</td>
     <td class="num">{{ r.points if r.points is not none else "" }}</td>
     <td>{{ dancer_link(r.partner_identity, r.partner_name) }}</td>
     <td class="marks">{% for j, m in r._marks.items() %}<span title="{{ j }}">{{ m }}</span>{{ " " if not loop.last }}{% endfor %}</td>
     <td>{% if r.source_url %}<a href="{{ r.source_url }}" target="_blank" rel="noopener">{{ r.source }}</a>{% else %}{{ r.source }}{% endif %}</td>
-    <td class="meta" title="{{ r.row_info }}">{{ r._how }}{% if r._n_alts %} <span class="warn">+{{ r._n_alts }} alt</span>{% endif %}</td>
-    <td class="meta">{{ r._notes }}</td>
+    <td class="meta dbg" title="{{ r.row_info }}">{{ r._how }}{% if r._n_alts %} <span class="warn">+{{ r._n_alts }} alt</span>{% endif %}</td>
+    <td class="meta dbg">{{ r._notes }}</td>
   </tr>
   {% endfor %}
 </table>
@@ -395,20 +395,20 @@ EVENT_BODY = """
 <p class="meta">{{ ev.id }} &middot; sources: {{ ev.sources }}
   {% if others %} &middot; other editions: {% for o in others[:12] %}<a href="{{ url_for('event', id=o.id) }}">{{ o.date or o.name }}</a>{{ ", " if not loop.last }}{% endfor %}{% endif %}</p>
 <table>
-  <tr><th>Source</th><th>Division</th><th>WSDC division</th><th>Rounds</th>
-      <th>Rows</th><th>With marks</th><th>Unresolved (n:)</th><th>Hidden</th><th>Repeated dancers</th>
-      <th title="WSDC records no row on the page took -- listed on the competition page">WSDC only</th></tr>
+  <tr><th>Division</th><th>WSDC division</th><th>Rounds</th><th>Source</th>
+      <th class="dbg">Rows</th><th class="dbg">With marks</th><th class="dbg">Unresolved (n:)</th><th class="dbg">Hidden</th><th class="dbg">Repeated dancers</th>
+      <th class="dbg" title="WSDC records no row on the page took -- listed on the competition page">WSDC only</th></tr>
   {% for c in comps %}
   <tr class="{{ 'stripe' if c._stripe else '' }}">
-    <td>{% if c.source_url %}<a href="{{ c.source_url }}" target="_blank" rel="noopener">{{ c.source }}</a>{% else %}{{ c.source }}{% endif %}</td>
     <td><a href="{{ url_for('competition', event=ev.id, source=c.source, division=c.division) }}">{{ c.division }}</a></td>
     <td>{{ c.wsdc_division or "" }}</td><td>{{ c.rounds|join(", ") }}</td>
-    <td class="num">{{ c.rows }}</td>
-    <td class="num {{ 'warn' if c.rows_with_marks < c.rows and c.source != 'wsdc' else '' }}">{{ c.rows_with_marks }}</td>
-    <td class="num {{ 'warn' if c.unresolved else '' }}">{{ c.unresolved or "" }}</td>
-    <td class="num {{ 'warn' if c.hidden else '' }}">{{ c.hidden or "" }}</td>
-    <td class="num {{ 'warn' if c.repeated_dancers else '' }}">{{ c.repeated_dancers or "" }}</td>
-    <td class="num {{ 'warn' if c.wsdc_only else '' }}">{{ c.wsdc_only or "" }}</td>
+    <td>{% if c.source_url %}<a href="{{ c.source_url }}" target="_blank" rel="noopener">{{ c.source }}</a>{% else %}{{ c.source }}{% endif %}</td>
+    <td class="num dbg">{{ c.rows }}</td>
+    <td class="num dbg {{ 'warn' if c.rows_with_marks < c.rows and c.source != 'wsdc' else '' }}">{{ c.rows_with_marks }}</td>
+    <td class="num dbg {{ 'warn' if c.unresolved else '' }}">{{ c.unresolved or "" }}</td>
+    <td class="num dbg {{ 'warn' if c.hidden else '' }}">{{ c.hidden or "" }}</td>
+    <td class="num dbg {{ 'warn' if c.repeated_dancers else '' }}">{{ c.repeated_dancers or "" }}</td>
+    <td class="num dbg {{ 'warn' if c.wsdc_only else '' }}">{{ c.wsdc_only or "" }}</td>
   </tr>
   {% endfor %}
 </table>
@@ -580,14 +580,14 @@ COMPETITION_BODY = """
 {% for rnd in rounds %}
   <h3>{{ rnd.name }} <small class="meta">&middot; {{ rnd.counts }} &middot; {{ rnd.with_marks }} with marks</small></h3>
   {% for n in rnd.notes %}<div class="notes">{{ n }}</div>{% endfor %}
-  {% for n in rnd.shared_notes %}<div class="meta round-note">{{ n }}</div>{% endfor %}
+  {% for n in rnd.shared_notes %}<div class="meta round-note dbg">{{ n }}</div>{% endfor %}
   {% set final = rnd.name == "final" %}
   {% if rnd.couples %}
   <table>
     <tr>{% if rnd.odd_roles %}<th>Role</th>{% endif %}<th>Place</th><th>Of</th>{% if not final %}<th>Callback</th>{% endif %}
-        {% for side in rnd.sides %}<th class="{{ role_class(side) }}">{{ side }}</th><th class="{{ role_class(side) }}">{{ side }} identity</th>{% if final %}<th>{{ side }} pts</th>{% endif %}{% endfor %}
+        {% for side in rnd.sides %}<th class="{{ role_class(side) }}">{{ side }}</th><th class="dbg {{ role_class(side) }}">{{ side }} identity</th>{% if final %}<th>{{ side }} pts</th>{% endif %}{% endfor %}
         {% if rnd.proam %}<th>Pro-Am side</th>{% endif %}
-        {% for j in rnd.judges %}<th title="{{ j }}">{{ j }}</th>{% endfor %}<th>Notes</th></tr>
+        {% for j in rnd.judges %}<th title="{{ j }}">{{ j }}</th>{% endfor %}<th class="dbg">Notes</th></tr>
     {% for c in rnd.couples %}
     <tr>
       {% if rnd.odd_roles %}<td>{{ role_tag(c.role) }}</td>{% endif %}
@@ -597,16 +597,16 @@ COMPETITION_BODY = """
       {% for side, other in [(c.lead, c.follow), (c.follow, c.lead)] %}
         {% if side %}
         <td class="{{ 'repeat' if side._repeat else '' }}">{{ dancer_link(side.identity, side.competitor_name) }}</td>
-        <td class="{{ 'unresolved' if (side.identity or '').startswith('n:') else ('hidden' if side.identity == 'redacted' else '') }}">{{ side.identity or "" }}</td>
+        <td class="dbg {{ 'unresolved' if (side.identity or '').startswith('n:') else ('hidden' if side.identity == 'redacted' else '') }}">{{ side.identity or "" }}</td>
         {% else %}
         <td class="unresolved" title="no row of their own in this round">{{ dancer_link(other.partner_identity, other.partner_name) }}</td>
-        <td class="unresolved">{{ other.partner_identity or "" }}</td>
+        <td class="unresolved dbg">{{ other.partner_identity or "" }}</td>
         {% endif %}
         {% if final %}<td class="num">{{ side.points if side and side.points is not none else "" }}</td>{% endif %}
       {% endfor %}
       {% if rnd.proam %}<td>{{ c.proam_side }}</td>{% endif %}
       {% for j in rnd.judges %}<td class="mark">{{ c.marks.get(j, "") }}</td>{% endfor %}
-      <td class="meta">{{ c.note }}</td>
+      <td class="meta dbg">{{ c.note }}</td>
     </tr>
     {% endfor %}
   </table>
@@ -615,9 +615,9 @@ COMPETITION_BODY = """
   {% if g.role or rnd.groups|length > 1 %}<h4>{{ role_tag(g.role) if g.role else "no role" }} <small class="meta">&middot; {{ g.rows|length }}</small></h4>{% endif %}
   <table>
     <tr>{% if not g.role %}<th>Role</th>{% endif %}<th>Place</th><th>Of</th>{% if not final %}<th>Callback</th>{% endif %}
-        <th>Competitor</th><th>Identity</th>{% if partners %}<th>Partner</th>{% endif %}
+        <th>Competitor</th><th class="dbg">Identity</th>{% if partners %}<th>Partner</th>{% endif %}
         {% if final %}<th>Points</th>{% endif %}{% if rnd.proam %}<th>Pro-Am side</th>{% endif %}
-        {% for j in g.judges %}<th title="{{ j }}">{{ j }}</th>{% endfor %}<th>Notes</th></tr>
+        {% for j in g.judges %}<th title="{{ j }}">{{ j }}</th>{% endfor %}<th class="dbg">Notes</th></tr>
     {% for r in g.rows %}
     <tr>
       {% if not g.role %}<td>{{ role_tag(r.role) }}</td>{% endif %}
@@ -625,12 +625,12 @@ COMPETITION_BODY = """
       <td class="num">{{ r.total_competitors if r.total_competitors is not none else "" }}</td>
       {% if not final %}<td>{{ r.callback or "" }}</td>{% endif %}
       <td class="{{ 'repeat' if r._repeat else '' }}">{{ dancer_link(r.identity, r.competitor_name) }}</td>
-      <td class="{{ 'unresolved' if (r.identity or '').startswith('n:') else ('hidden' if r.identity == 'redacted' else '') }}">{{ r.identity or "" }}</td>
+      <td class="dbg {{ 'unresolved' if (r.identity or '').startswith('n:') else ('hidden' if r.identity == 'redacted' else '') }}">{{ r.identity or "" }}</td>
       {% if partners %}<td>{{ dancer_link(r.partner_identity, r.partner_name) }}</td>{% endif %}
       {% if final %}<td class="num">{{ r.points if r.points is not none else "" }}</td>{% endif %}
       {% if rnd.proam %}<td>{{ r.proam_side or "" }}</td>{% endif %}
       {% for j in g.judges %}<td class="mark">{{ r._marks.get(j, "") }}</td>{% endfor %}
-      <td class="meta">{{ r._note }}</td>
+      <td class="meta dbg">{{ r._note }}</td>
     </tr>
     {% endfor %}
   </table>
@@ -695,6 +695,8 @@ LAYOUT = """
   td.mark { text-align: center; }
   .role-leader { color: #1a4fa0; }
   .round-note { margin: 0.1rem 0; font-size: 0.85rem; }
+  body:not(.debug) .dbg { display: none; }
+  .debug-toggle { margin-left: auto; font-size: 0.9rem; color: #555; cursor: pointer; user-select: none; }
   .role-follower { color: #c0262d; }
   .role-switch { color: #7b3fa8; }
   td.marks span { white-space: nowrap; }
@@ -727,6 +729,21 @@ LAYOUT = """
     </div>
     <button type="submit">Go</button>
   </form>
+  <label class="debug-toggle" title="show identities, counts and row_info notes">
+    <input type="checkbox" id="debug-toggle"> Debug mode</label>
+  <script>
+  (function () {  // off by default; remembered in this browser
+    var on = false;
+    try { on = localStorage.getItem("lookupDebug") === "1"; } catch (e) {}
+    document.body.classList.toggle("debug", on);
+    var box = document.getElementById("debug-toggle");
+    box.checked = on;
+    box.addEventListener("change", function () {
+      document.body.classList.toggle("debug", box.checked);
+      try { localStorage.setItem("lookupDebug", box.checked ? "1" : "0"); } catch (e) {}
+    });
+  })();
+  </script>
 </header>
 {{ body|safe }}
 <script>

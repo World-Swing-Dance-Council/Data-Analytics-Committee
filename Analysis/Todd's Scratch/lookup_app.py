@@ -300,6 +300,7 @@ COMPETITIONS = """
         ANY_VALUE(wsdc_division) AS wsdc_division,
         ANY_VALUE(competition_bucket) AS bucket,
         LIST(DISTINCT round) AS rounds,
+        LIST(DISTINCT COALESCE(round, '') || ':' || COALESCE(role, '')) AS slots,
         MIN(source_url) AS source_url,
         COUNT(*) AS rows,
         COUNT(judge_marks) AS rows_with_marks,
@@ -356,6 +357,61 @@ def order_competitions(comps):
     return comps
 
 
+def display_name(division, pro_am):
+    """A competition's name from one of its divisions: its round words dropped
+    ("Jack & Jill Novice Finals" -> "Jack & Jill Novice"), and its role words
+    too where its divisions split by role (not a Pro-Am, whose roles are two
+    competitions)."""
+    name = ROUND_WORDS.sub(" ", division or "")
+    if not pro_am:
+        name = re.sub(r"\b(leaders?|followers?)\b", " ", name, flags=re.I)
+    name = re.sub(r"\s+", " ", name).strip(" -|")
+    return name or division
+
+
+def competition_groups(eid):
+    """The event's competitions: one per source per competition_key(), joining the
+    divisions a source publishes each round (or role) of one competition under
+    (eepro: "Jack & Jill Leader Novice Prelims" ... "Jack & Jill Novice Finals").
+    Two divisions join only if they don't both have the same round and role --
+    two contests of one level stay two (Simply Adelaide 2024's Novice J&J and
+    WSDC Novice J&J). WSDC's unmatched records ride on their scraped final's
+    competition."""
+    res = CON.execute(COMPETITIONS, [eid])
+    cols = [c[0] for c in res.description]
+    divs = [dict(zip(cols, r)) for r in res.fetchall()]
+    homes = wsdc_homes(eid)
+    wsdc_only = {}
+    for d in [d for d in divs if d["source"] == "wsdc" and d["wsdc_division"] in homes]:
+        wsdc_only[homes[d["wsdc_division"]]] = d["rows"]
+        divs.remove(d)
+    groups = []
+    for d in sorted(divs, key=lambda d: (d["source"], min([DANCED_ORDER.get(x, 9) for x in d["rounds"]] or [9]),
+                                         d["division"] or "")):
+        key = competition_key(d)
+        g = next((g for g in groups if g["source"] == d["source"] and g["_key"] == key
+                  and not g["_slots"] & set(d["slots"])), None)
+        if g is None:
+            g = {"source": d["source"], "_key": key, "_slots": set(), "parts": [], "wsdc_division": d["wsdc_division"],
+                 "bucket": d["bucket"]}
+            groups.append(g)
+        g["parts"].append(d)
+        g["_slots"] |= set(d["slots"])
+    for g in groups:
+        parts = g["parts"]
+        g["divisions"] = [p["division"] for p in parts]
+        g["rounds"] = sorted({x for p in parts for x in p["rounds"]}, key=lambda x: DANCED_ORDER.get(x, 9))
+        last = max(parts, key=lambda p: max([DANCED_ORDER.get(x, 9) for x in p["rounds"]] or [0]))
+        g["division"] = display_name(last["division"], bool(PRO_AM.search(last["division"] or ""))) \
+            if len(parts) > 1 else last["division"]
+        g["source_url"] = last["source_url"] or next((p["source_url"] for p in parts if p["source_url"]), None)
+        for k in ("rows", "rows_with_marks", "unresolved", "hidden"):
+            g[k] = sum(p[k] or 0 for p in parts)
+        g["repeated_dancers"] = sum(p["repeated_dancers"] or 0 for p in parts)
+        g["wsdc_only"] = sum(wsdc_only.get((g["source"], p["division"]), 0) for p in parts)
+    return groups
+
+
 def wsdc_homes(eid):
     """wsdc_division -> (source, division) of the scraped final page at this
     event that WSDC's unmatched records for that division are shown on: the
@@ -376,16 +432,7 @@ def event():
     ev = EVENTS_BY_ID.get(eid)
     if not ev:
         return render_page(None, body="<p>No event edition %s.</p>" % eid)
-    res = CON.execute(COMPETITIONS, [eid])
-    cols = [c[0] for c in res.description]
-    comps = [dict(zip(cols, r)) for r in res.fetchall()]
-    # WSDC's records no scraped row took are shown on that division's scraped final, as its issues
-    homes = wsdc_homes(eid)
-    by_page = {(c["source"], c["division"]): c for c in comps}
-    for c in [c for c in comps if c["source"] == "wsdc" and c["wsdc_division"] in homes]:
-        by_page[homes[c["wsdc_division"]]]["wsdc_only"] = c["rows"]
-        comps.remove(c)
-    comps = order_competitions(comps)
+    comps = order_competitions(competition_groups(eid))
     others = [e for e in EVENTS if e["id"] != eid and e["name_lower"].rstrip("0123456789 '") ==
               ev["name_lower"].rstrip("0123456789 '")]
     others.sort(key=lambda e: -e["ord"])
@@ -402,7 +449,8 @@ EVENT_BODY = """
       <th class="dbg" title="WSDC records no row on the page took -- listed on the competition page">WSDC only</th></tr>
   {% for c in comps %}
   <tr class="{{ 'stripe' if c._stripe else '' }}">
-    <td><a href="{{ url_for('competition', event=ev.id, source=c.source, division=c.division) }}">{{ c.division }}</a></td>
+    <td><a href="{{ url_for('competition', event=ev.id, source=c.source, division=c.divisions) }}"
+           {% if c.divisions|length > 1 %}title="{{ c.divisions|join('&#10;') }}"{% endif %}>{{ c.division }}</a></td>
     <td>{{ c.wsdc_division or "" }}</td><td>{{ c.rounds|join(", ") }}</td>
     <td>{% if c.source_url %}<a href="{{ c.source_url }}" target="_blank" rel="noopener">{{ c.source }}</a>{% else %}{{ c.source }}{% endif %}</td>
     <td class="num dbg">{{ c.rows }}</td>
@@ -422,7 +470,7 @@ ROUND_SQL = """SELECT *
 FROM results
 WHERE event_edition_id = {edition}
   AND COALESCE(source, 'wsdc') = {source}
-  AND COALESCE(raw_division, wsdc_division) = {division}
+  AND COALESCE(raw_division, wsdc_division) IN ({division})
 ORDER BY CASE round WHEN 'final' THEN 0 WHEN 'semi' THEN 1 WHEN 'quarter' THEN 2 ELSE 3 END,
   role, TRY_CAST(regexp_extract(place, '^[0-9]+') AS INT) NULLS LAST, place,
   CASE WHEN callback = 'Y' THEN 0 WHEN callback LIKE 'A%' THEN 1 WHEN callback = 'N' THEN 2 ELSE 3 END,
@@ -472,8 +520,9 @@ def pair_couples(rs):
     return couples
 
 
-def load_rounds(edition, source, division):
-    res = CON.execute(ROUND_SQL.format(edition="?", source="?", division="?"), [edition, source, division])
+def load_rounds(edition, source, divisions):
+    res = CON.execute(ROUND_SQL.format(edition="?", source="?", division=", ".join("?" * len(divisions))),
+                      [edition, source] + list(divisions))
     cols = [c[0] for c in res.description]
     rounds = OrderedDict()
     for r in (dict(zip(cols, x)) for x in res.fetchall()):
@@ -529,8 +578,11 @@ def load_rounds(edition, source, division):
             "proam": any(r["proam_side"] for r in rs),
             "counts": ", ".join("%d %s" % (v, k) for k, v in sorted(by_role.items(), key=lambda kv: str(kv[0]))),
             "with_marks": sum(1 for r in rs if r["_marks"]),
+            # the source's own page(s) for this round, by the division name it uses
+            "pages": [(" / ".join(sorted({r["raw_division"] or "" for r in rs if r["source_url"] == u})) or "source page", u)
+                      for u in sorted({r["source_url"] for r in rs if r["source_url"]})],
             "sql": ROUND_SQL.format(edition=_sql_literal(edition), source=_sql_literal(source),
-                                    division=_sql_literal(division)).replace(
+                                    division=", ".join(_sql_literal(d) for d in divisions)).replace(
                 "ORDER BY", "  AND round = %s\nORDER BY" % _sql_literal(name), 1),
         })
     return out
@@ -540,19 +592,23 @@ def load_rounds(edition, source, division):
 def competition():
     eid = request.args.get("event", "").strip()
     source = request.args.get("source", "").strip()
-    division = request.args.get("division", "").strip()
+    divisions = [d.strip() for d in request.args.getlist("division") if d.strip()]
     ev = EVENTS_BY_ID.get(eid)
-    if not ev:
+    if not ev or not divisions:
         return render_page(None, body="<p>No event edition %s.</p>" % eid)
     homes = wsdc_homes(eid)
-    if source == "wsdc" and division in homes:  # WSDC-only rows live on the scraped final's page
-        home_source, home_division = homes[division]
-        return redirect(url_for("competition", event=eid, source=home_source, division=home_division))
-    rounds = load_rounds(eid, source, division)
+    if source == "wsdc" and len(divisions) == 1 and divisions[0] in homes:  # WSDC-only rows live on the scraped final's page
+        source, divisions = homes[divisions[0]][0], [homes[divisions[0]][1]]
+    # the whole competition the division(s) belong to -- a dancer's row links to one division
+    group = next((g for g in competition_groups(eid) if g["source"] == source and set(divisions) <= set(g["divisions"])), None)
+    if group and sorted(group["divisions"]) != sorted(divisions):
+        return redirect(url_for("competition", event=eid, source=source, division=group["divisions"]))
+    division = group["division"] if group else divisions[0]
+    rounds = load_rounds(eid, source, divisions)
     wsdc_division = CON.execute("""
         SELECT ANY_VALUE(wsdc_division) FROM results WHERE event_edition_id = ?
-          AND COALESCE(source, 'wsdc') = ? AND COALESCE(raw_division, wsdc_division) = ?""",
-                                [eid, source, division]).fetchone()[0]
+          AND COALESCE(source, 'wsdc') = ? AND COALESCE(raw_division, wsdc_division) IN (%s)""" % ", ".join("?" * len(divisions)),
+                                [eid, source] + divisions).fetchone()[0]
     wsdc = []
     if wsdc_division:
         res = CON.execute("""
@@ -565,14 +621,15 @@ def competition():
               points DESC NULLS LAST, competitor_name""", [eid, wsdc_division])
         cols = [c[0] for c in res.description]
         wsdc = [dict(zip(cols, r)) for r in res.fetchall()]
-    if wsdc_division and homes.get(wsdc_division) == (source, division):
+    if wsdc_division and homes.get(wsdc_division) in {(source, d) for d in divisions}:
         only = [r for r in wsdc if r["source"] == "wsdc only"]
         for rnd in rounds:
             if rnd["name"] == "final" and only:
                 rnd["wsdc_only"] = only
                 rnd["notes"].append("%d WSDC record%s no row on this page took (listed below the table)"
                                     % (len(only), "" if len(only) == 1 else "s"))
-    url = next((r["source_url"] for rnd in rounds for r in rnd["rows"] if r["source_url"]), None)
+    urls = {u for rnd in rounds for _, u in rnd["pages"]}
+    url = next(iter(urls)) if len(urls) == 1 else None  # one page for every round: linked once, at the top
     return render_page(division, COMPETITION_BODY, ev=ev, comp_source=source, division=division,
                        rounds=rounds, wsdc=wsdc, wsdc_division=wsdc_division, source_url=url)
 
@@ -582,7 +639,8 @@ COMPETITION_BODY = """
 <h2>{{ division }} <small>&middot; {{ comp_source }} &middot; {{ ev.name }} ({{ ev.date }})</small></h2>
 {% if source_url %}<p class="meta"><a href="{{ source_url }}" target="_blank" rel="noopener">source page</a></p>{% endif %}
 {% for rnd in rounds %}
-  <h3>{{ rnd.name }} <small class="meta">&middot; {{ rnd.counts }} &middot; {{ rnd.with_marks }} with marks</small></h3>
+  <h3>{{ rnd.name }} <small class="meta">&middot; {{ rnd.counts }} &middot; {{ rnd.with_marks }} with marks
+    {%- if not source_url %}{% for name, u in rnd.pages %} &middot; <a href="{{ u }}" target="_blank" rel="noopener">{{ name or "source page" }}</a>{% endfor %}{% endif %}</small></h3>
   {% for n in rnd.notes %}<div class="notes">{{ n }}</div>{% endfor %}
   {% for n in rnd.shared_notes %}<div class="meta round-note dbg">{{ n }}</div>{% endfor %}
   {% set final = rnd.name == "final" %}
@@ -659,7 +717,7 @@ COMPETITION_BODY = """
   <details class="dbg"><summary>SQL</summary><pre>{{ rnd.sql }}</pre></details>
 {% endfor %}
 {% if wsdc %}
-  <details class="section"><summary><h3>WSDC's record: {{ wsdc_division }} final</h3></summary>
+  <h3>WSDC's record: {{ wsdc_division }} final</h3>
   <table>
     <tr><th>Role</th><th>Place</th><th>Points</th><th>Competitor</th></tr>
     {% for r in wsdc %}
@@ -667,7 +725,6 @@ COMPETITION_BODY = """
         <td>{{ dancer_link(r.identity, r.competitor_name) }}</td></tr>
     {% endfor %}
   </table>
-  </details>
 {% endif %}
 """
 

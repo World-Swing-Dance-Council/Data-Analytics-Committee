@@ -87,7 +87,8 @@ RESULTS_COLUMNS = {
     "round": "round",
     "role": "role",
     "total_competitors": "total_competitors",
-    "place": "place",
+    "scoresheet_place": "scoresheet_place",  # the place the scoring source gives ([153])
+    "wsdc_place": "wsdc_result",  # WSDC's record of the placing ([62]/[153])
     "callback": "callback",
     "points": "points",
     "identity": "identity",
@@ -314,7 +315,7 @@ def identity_review(results):
             "identity": r["identity"], "competitor_name": r["competitor_name"],
             "event_edition_id": r["event_edition_id"], "event": r["event_edition_name"],
             "event_date": r["event_edition_date"], "raw_division": r["raw_division"],
-            "wsdc_division": r["wsdc_division"], "round": r["round"], "role": r["role"], "place": r["place"],
+            "wsdc_division": r["wsdc_division"], "round": r["round"], "role": r["role"], "place": r["scoresheet_place"] or r["wsdc_place"],
             "method": info.get("method"), "basis": info.get("basis"),
             "alternatives": " | ".join("%s: %s" % (a["wscid"], "; ".join(
                 x["reason"] + (" (%s)" % x["detail"] if x.get("detail") else "") for x in a["reasons"]))

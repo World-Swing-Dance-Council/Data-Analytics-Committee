@@ -47,8 +47,10 @@ CON = duckdb.connect()
 # a partner is the other row sharing the couple_key (DECISIONS.md [134]) -- results
 # carries no partner_identity of its own, so it can never disagree with that row
 CON.execute("CREATE TABLE base AS SELECT *, row_number() OVER () AS _rn FROM read_parquet(?)", [catalog.path("results")])
+# results keeps each source's place ([153]); the app shows the scoresheet's, else WSDC's
 CON.execute("""CREATE TABLE results AS
-    SELECT b.* EXCLUDE (_rn), p.identity AS partner_identity FROM base b
+    SELECT b.* EXCLUDE (_rn), COALESCE(NULLIF(b.scoresheet_place, ''), b.wsdc_place) AS place,
+           p.identity AS partner_identity FROM base b
     LEFT JOIN (SELECT couple_key, _rn, identity FROM base WHERE couple_key <> '') p
       ON p.couple_key = NULLIF(b.couple_key, '') AND p._rn <> b._rn""")
 CON.execute("DROP TABLE base")
@@ -178,7 +180,7 @@ DANCER_QUERY = """
         wsdc_division, round, role, competitor_name,
         COALESCE(callback, place) AS result, points,
         place || ' of ' || total_competitors AS place,
-        partner_name, partner_identity, judge_marks, source_url,
+        partner_name, partner_identity, judge_marks, source_url, scoresheet_place, wsdc_place,
         event_edition_date AS _date, competition_bucket AS bucket,
         identity, row_info{extra}
     FROM results{join}
@@ -193,7 +195,7 @@ def dancer():
     possible = dancer_rows(DANCER_QUERY.format(
         extra=", a.reasons", join=" JOIN alternatives a ON a.row_id = results.rowid", where="a.alt_id = ?"), ident)
     for r in rows + possible:
-        row_info = json.loads(r["row_info"]) if r["row_info"] else {}
+        row_info = with_wsdc_place(json.loads(r["row_info"]) if r["row_info"] else {}, r)
         info = row_info.get("identity", {})
         r["_notes"] = row_notes(row_info)
         r["_how"] = "%s, %s" % (info.get("method", ""), info.get("basis", "")) if info else ""
@@ -422,7 +424,7 @@ WHERE event_edition_id = {edition}
   AND COALESCE(source, 'wsdc') = {source}
   AND COALESCE(raw_division, wsdc_division) = {division}
 ORDER BY CASE round WHEN 'final' THEN 0 WHEN 'semi' THEN 1 WHEN 'quarter' THEN 2 ELSE 3 END,
-  role, TRY_CAST(place AS INT) NULLS LAST, place,
+  role, TRY_CAST(regexp_extract(place, '^[0-9]+') AS INT) NULLS LAST, place,
   CASE WHEN callback = 'Y' THEN 0 WHEN callback LIKE 'A%' THEN 1 WHEN callback = 'N' THEN 2 ELSE 3 END,
   TRY_CAST(substr(callback, 2) AS INT) NULLS LAST, competitor_name"""
 
@@ -466,7 +468,7 @@ def pair_couples(rs):
             "proam_side": " / ".join(x["proam_side"] for x in (lead, follow) if x and x["proam_side"]),
             "note": couple_note(lead, follow),
         })
-    couples.sort(key=lambda c: (not (c["place"] or "").isdigit(), int(c["place"]) if (c["place"] or "").isdigit() else 0))
+    couples.sort(key=lambda c: (not re.match(r"\d", c["place"] or ""), int(re.match(r"\d+", c["place"]).group()) if re.match(r"\d", c["place"] or "") else 0))
     return couples
 
 
@@ -486,7 +488,7 @@ def load_rounds(edition, source, division):
                 r["_marks"] = json.loads(r["judge_marks"]) if r["judge_marks"] else {}
             except ValueError:
                 r["_marks"] = {"(unreadable)": r["judge_marks"]}
-            info = json.loads(r["row_info"]) if r.get("row_info") else {}
+            info = with_wsdc_place(json.loads(r["row_info"]) if r.get("row_info") else {}, r)
             r["_note"] = row_cell_note(info)
             for sec in ("role", "round", "source"):
                 if info.get(sec, {}).get("method"):
@@ -554,11 +556,11 @@ def competition():
     wsdc = []
     if wsdc_division:
         res = CON.execute("""
-            SELECT role, place, points, competitor_name, identity, COALESCE(source, 'wsdc only') AS source
+            SELECT role, wsdc_place AS place, points, competitor_name, identity, COALESCE(source, 'wsdc only') AS source
             FROM results
             WHERE event_edition_id = ? AND wsdc_division = ? AND round = 'final'
               AND (result_from_wsdc OR source IS NULL)
-            ORDER BY role, points DESC NULLS LAST, TRY_CAST(place AS INT) NULLS LAST, place, competitor_name""", [eid, wsdc_division])
+            ORDER BY role, points DESC NULLS LAST, TRY_CAST(regexp_extract(place, '^[0-9]+') AS INT) NULLS LAST, place, competitor_name""", [eid, wsdc_division])
         cols = [c[0] for c in res.description]
         wsdc = [dict(zip(cols, r)) for r in res.fetchall()]
     if wsdc_division and homes.get(wsdc_division) == (source, division):
@@ -646,13 +648,13 @@ COMPETITION_BODY = """
     {% endfor %}
   </table>
   {% endif %}
-  <details><summary>Full rows from results ({{ rnd.rows|length }})</summary>
+  <details class="dbg"><summary>Full rows from results ({{ rnd.rows|length }})</summary>
     <div class="wide"><table>
       <tr>{% for col in rnd.cols %}<th>{{ col }}</th>{% endfor %}</tr>
       {% for r in rnd.rows %}<tr>{% for v in r._full %}<td>{{ "" if v is none else v }}</td>{% endfor %}</tr>{% endfor %}
     </table></div>
   </details>
-  <details><summary>SQL</summary><pre>{{ rnd.sql }}</pre></details>
+  <details class="dbg"><summary>SQL</summary><pre>{{ rnd.sql }}</pre></details>
 {% endfor %}
 {% if wsdc %}
   <details class="section"><summary><h3>WSDC's record: {{ wsdc_division }} final</h3></summary>
@@ -801,6 +803,15 @@ def dancer_link(identity, name):
     return Markup('<a href="%s">%s</a>') % (url_for("dancer", id=identity), name)
 
 
+def with_wsdc_place(info, row):
+    """row_info with WSDC's place added to its result section where it differs from the
+    scoresheet's -- results keeps both as columns ([153]), the Notes show the difference."""
+    sp, wp = row.get("scoresheet_place"), row.get("wsdc_place")
+    if sp and wp and str(sp) != str(wp):
+        info.setdefault("result", {})["wsdc_place"] = wp
+    return info
+
+
 def row_cell_note(info):
     """The row-specific part of row_info for a table cell: WSDC's place
     differing, a tie or place from WSDC, field size from WSDC, possible other
@@ -817,6 +828,8 @@ def row_cell_note(info):
         out.append("WSDC records %s finalists" % res["total_competitors_wsdc"])
     if res.get("page_callback"):
         out.append("page callback %s" % res["page_callback"])
+    if res.get("place_range"):
+        out.append("tied %s on the scoresheet" % res["place_range"])
     src = info.get("source", {})
     if src.get("page_name"):
         out.append("page: %s" % src["page_name"])
@@ -849,6 +862,8 @@ def row_notes(row_info):
         out.append("page place %s" % res["page_place"])
     if res.get("page_callback"):
         out.append("page callback %s" % res["page_callback"])
+    if res.get("place_range"):
+        out.append("tied %s on the scoresheet" % res["place_range"])
     if res.get("tie_break_place"):
         out.append("tie broken: %s" % res["tie_break_place"])
     if res.get("total_competitors_wsdc"):

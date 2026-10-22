@@ -385,6 +385,11 @@ def _validate_prelim(rows, info):
             num = _mark_num(raw)
             if num == "":
                 return "unparseable-mark"
+            if info.get("raw_scores"):  # "raw scores from 1 to 100" ([151])
+                if not 0 <= float(num) <= 100:
+                    return "bad-mark-vocab"
+                vocabs.add("raw")
+                continue
             cls = _classify_mark(float(num))
             if cls is None:
                 return "bad-mark-vocab"
@@ -406,13 +411,23 @@ def _validate_finals(couples, info):
             if num == "":
                 return "unparseable-mark"
             fv = float(num)
-            if not (fv == int(fv) and 1 <= fv <= fs):
+            # a mark up to 3 past the field: couples who scratched after the judges
+            # marked (Korea Westival 2024: an 8 in a final of 7) ([151])
+            if not (fv == int(fv) and 1 <= fv <= fs + 3):
                 return "mark-out-of-range"
         rn = _mark_num(c["result_raw"])
         if rn == "":
             return "unparseable-result"
-        results.append(int(float(rn)))
-    if sorted(results) != list(range(1, fs + 1)):
+        # a tie the relative placement couldn't break prints as a range, "5-6":
+        # every couple in it holds the range ([151])
+        tie = re.match(r"^(\d+)\s*-\s*(\d+)", (c["result_raw"] or "").strip())
+        results.extend([(int(tie.group(1)), int(tie.group(2)))] if tie else [(int(float(rn)), int(float(rn)))])
+    expected, n = [], 1
+    for lo, hi in sorted(set(results)):
+        if lo != n or results.count((lo, hi)) != hi - lo + 1:
+            return "results-not-dense"
+        n = hi + 1
+    if n != fs + 1:
         return "results-not-dense"
     return None
 
@@ -626,7 +641,10 @@ def _parse_finals_by_position(pdf_id, si, all_lines, h, end, meta):
     entries = []
     for d in data:
         cells = []
-        right = [w for l in [d] + d["rows"] for w in l["words"] if w["x0"] >= boundary]
+        # words with letters right of the names are the head judge's remarks
+        # ("Dropped to 5th place due to too many weight support moves"), not cells ([151])
+        right = [w for l in [d] + d["rows"] for w in l["words"] if w["x0"] >= boundary
+                 and re.fullmatch(r"[\d.\-]+(\(.*\))?|\(.*\)", w["text"])]  # "6(†)": a tie-break mark
         for w in sorted([w for w in right if not w["text"].startswith("(")], key=lambda w: w["x0"]):
             if cells and w["x0"] < cells[-1]["x1"]:
                 cells[-1]["words"].append(w)
@@ -742,6 +760,13 @@ def _parse_section(pdf_id, si, all_lines, h, end, meta):
             comp_rows, mark_rows = _build_finals_output(pdf_id, si, meta, couples, info, judge_names)
     else:
         rows, omits_no_marks = _parse_prelim_rows(row_lines, anchors, info)
+        # a line read as a dancer with no mark and no result isn't one: the next
+        # section's event name ("2018 Fall, Fall in Swing") or a judge legend line
+        # whose initials are a number ("5 Kylie Davey") ([151])
+        if info["judge_tokens"]:
+            rows = [r for r in rows if any(v for v in r["judge_vals"]) or (r["result_raw"] or "").strip()]
+        legend_text = _line_text(all_lines[legend_end]) if legend_end >= 0 else ""
+        info["raw_scores"] = bool(re.search(r"raw scores", legend_text, re.I))
         n_comp = len(rows)
         if fail_reason is None:
             fail_reason = "zero-rows" if not rows else _validate_prelim(rows, info)

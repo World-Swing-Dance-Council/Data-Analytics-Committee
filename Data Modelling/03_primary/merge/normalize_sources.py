@@ -1044,6 +1044,11 @@ def main():
                     "is_recognized": bool(level),
                     "round": bucket, "role": role or "",
                     "place": place if place is not None else "",
+                    # the place as the scoring source gives it ([153]): a danceconvention
+                    # final's tie as its scoresheet prints it ("5-6"), else the place
+                    "scoresheet_place": (row.get("place_range") if source == "danceconvention" and bucket == "final"
+                                         and row.get("place_range") else
+                                         str(place) if place not in (None, "") else ""),
                     "callback": callback or "",
                     "identity": identity, "raw_name": raw_name, "row_info": {"identity": info},
                     "partner_identity": partner_identity, "partner_name": partner_raw_name or "",
@@ -1065,6 +1070,8 @@ def main():
                     II.section(rec, "source", sheet_text=row["sheet_competitors"])
                 if row.get("page_place") is not None:
                     II.section(rec, "result", page_place=row["page_place"])
+                if row.get("place_range"):  # a tie the scoresheet prints as a range ([151])
+                    II.section(rec, "result", place_range=row["place_range"])
                 if row.get("page_callback") is not None:
                     II.section(rec, "result", page_callback=row["page_callback"] or "(blank)")
                 if page_raw != raw_name and not page_name:

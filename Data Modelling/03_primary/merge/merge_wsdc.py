@@ -297,8 +297,6 @@ def merge_hidden_finalists(rows):
         sr["row_info"]["identity"] = II.new("hidden_finalist", "explicit_wsdc",
                                      "hidden name; WSDC's one record in this final placing")
         sr["points"], sr["wsdc_result"], sr["result_from_wsdc"] = wr["points"], wr["wsdc_result"], True
-        if str(sr["place"]) != str(wr["wsdc_result"]):
-            II.section(sr, "result", wsdc_place=wr["wsdc_result"])
         if _hidden(sp) and wr.get("partner_name"):
             sr["partner_name"], sr["partner_identity"] = wr["partner_name"], wr["partner_identity"]
         partners = [rows[i] for i in scraped.get(key[:2] + (other[key[2]], key[3]), [])
@@ -394,8 +392,6 @@ def merge_loose_ends(rows):
         II.carry_alternatives(sr["row_info"]["identity"], info, w)
         sr["row_info"]["identity"] = info
         sr["identity"], sr["points"], sr["wsdc_result"], sr["result_from_wsdc"] = w, wr["points"], wr["wsdc_result"], True
-        if str(sr["place"]) != str(wr["wsdc_result"]):
-            II.section(sr, "result", wsdc_place=wr["wsdc_result"])
         if hidden:
             sr["raw_name"] = wr["raw_name"]
         if (not sr.get("partner_name") or _hidden(sr.get("partner_name"))) and wr.get("partner_name"):
@@ -491,8 +487,6 @@ def merge_same_slot(rows):
         II.carry_alternatives(old_info, info, w["identity"])
         p["identity"], p["row_info"]["identity"] = w["identity"], info
         p["points"], p["wsdc_result"], p["result_from_wsdc"] = w["points"], w["wsdc_result"], True
-        if str(p["place"]) != str(w["wsdc_result"]):
-            II.section(p, "result", wsdc_place=w["wsdc_result"])
         if hidden:
             p["raw_name"] = w["raw_name"]
         if not p.get("partner_name") and w.get("partner_name"):
@@ -690,8 +684,6 @@ def merge_wsdc_source(merged_out, wsdc_index, wsdc_names, wsdc_finals):
             if not own_has_place:
                 r["place"] = wsdc_place
                 II.section(r, "result", method="place from WSDC; the page gives none")
-            elif str(r["place"]) != str(wsdc_place):
-                II.section(r, "result", wsdc_place=wsdc_place)
             if not r.get("partner_name"):
                 r["partner_identity"], r["partner_name"] = wsdc_partner(
                     wsdc_finals, wsdc_names, r["wsdc_event_id"], r["wsdc_event_date"],
@@ -723,7 +715,7 @@ def merge_wsdc_source(merged_out, wsdc_index, wsdc_names, wsdc_finals):
             "raw_division": None,  # WSDC-only row -- no scraped page to take raw text from
             "division": division_text,
             "round": "final", "role": role,
-            "place": wsdc_row["result"], "wsdc_result": wsdc_row["result"],
+            "place": wsdc_row["result"], "wsdc_result": wsdc_row["result"], "scoresheet_place": None,
             "points": wsdc_row["points"],
             "identity": wscid, "raw_name": wsdc_names.get(wscid),
             "partner_identity": partner_identity, "partner_name": partner_name,

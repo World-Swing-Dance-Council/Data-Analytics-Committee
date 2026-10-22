@@ -5287,3 +5287,73 @@ recovered (about 40 Pro-Am finals; NZ Open 2015's finals; Austin Rocks, Best
 Of The Best 2025/2026), 588 more sheet lines, ~3,800 more marks; no other
 parsed row changed. Spot-checked against the page: NZ 2015 J&J Novice, KIWI
 fest 2014 Pro-Am, Asia WCS Open 2024 Pro-Am agree place for place.
+
+**[151]** 2026-10-22 — **The last failed scoresheets read (17 of 18).**
+Todd: go ahead with every proposal. Each failure was looked at sheet by
+sheet; none was a missing mark in the data:
+  - **Ties printed as a range** (7 finals: Holy Land Open, Korea Westival,
+    SOK 2017, Saint Petersburg WCS Nights, Shakedown 2019, Shooba Dooba,
+    Spooky Westie 2025): relative placement couldn't split two couples and
+    the sheet prints "5-6" for both. Accepted when exactly that many couples
+    share the range. Both take the better place, 5, as ties do everywhere
+    (Todd); the range is kept -- `dc_results.place_range`, and since [153]
+    `results.scoresheet_place` -- and shown in the lookup app's Notes.
+  - **Stray lines read as dancers** (4 prelims: Fall in Swing 2018, Shakedown
+    2019): the next section's event name, "2018 Fall, Fall in Swing", and a
+    judge legend line whose initials are a number, "5 Kylie Davey", looked
+    like bibs. A line with no mark and no result is no dancer.
+  - **1-100 raw scores** (3 prelims: The After Party's One World J&J,
+    Ukrainian Open 2019 Pro-Am): the legend says "raw scores from 1 to 100";
+    marks 0..100 accepted when it does.
+  - **A mark past the field** (Korea Westival 2024: an 8 in a final of 7 --
+    a couple scratched after marking): marks up to 3 past N accepted when
+    the places run 1..N.
+  - **Head judge remarks** (Swingsation 2019 "Dropped to 5th place due to too
+    many weight support moves", Ukrainian Open 2017 "7th by the head
+    judge"): words with letters right of the names are remarks, not cells,
+    in [150]'s read by position; a result's own mark ("6(†)", "4 (*)")
+    stays with it.
+MY Swing 2025's Open Strictly final prints 8 marks a couple for 7 judges --
+whose the 8th is can't be told -- and stays failed, its round the page's.
+Sections failed 18 -> 1; rounds with no usable sheet 23 -> 11.
+
+**[152]** 2026-10-22 — **Rounds the page publishes no results for are built
+from their scoresheets.** Some event pages publish only a contest's final
+(WesterOz 2025, Wild Wild Westie 2023's Novice and Intermediate J&J) or only
+its prelims (Simply Adelaide 2024's Novice J&J -- which the round labels then
+called a final); the scoresheets exist for every round. Rounds are now
+labelled from every round with page results or a sheet, the page's rows
+relabelled to match (1: Simply Adelaide's prelim), and a round with a sheet
+but no page results is built from the sheet alone ([149]'s rows, matched to
+nothing), `origin` "on the round's scoresheet only; the page publishes no
+results for this round". 87 rounds in 74 contests, 3,538 rows; every sheet's
+final flag agreed with its round's position. Measured before switching on
+(Todd: "Let's do it!"): danceconvention rows with marks +3,945, unresolved
++453 (prelim-only dancers, fewer chances to resolve), WSDC matches, other
+sources' identities and points unchanged. `dc_clean_sheets.UNPUBLISHED_ROUNDS`
+(env `DC_UNPUBLISHED_ROUNDS=0` to turn off). [76]'s censoring of Simply
+Adelaide 2024's Novice J&J is lifted: its page "final" was those prelim
+standings; its real final, semis and prelims now come from the sheets.
+
+**[153]** 2026-10-22 — **`results` keeps each source's place: `place` becomes
+`scoresheet_place` and `wsdc_place`.** Todd: in pursuit of recording and
+presenting the data as is, don't keep one chosen `place`. `place` held the
+scraped place, or WSDC's where the page gave none, with WSDC's otherwise only
+in `row_info.result.wsdc_place` where it differed. Now:
+  - `scoresheet_place`: the place the scoring source gives -- a danceconvention
+    final's scoresheet (a tie as printed, "5-6"), else the results page
+    (eepro, scoring.dance and worlddanceregistry pages are their scoring
+    systems' output; a prelim's page rank, 1 for everyone who advanced).
+    Blank where the source gives none and on WSDC-only rows (581,809 rows).
+  - `wsdc_place`: WSDC's record of the placing (`merged_results.wsdc_result`,
+    [62], kept there only since [88]) -- a number or "F" (199,171 rows; 28,770
+    differ from `scoresheet_place`, mostly "F" beside a number).
+`row_info.result.wsdc_place` is dropped (the column has it); `page_place`
+stays for a danceconvention page disagreeing with its sheet. Pipeline steps
+that need one place -- points, ties ([98]/[116]/[117]), WSDC slot matching,
+identity triangulation -- still read `normalized_results`/`merged_results`
+`place`, the scoresheet's else WSDC's (Todd's choice over WSDC first, which
+[145] reverted); every `results` row's scoresheet-else-WSDC equals it except
+the 28 tied rows. The lookup app shows the scoresheet's place, else WSDC's,
+with WSDC's in Notes where they differ; the competition_results export's
+schema.md and example notebook name the two columns.

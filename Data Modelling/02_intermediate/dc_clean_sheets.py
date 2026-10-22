@@ -50,6 +50,9 @@ BOTH = ""  # on the page and the sheet
 SHEET_ONLY = "on the round's scoresheet only; the page doesn't list them"
 SHEET_CARRIED = "on the round's scoresheet; the page lists them only in a later round"
 PAGE_ONLY = "on the page only; not on the round's scoresheet"
+PAGE_NONE = "on the round's scoresheet only; the page publishes no results for this round"
+# build rounds the page publishes no results for from their sheets ([152]; Todd: yes)
+UNPUBLISHED_ROUNDS = os.environ.get("DC_UNPUBLISHED_ROUNDS", "1") == "1"
 PAGE_LAST = "on the page only, tied for the round's last place; not on the round's scoresheet (registered, likely didn't dance)"
 PAGE_NO_MARKS = "on the page only; the round's scoresheet leaves out dancers with no marks ([124])"
 PAGE_CARRIED = "carried forward from the round they reached; not on this round's scoresheet ([51]/[65])"
@@ -130,9 +133,15 @@ def sheet_rows(rnd, idx, label, sections, next_bibs, old_round, template, bib_na
         advanced = [c for c in lines if c["result"] == "callback" or (next_bibs and c["bib"] in next_bibs)]
         n_adv = len(advanced)
         for c in lines:
+            place_range = None
             if idx == 0:
                 place = int(c["result"]) if str(c["result"] or "").isdigit() else None
                 callback = ""
+                # a tie the sheet prints as a range ("5-6"): the better place, as ties are
+                # everywhere; the range goes in the notes ([151])
+                tie = re.match(r"^(\d+)\s*-\s*(\d+)", (c.get("result_raw") or "").strip())
+                if tie:
+                    place_range = "%s-%s" % tie.groups()
             elif c in advanced:
                 place, callback = 1, "Y" if c["result"] != "alt" else _callback(c)
             else:
@@ -141,7 +150,8 @@ def sheet_rows(rnd, idx, label, sections, next_bibs, old_round, template, bib_na
                 callback = _callback(c)
             names = [c["leader_name"], c["follower_name"]] if couples else [c["name"]]
             row = dict(template, round=label, role=role, place=place, callback=callback, judge_marks=_marks(c),
-                       bib=c["bib"], sheet_competitors="", page_place=None, page_callback=None)
+                       bib=c["bib"], sheet_competitors="", page_place=None, page_callback=None,
+                       place_range=place_range)
             entries.append((row, names))
 
     # match each sheet entry to the page's row for the same dancer, one-to-one, per role:
@@ -309,7 +319,7 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
     old = []
     dc.process_contest(event_name, event_date, url, contest, old, rej)
     for r in old:
-        r.update(bib=None, sheet_competitors="", page_place=None, page_callback=None)
+        r.update(bib=None, sheet_competitors="", page_place=None, page_callback=None, place_range=None)
     cname = contest.get("contestName", "")
     div_type = contest.get("divisionType", "")
     rounds = [r for r in (contest.get("rounds") or []) if r.get("rankings")]
@@ -317,13 +327,39 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
         rows_out.extend(old)
         STATS["contests left to the page (switch / team / none)"] += 1
         return
+    # the page's rows are labelled by the rounds it ranks; a round it publishes no
+    # results for but whose sheet exists (WesterOz 2025: finals only on the page) is
+    # a round too, built from the sheet alone -- and labels count it
+    page_label = {id(r): l for r, l in zip(rounds, dc.round_labels(len(rounds)))}
+    if UNPUBLISHED_ROUNDS:
+        rounds = [r for r in (contest.get("rounds") or [])
+                  if r.get("rankings") or dc.SHEETS.get(str(r.get("roundId")))]
     labels = dc.round_labels(len(rounds))
     bib_names = {}
     sheets = [dc.SHEETS.get(str(r.get("roundId")), []) for r in rounds]
     template = {k: old[0][k] for k in ("event", "event_date", "division", "division_type", "source_url")}
     template.update(proam_amateur=None, alt_competitors=None)
     for idx, label in enumerate(labels):
-        old_round = [r for r in old if r["round"] == label]
+        published = id(rounds[idx]) in page_label
+        if sheets[idx] and any(sec.get("is_final") is not None and bool(sec["is_final"]) != (idx == 0) for sec in sheets[idx]):
+            STATS["rounds whose sheet's final flag disagrees with their position"] += 1
+            print("  final flag disagrees: %s | %s | %s" % (event_name, cname, label))
+        old_round = [dict(r, round=label) for r in old if published and r["round"] == page_label[id(rounds[idx])]]
+        if published and page_label[id(rounds[idx])] != label:
+            STATS["page rounds relabelled (a round the page doesn't publish counted)"] += 1
+        if not published:
+            rows, used = sheet_rows(rounds[idx], idx, label, sheets[idx],
+                                    {c["bib"] for sec in sheets[idx - 1] for c in sec["competitors"]} if idx and sheets[idx - 1] else set(),
+                                    [], template, bib_names)
+            if idx == 0 and rows and all(r["place"] is None for r in rows):
+                STATS["unpublished finals whose sheet gives no places: skipped"] += 1
+                continue
+            for r in rows:
+                r["origin"] = PAGE_NONE
+            rows_out.extend(rows)
+            STATS["rounds the page doesn't publish, built from the sheet"] += 1
+            STATS["rows from rounds the page doesn't publish"] += len(rows)
+            continue
         if not sheets[idx]:
             rows_out.extend(old_round)
             STATS["rounds with no parsed sheet: page"] += 1

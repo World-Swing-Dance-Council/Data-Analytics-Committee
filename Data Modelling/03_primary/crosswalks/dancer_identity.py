@@ -367,12 +367,9 @@ DIVISION_OVERRIDES = {
 # vote on anyone's wscid. WSDC's own placements for the same competition
 # are untouched: they still arrive in merge_wsdc.py as WSDC-only rows.
 CENSORED_CONTESTS = {
-    # Simply Adelaide West Coast Swing 2024 -> WSDC 330 November 2024.
-    # danceconvention's own page doesn't display the Novice finals properly
-    # (Todd's call): its "final" holds only elimination standings, places
-    # 23-38, none of WSDC's 25 actual Novice finalists, and joined 0 WSDC
-    # placements. DECISIONS.md [76].
-    ("danceconvention", "8355090", "novice jack and jill"),
+    # (Simply Adelaide West Coast Swing 2024's Novice J&J was here, [76]: its page
+    # publishes only prelim standings, which were labelled a final. Its final,
+    # semis and prelims are built from the scoresheets now, [152].)
 }
 
 

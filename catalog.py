@@ -60,6 +60,7 @@ MERGED_RESULTS = {
     "total_competitors": INT,
     "place": STR,  # a number, or WSDC's "F" (finalist, unranked) when that's all that's known -- kept as text by choice
     "wsdc_result": STR, "callback": STR, "points": INT, "identity": STR, "raw_name": STR,
+    "scoresheet_place": STR,  # the scraped row's own place, as text ([153]); blank on WSDC-only rows
     "row_info": STR,  # JSON (DECISIONS.md [133]/[145]); see Data Modelling/03_primary/merge/identity_info.py
     "partner_identity": STR, "partner_name": STR, "judge_marks": STR, "source": STR, "source_url": STR,
     "result_from_wsdc": BOOL, "result_from_other_source": BOOL,
@@ -90,7 +91,8 @@ DATASETS = {
         "bib": INT,                # the round scoresheet's bib (a couple final's: one partner's) ([149])
         "sheet_competitors": STR,  # the scoresheet's name(s), where they differ from the page's ([149])
         "page_place": INT,         # the page's place, where the scoresheet's differs ([149])
-        "page_callback": STR}),    # the page's callback, where the scoresheet's differs ([149])
+        "page_callback": STR,      # the page's callback, where the scoresheet's differs ([149])
+        "place_range": STR}),      # a final's tie as the scoresheet prints it ("5-6"; place is 5) ([151])
     "dc_event_editions": ("02_intermediate", "danceconvention", EDITIONS_BY_DATE),
     "dc_rejections": ("02_intermediate", "danceconvention", REJECTIONS),
 
@@ -199,6 +201,7 @@ DATASETS = {
         "event_edition_id": STR, "wsdc_event_id": STR, "wsdc_event_date": DATE, "event": STR,
         "raw_division": STR, "division": STR, "is_recognized": BOOL, "round": STR, "role": STR,
         "total_competitors": INT, "place": INT, "callback": STR, "identity": STR, "raw_name": STR,
+        "scoresheet_place": STR,  # the place as the scoring source gives it -- a danceconvention final's tie as printed, "5-6" ([153])
         "row_info": STR,  # JSON: how the row's identity, result, role and round were settled (DECISIONS.md [133]/[145])
         "partner_identity": STR, "partner_name": STR, "judge_marks": STR, "source": STR, "source_url": STR,
         "proam_side": STR,
@@ -224,7 +227,9 @@ DATASETS = {
                                      # the 1st of WSDC's event month; blank when neither exists
         "event_edition_name": STR,   # one name per edition: most scraped rows' name, else WSDC's ([114])
         "raw_division": STR, "wsdc_division": STR, "round": STR, "role": STR, "total_competitors": INT,
-        "place": STR,  # a number, or WSDC's "F" (finalist, unranked) when that's all that's known
+        "scoresheet_place": STR,  # the place the scoring source gives: a danceconvention final's scoresheet
+                                  # (a tie as printed, "5-6"), else the results page; blank where it gives none ([153])
+        "wsdc_place": STR,        # WSDC's record of this placing: a number or "F"; blank where WSDC has none ([153])
         "callback": STR, "points": INT,
         "identity": STR, "competitor_name": STR,
         "row_info": STR,  # JSON: identity, result, role, round -- how each was settled ([133]/[145])

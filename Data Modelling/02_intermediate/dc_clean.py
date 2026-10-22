@@ -886,7 +886,7 @@ def main():
 
     for r in rows_out:
         r.setdefault("origin", "")
-        for k in ("bib", "sheet_competitors", "page_place", "page_callback"):
+        for k in ("bib", "sheet_competitors", "page_place", "page_callback", "place_range"):
             r.setdefault(k, None)
     catalog.save("dc_results", rows_out)
     print("competitors added from round scoresheets: %d" % sum(ADDED.values()), flush=True)

@@ -244,6 +244,10 @@ def parse_table(thead_html, tbody_html, is_final, event=None, division=None, url
     # blank -- real evidence a name was left out. Only the latter shape
     # gets MISSING_NAME; the former is left exactly as it always was
     # (solo row, blank slot silently dropped).
+    # a prelim/semi table the page colours no row of says nothing about who advanced:
+    # its callbacks are blank, not "N" ([158]; Arousa Westie Fest 2026's leaders)
+    if not is_final and raw_rows and all(cb == "N" for *_, cb in raw_rows):
+        raw_rows = [(*x[:5], "") for x in raw_rows]
     n_pairs = sum(1 for names, _, _, _, _, _ in raw_rows
                   if sum(1 for n in names if n and n is not BLANK_SLOT) >= 2)
     saw_real_pair = n_pairs > 0
@@ -678,6 +682,15 @@ def main():
     # so it's dropped from the output here rather than carried as dead provenance.
     for r in rows_out:
         r.setdefault("role_source", "")
+    # one division name on two results pages of an event, with different dancers, is two
+    # contests (Ceroc Champs 2025's "Lucky Dip prelim", SwingCouver 2025's "Strictly
+    # Champions final"): each keeps its own, the page named ([158])
+    pages = {}
+    for r in rows_out:
+        pages.setdefault((r["event"], r["division"]), set()).add(r["source_url"])
+    for r in rows_out:
+        if len(pages[(r["event"], r["division"])]) > 1:
+            r["division"] = "%s (page %s)" % (r["division"], re.sub(r"\.html?$", "", r["source_url"].rsplit("/", 1)[-1]))
     catalog.save("sd_results", [{k: v for k, v in r.items() if k != "table_index"} for r in rows_out])
 
     # one row per distinct event instance (native id = the numeric event id,

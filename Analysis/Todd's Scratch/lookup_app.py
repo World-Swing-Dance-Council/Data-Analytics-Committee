@@ -890,7 +890,8 @@ ORIGIN_LABELS = [
 def origin_labels(method):
     out = []
     for key, label in ORIGIN_LABELS:
-        if key in (method or "") and label not in out and not (key == "on the page only" and out):
+        # one label per kind: the most specific "sheet only" / "page only" wins
+        if key in (method or "") and not any(x.split(" (")[0].split(",")[0] == label.split(" (")[0].split(",")[0] for x in out):
             out.append(label)
     return out
 
@@ -921,6 +922,8 @@ def row_cell_note(info):
         out.append("WSDC records %s finalists" % res["total_competitors_wsdc"])
     if res.get("page_callback"):
         out.append("page callback %s" % res["page_callback"])
+    if res.get("next_round"):
+        out.append(res["next_round"])
     if res.get("place_range"):
         out.append("tied %s on the scoresheet" % res["place_range"])
     src = info.get("source", {})
@@ -957,6 +960,8 @@ def row_notes(row_info):
         out.append("page place %s" % res["page_place"])
     if res.get("page_callback"):
         out.append("page callback %s" % res["page_callback"])
+    if res.get("next_round"):
+        out.append(res["next_round"])
     if res.get("place_range"):
         out.append("tied %s on the scoresheet" % res["place_range"])
     if res.get("tie_break_place"):

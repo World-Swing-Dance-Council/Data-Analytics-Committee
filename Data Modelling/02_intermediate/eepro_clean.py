@@ -163,6 +163,44 @@ def parse_tables(html, event, url, rej):
         yield division, higher_is_better, parsed
 
 
+def drop_duplicate_pages(rows, rej):
+    """One copy of each division an event publishes on more than one page ([158]).
+    An event can leave an older version of a page online ("jackjillprelimsold.html"
+    beside "jackjillprelims.html", Freedom Swing 2020 -- its results differ: the
+    old one is superseded), serve one page under two addresses ("strictly.html" /
+    "strictlyfinals.html", Northeast Swing Classic 2025), or print a division on a
+    combined page and its own (Swingover 2023's Pro-Am finals). Per (event,
+    division): an "...old" page goes when its current page has the division; of
+    the rest, the page with the fewest divisions (the division's own) is kept.
+    Every dropped copy is a rejection."""
+    by_div = OrderedDict()
+    page_divs = Counter()
+    for r in rows:
+        # the event by its address (its slug): two of its pages can head it differently
+        slug = r["source_url"].rsplit("/", 2)[-2]
+        by_div.setdefault((slug, r["division"]), OrderedDict()).setdefault(r["source_url"], []).append(r)
+    for (ev, div), pages in by_div.items():
+        for u in pages:
+            page_divs[u] += 1
+    drop = set()
+    for (ev, div), pages in by_div.items():
+        if len(pages) < 2:
+            continue
+        urls = list(pages)
+        current = {re.sub(r"old(\.html?)$", r"\1", u, flags=re.I) for u in urls if not re.search(r"old\.html?$", u, re.I)}
+        old = [u for u in urls if re.search(r"old\.html?$", u, re.I)
+               and re.sub(r"old(\.html?)$", r"\1", u, flags=re.I) in current]
+        for u in old:
+            drop.add((ev, div, u))
+            rej[(ev, div, "older copy of a page the event still has (superseded)", u)] += len(pages[u])
+        rest = sorted((u for u in urls if u not in old), key=lambda u: (page_divs[u], u))
+        for u in rest[1:]:
+            same = sorted(r["competitors"] for r in pages[u]) == sorted(r["competitors"] for r in pages[rest[0]])
+            drop.add((ev, div, u))
+            rej[(ev, div, "also on %s%s" % (rest[0].rsplit("/", 1)[-1], "" if same else " (with different results)"), u)] += len(pages[u])
+    return [r for r in rows if (r["source_url"].rsplit("/", 2)[-2], r["division"], r["source_url"]) not in drop]
+
+
 def main():
     if not os.path.isdir(CACHE):
         raise SystemExit("no cache at %s -- run eepro_scrape.py first" % CACHE)
@@ -379,6 +417,8 @@ def main():
                     "judge_marks": json.dumps(r["marks"]) if r["marks"] else "",
                     "source_url": url,
                 })
+
+    rows_out = drop_duplicate_pages(rows_out, rej)
 
     os.makedirs(DEST, exist_ok=True)
     catalog.save("eepro_rejections", [

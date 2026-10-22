@@ -743,6 +743,51 @@ NOT_A_NAME = {"dq", "tbd", "tba", "registration", "error", "age"}
 HIDDEN_NAME = "******* *******"
 
 
+ROUND_RANK = {"prelim": 0, "quarter": 1, "semi": 2, "final": 3}
+_ROUND_WORDS = re.compile(r"\b(prelim\w*|quarter[- ]?\w*|semi[- ]?\w*|final\w*|round \d+)\b", re.I)
+_ROLE_WORDS = re.compile(r"\b(leaders?|followers?)\b", re.I)
+
+
+def note_missing_from_next_round(rows):
+    """A dancer called back who isn't in the next round's results gets a note ([158]):
+    usually a scratch -- common, and shown as the source has it, not inferred away.
+    Rounds belong together by source, event, and the WSDC level (else the division's
+    name without its round and role words -- a Pro-Am keeps its role words); the
+    dancer is found by WSDC id, else name. Called back = Y (a danceconvention
+    alternate placed 1 advanced too). Hidden names aren't checked."""
+    def key(r):
+        if r["division"]:
+            return r["division"]
+        name = _ROUND_WORDS.sub(" ", r["raw_division"] or "")
+        if not re.search(r"pro[\s-]*am", name, re.I):
+            name = _ROLE_WORDS.sub(" ", name)
+        return " ".join(re.findall(r"[a-z0-9]+", name.lower()))
+    groups = {}
+    for r in rows:
+        if r["round"] in ROUND_RANK and r["role"]:
+            groups.setdefault((r["source"], r["event_edition_id"], key(r), r["role"]), {}).setdefault(r["round"], []).append(r)
+    n = 0
+    for rounds in groups.values():
+        order = sorted(rounds, key=ROUND_RANK.get)
+        for this, nxt in zip(order, order[1:]):
+            there = {x["identity"] for x in rounds[nxt]} | {norm_name(x["raw_name"] or "") for x in rounds[nxt]}
+            hidden = sum(1 for x in rounds[nxt] if x["identity"] == "redacted" or is_redacted(x["raw_name"] or ""))
+            missing = [r for r in rounds[this]
+                       if (r["callback"] == "Y" or (r["source"] == "danceconvention"
+                                                    and (r["callback"] or "").startswith("A") and r["place"] == 1))
+                       and r["identity"] != "redacted" and not is_redacted(r["raw_name"] or "")
+                       and r["identity"] not in there and norm_name(r["raw_name"] or "") not in there]
+            # the next round hides some names (worlddanceregistry often does): the missing
+            # may be among them -- noted only when there are more missing than hidden
+            if len(missing) <= hidden:
+                continue
+            for r in missing:
+                II.section(r, "result", next_round="called back, but not in the %s's results (scratched?)%s"
+                           % (nxt, "; or one of its %d hidden names" % hidden if hidden else ""))
+                n += 1
+    print("called back, not in the next round's results (noted): %d" % n, flush=True)
+
+
 def place_source(source, bucket, callback, place, row):
     """Where a row's place comes from ([155]): printed by the results page or the
     round's scoresheet, ranked by the pipeline from the page's scores, or a 1
@@ -1129,6 +1174,7 @@ def main():
           flush=True)
 
     relabel_missing_prelims(all_rows)
+    note_missing_from_next_round(all_rows)
 
     # How many individuals (this role only, e.g. 50 leaders vs 62
     # followers if uneven -- Todd's direction) competed in this exact

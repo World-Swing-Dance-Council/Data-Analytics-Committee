@@ -5418,3 +5418,37 @@ from a scoresheet. 182 rows had a partner name with no couple (154 WSDC-only,
 the page's, so it is the only record that the scoresheet names someone else.
 The lookup app and the competition_results example notebook find the partner
 through `couple_key`.
+
+**[158]** 2026-10-22 — **Duplicated pages, a scratch note, and callbacks as
+shown.** From another review (Todd: go ahead):
+  - **eepro divisions published on two pages were counted twice** (~950 rows).
+    An event left an older version of a page online ("jackjillprelimsold.html"
+    beside "jackjillprelims.html", Freedom Swing 2020 -- with different
+    results: superseded), served a page under two addresses (Northeast Swing
+    Classic 2025's "strictly.html" / "strictlyfinals.html"), or printed a
+    division on a combined page and its own (Swingover 2023's Pro-Am finals,
+    Swingbell Rock 2021's prelims also on its ugly-sweater page, MADjam 2022's
+    Switch prelims). Per event (by its address) and division, an "...old" page
+    goes when the current page has it, and of the rest the page with the
+    fewest divisions is kept; each dropped copy is an `eepro_rejections` row
+    (708 tables). Freedom Swing's Novice semis no longer send 24 dancers to a
+    final of 12. No dancer is now on two pages of one round.
+  - **scoring.dance's same-named contests stay apart.** One division name on two
+    results pages of an event with different dancers is two contests (11:
+    Ceroc Champs 2025's "Lucky Dip prelim", SwingCouver 2025's "Strictly
+    Champions final", Bachata and SILC finals); each division gets its page,
+    "Strictly Champions final (page 2984)".
+  - **scoring.dance callbacks are only what the page colours.** A prelim/semi
+    table with no coloured row said "N" for everyone (Arousa Westie Fest 2026's
+    leaders, 23 of whom danced the semi); its callbacks are blank now, as the
+    page shows them. Todd: don't infer them.
+  - **Called back, not in the next round** (Todd: scratching is common; a note
+    is a nice touch): `row_info.result.next_round` on 921 rows -- rounds of one
+    competition by source, event and WSDC level (else the division's name
+    without its round and role words), the dancer by WSDC id or name. Not
+    noted when the next round hides at least as many names as are missing
+    (worlddanceregistry hides some: Chicago Classic 2025's Novice Round 2 hid
+    exactly the 16 "missing" followers); with fewer, the note adds "or one of
+    its N hidden names". Shown in the lookup app's Notes.
+Todd also asked to keep as shown: eepro rows with no callback (all have a
+place), and Hi-Low-style rows marked N but placed 1.

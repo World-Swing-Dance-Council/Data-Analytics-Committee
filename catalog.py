@@ -227,14 +227,14 @@ DATASETS = {
                                      # the 1st of WSDC's event month; blank when neither exists
         "event_edition_name": STR,   # one name per edition: most scraped rows' name, else WSDC's ([114])
         "raw_division": STR, "wsdc_division": STR, "round": STR, "role": STR, "total_competitors": INT,
-        "scoresheet_place": STR,  # the place the scoring source gives: a danceconvention final's scoresheet
-                                  # (a tie as printed, "5-6"), else the results page; blank where it gives none ([153])
-        "wsdc_place": STR,        # WSDC's record of this placing: a number or "F"; blank where WSDC has none ([153])
+        "scoresheet_place": STR,  # the scraped source's place: a danceconvention final's scoresheet (a tie as
+                                  # printed, "5-6"), else the results page's -- many prelim/semi places are the
+                                  # pipeline's rank; where each comes from: row_info.result.place_source ([155]/[157])
+        "wsdc_place": STR,  # WSDC's record of this placing: a number or "F"; blank where WSDC has none ([153])
         "callback": STR, "points": INT,
         "identity": STR, "competitor_name": STR,
         "row_info": STR,  # JSON: identity, result, role, round -- how each was settled ([133]/[145])
-        "partner_name": STR,
-        "couple_key": STR,  # shared by a couple's two rows; the partner is the other row with this key ([134])
+        "couple_key": STR,  # shared by a couple's two rows; the partner is the other row with this key ([134]/[157])
         "proam_side": STR,  # Pro-Am only: "amateur"/"pro", blank if unknown (DECISIONS.md [94])
         "judge_marks": STR, "source": STR, "source_url": STR,
         "result_from_wsdc": BOOL, "result_from_other_source": BOOL, "competition_bucket": STR}),

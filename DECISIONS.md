@@ -5357,3 +5357,64 @@ identity triangulation -- still read `normalized_results`/`merged_results`
 the 28 tied rows. The lookup app shows the scoresheet's place, else WSDC's,
 with WSDC's in Notes where they differ; the competition_results export's
 schema.md and example notebook name the two columns.
+
+**[154]** 2026-10-22 — **Tie-break tables skipped; a differing partner and
+each row's origin shown.** From a review of what isn't handled well (Todd:
+go ahead):
+  - A final's "(†) Total Tie Break calculation" table re-prints some of its
+    lines; read as another section, Americano Dance Camp 2026's gave 4 junk
+    couple rows (names "()"). A section whose every bib another section of
+    the round already has is skipped (38 such sections).
+  - [149]'s step 2b (a couple sharing one partner) also caught spelling and
+    script differences in the other partner. Where the other partner's names
+    aren't alike at all (likeness < 0.6), the page and the sheet name
+    different partners: `origin` says so (342 couples; the page's partner is
+    shown, the sheet's in `sheet_competitors`).
+  - The lookup app's competition page showed origins only as counts under
+    each round's heading. Each row's Notes now carries a short label: sheet
+    only (and whether the page publishes the round at all), page only (the
+    sheet omits no-mark dancers / tied last, likely didn't dance / other),
+    carried forward, a different partner on the sheet, a name only one side
+    gives. The usual origins (both; the page listing them in a later round)
+    get none. Its Notes also show the page's place where it differs.
+
+**[155]** 2026-10-22 — **`place` is back, with where each one comes from.**
+[153] renamed the scraped place `scoresheet_place`, but about half the scraped
+places weren't printed by anyone: scoring.dance's prelim/semi ranks (172,634),
+eepro's cut dancers (65,962) and worlddanceregistry's (32,128) are the
+pipeline's standard competition ranks from the page's scores ([43]/[44]);
+danceconvention's advanced dancers are 1 by convention ([51], 40,148), and its
+dancers only a sheet lists are ranked from their marks (1,546). Todd: name it
+`place` again and always note its provenance. `results.place` is the scraped
+place (a danceconvention final's tie as printed, "5-6"), else WSDC's;
+`wsdc_place` stays beside it ([153]). Every placed row has
+`row_info.result.place_source`: `results page`, `scoresheet`, `ranked from the
+page's scores ([43]/[44])`, `ranked from the scoresheet's marks`, `advanced: 1
+by convention ([51])` or `WSDC` (a WSDC-only row, or a page with no place).
+Todd chose a row_info note over a column. Places are otherwise unchanged (the
+4 [154] rows aside). The lookup app's Notes say where a place comes from when
+nothing printed it.
+
+**[156]** 2026-10-22 — **`total_competitors` counts rows.** [94] counted a
+Pro-Am's amateurs only, each pro row carrying its amateurs' count, so 377
+Pro-Am finals had more rows than their field size and the lookup app flagged
+every one. Todd: rows match intuition better than distinct competitors. It's
+now the rows of the role in the round, pros included; field size equals the
+row count everywhere.
+
+**[157]** 2026-10-22 — **`scoresheet_place` keeps its name; `partner_name`
+leaves `results`.** Todd, on [155]: keep the column `scoresheet_place` and say
+what's going on in the docs and notes. `results.scoresheet_place` is the
+scraped place again, blank on WSDC-only rows (their place is `wsdc_place`);
+every scraped row with a place keeps `row_info.result.place_source`, and
+schemas.md and the competition_results schema say that about half are the
+pipeline's own ranks, not printed. The `WSDC` value of `place_source` goes.
+And on [154]'s differing partners, Todd preferred keeping only `couple_key`:
+`results` drops `partner_name` (`partner_identity` went in [134]); the partner
+is the other row with the key. A stored name could go stale -- rows still
+named their partner "******* *******" after the partner's own row was named
+from a scoresheet. 182 rows had a partner name with no couple (154 WSDC-only,
+28 scraped) and no longer show one. [154]'s note stays: the couple's rows are
+the page's, so it is the only record that the scoresheet names someone else.
+The lookup app and the competition_results example notebook find the partner
+through `couple_key`.

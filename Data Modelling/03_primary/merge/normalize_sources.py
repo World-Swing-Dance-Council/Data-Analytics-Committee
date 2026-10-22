@@ -743,6 +743,27 @@ NOT_A_NAME = {"dq", "tbd", "tba", "registration", "error", "age"}
 HIDDEN_NAME = "******* *******"
 
 
+def place_source(source, bucket, callback, place, row):
+    """Where a row's place comes from ([155]): printed by the results page or the
+    round's scoresheet, ranked by the pipeline from the page's scores, or a 1
+    for everyone who advanced; None when there's no place."""
+    if place in (None, ""):
+        return None
+    if source == "danceconvention":
+        if bucket == "final":
+            return "scoresheet" if row.get("bib") is not None else "results page"
+        if callback == "Y" or ((callback or "").startswith("A") and place == 1):
+            return "advanced: 1 by convention ([51])"
+        if "scoresheet only" in (row.get("origin") or ""):
+            return "ranked from the scoresheet's marks"
+        return "results page"
+    if bucket == "final":
+        return "results page"
+    if source == "eepro" and callback != "N":  # a called-back dancer: the page's own count ([60])
+        return "results page"
+    return "ranked from the page's scores ([43]/[44])"
+
+
 def strip_name_note(name):
     """The dancer's name without a DQ/TBD note; HIDDEN_NAME when no dancer is
     left; the name unchanged when it carries no note."""
@@ -1070,6 +1091,9 @@ def main():
                     II.section(rec, "source", sheet_text=row["sheet_competitors"])
                 if row.get("page_place") is not None:
                     II.section(rec, "result", page_place=row["page_place"])
+                ps = place_source(source, bucket, callback, place, row)
+                if ps:
+                    II.section(rec, "result", place_source=ps)
                 if row.get("place_range"):  # a tie the scoresheet prints as a range ([151])
                     II.section(rec, "result", place_range=row["place_range"])
                 if row.get("page_callback") is not None:
@@ -1116,16 +1140,13 @@ def main():
     # docstring: prelim/semi rows are never deduplicated across sources,
     # so counting after that merge could double a field two platforms
     # both scraped).
-    # Pro-Am pros (DECISIONS.md [94]) aren't competitors: they're left out
-    # of the count, and each takes the field size of the amateurs it
-    # partnered (the other role's group).
+    # Every row counts, Pro-Am pros too ([156], Todd: rows match intuition better than
+    # distinct competitors) -- it was amateurs only, each pro taking its partners' count ([94]).
     group_counts = Counter(
-        (r["source"], r["event_edition_id"], r["raw_division"], r["round"], r["role"])
-        for r in all_rows if r["proam_side"] != "pro")
+        (r["source"], r["event_edition_id"], r["raw_division"], r["round"], r["role"]) for r in all_rows)
     for r in all_rows:
-        role = OPPOSITE.get(r["role"], r["role"]) if r["proam_side"] == "pro" else r["role"]
         r["total_competitors"] = group_counts[
-            (r["source"], r["event_edition_id"], r["raw_division"], r["round"], role)]
+            (r["source"], r["event_edition_id"], r["raw_division"], r["round"], r["role"])]
 
     for r in all_rows:
         r["row_info"] = II.dumps(r["row_info"])

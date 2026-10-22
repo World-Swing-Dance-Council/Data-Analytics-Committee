@@ -58,6 +58,7 @@ PAGE_NO_MARKS = "on the page only; the round's scoresheet leaves out dancers wit
 PAGE_CARRIED = "carried forward from the round they reached; not on this round's scoresheet ([51]/[65])"
 PAGE_NAMED = "name from the page; the scoresheet hides it"
 SHEET_NAMED = "name from the round's scoresheet; the page hides it"
+PARTNER_DIFFERS = "the page and the round's scoresheet name different partners (the page's shown; the sheet's in sheet_competitors)"
 STATS = Counter()
 
 
@@ -99,7 +100,13 @@ def sheet_rows(rnd, idx, label, sections, next_bibs, old_round, template, bib_na
     Returns (rows, matched old ids)."""
     entries = []  # (row dict, sheet names)
     seen_bibs = set()
-    for sec in sections:
+    for si, sec in enumerate(sections):
+        # a section whose every bib another section of the round already has is a
+        # re-print of some of its lines -- a final's "Total Tie Break" table ([154])
+        others = {c["bib"] for sj, o in enumerate(sections) if sj != si for c in o["competitors"]}
+        if si and sec["competitors"] and all(c["bib"] in others for c in sec["competitors"]):
+            STATS["sections re-printing another's lines (tie-break tables): skipped"] += 1
+            continue
         lines = [c for c in sec["competitors"] if c["name"] or c["leader_name"]]
         couples = sum(1 for c in lines if c["leader_name"] and c["follower_name"]) * 2 > len(lines)
         if couples:
@@ -162,6 +169,7 @@ def sheet_rows(rnd, idx, label, sections, next_bibs, old_round, template, bib_na
     # 3. a final: the one page row at that place; 4. hidden dancers on both sides,
     # advanced alike: paired in turn (names hidden either way)
     match, used = {}, set()
+    partner_differs = set()
     adv = lambda row: row["callback"] in ("Y",) or (row["callback"] or "").startswith("A") and row["place"] == 1
     for e, (row, names) in enumerate(entries):
         target = bib_names.get((row["role"], row["bib"]))
@@ -222,6 +230,13 @@ def sheet_rows(rnd, idx, label, sections, next_bibs, old_round, template, bib_na
             match[e] = cs[0]
             used.add(cs[0])
             STATS["couples matched on one partner (the other differs)"] += 1
+            # the other partner's names not alike at all (not a spelling or a script):
+            # the page and the sheet name different partners ([154])
+            pn = _names(old_round[cs[0]])
+            other = [(a, b) for a, b in zip(names, pn) if not (not is_redacted(a) and not is_redacted(b) and _alike(a, b))]
+            if other and all(not is_redacted(a) and not is_redacted(b) and dc._name_sim(a, b) < 0.6 for a, b in other):
+                partner_differs.add(e)
+                STATS["... of which the page and sheet name different partners"] += 1
     # 2c. one dancer a line, a changed surname (Jade Ruiz / Jade Bryan): the one
     # unmatched sheet line and the one unmatched page row of a role whose first names
     # are alike, advanced alike, each the other's only such candidate
@@ -297,6 +312,8 @@ def sheet_rows(rnd, idx, label, sections, next_bibs, old_round, template, bib_na
             if idx and not carried_page and (r["callback"] or "") != (row["callback"] or ""):
                 row["page_callback"] = r["callback"]
             origin = SHEET_CARRIED if carried_page else BOTH
+            if e in partner_differs:
+                origin = "; ".join(x for x in (origin, PARTNER_DIFFERS) if x)
             if any(is_redacted(n) and not is_redacted(p) for n, p in zip(sheet_names, names)):
                 origin = "; ".join(x for x in (origin, PAGE_NAMED) if x)
             if any(is_redacted(p) and not is_redacted(n) for n, p in zip(sheet_names, pn)) or \

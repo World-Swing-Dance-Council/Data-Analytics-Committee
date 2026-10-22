@@ -87,14 +87,14 @@ RESULTS_COLUMNS = {
     "round": "round",
     "role": "role",
     "total_competitors": "total_competitors",
-    "scoresheet_place": "scoresheet_place",  # the place the scoring source gives ([153])
+    "scoresheet_place": "scoresheet_place",  # the scraped source's place (a scoresheet's tie as printed, "5-6");
+                                             # where it comes from is row_info.result.place_source ([155]/[157])
     "wsdc_place": "wsdc_result",  # WSDC's record of the placing ([62]/[153])
     "callback": "callback",
     "points": "points",
     "identity": "identity",
     "competitor_name": "raw_name",
     "row_info": "row_info",
-    "partner_name": "partner_name",
     "couple_key": "couple_key",  # the partner is the other row with this key ([134]); partner_identity dropped
     "proam_side": "proam_side",
     "judge_marks": "judge_marks",

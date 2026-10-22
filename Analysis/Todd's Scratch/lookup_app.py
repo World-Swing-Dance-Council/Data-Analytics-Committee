@@ -44,14 +44,14 @@ import catalog  # noqa: E402
 app = Flask(__name__)
 
 CON = duckdb.connect()
-# a partner is the other row sharing the couple_key (DECISIONS.md [134]) -- results
-# carries no partner_identity of its own, so it can never disagree with that row
+# a partner is the other row sharing the couple_key (DECISIONS.md [134]/[157]) -- results
+# carries no partner name or id of its own, so it can never disagree with that row; the
+# place shown is the scoresheet's, else WSDC's
 CON.execute("CREATE TABLE base AS SELECT *, row_number() OVER () AS _rn FROM read_parquet(?)", [catalog.path("results")])
-# results keeps each source's place ([153]); the app shows the scoresheet's, else WSDC's
 CON.execute("""CREATE TABLE results AS
     SELECT b.* EXCLUDE (_rn), COALESCE(NULLIF(b.scoresheet_place, ''), b.wsdc_place) AS place,
-           p.identity AS partner_identity FROM base b
-    LEFT JOIN (SELECT couple_key, _rn, identity FROM base WHERE couple_key <> '') p
+           p.identity AS partner_identity, p.competitor_name AS partner_name FROM base b
+    LEFT JOIN (SELECT couple_key, _rn, identity, competitor_name FROM base WHERE couple_key <> '') p
       ON p.couple_key = NULLIF(b.couple_key, '') AND p._rn <> b._rn""")
 CON.execute("DROP TABLE base")
 # every id a row's row_info.identity names as an alternative (DECISIONS.md [133]/[145]), so a
@@ -180,7 +180,7 @@ DANCER_QUERY = """
         wsdc_division, round, role, competitor_name,
         COALESCE(callback, place) AS result, points,
         place || ' of ' || total_competitors AS place,
-        partner_name, partner_identity, judge_marks, source_url, scoresheet_place, wsdc_place,
+        partner_name, partner_identity, judge_marks, source_url, results.place AS _place, wsdc_place,
         event_edition_date AS _date, competition_bucket AS bucket,
         identity, row_info{extra}
     FROM results{join}
@@ -617,7 +617,7 @@ def competition():
             WHERE event_edition_id = ? AND wsdc_division = ? AND round = 'final'
               AND (result_from_wsdc OR source IS NULL)
             ORDER BY role, TRY_CAST(wsdc_place AS INT) NULLS LAST,
-              TRY_CAST(regexp_extract(scoresheet_place, '^[0-9]+') AS INT) NULLS LAST,  -- WSDC's Fs in the final's order
+              TRY_CAST(regexp_extract(results.place, '^[0-9]+') AS INT) NULLS LAST,  -- WSDC's Fs in the final's order
               points DESC NULLS LAST, competitor_name""", [eid, wsdc_division])
         cols = [c[0] for c in res.description]
         wsdc = [dict(zip(cols, r)) for r in res.fetchall()]
@@ -865,20 +865,54 @@ def dancer_link(identity, name):
 def with_wsdc_place(info, row):
     """row_info with WSDC's place added to its result section where it differs from the
     scoresheet's -- results keeps both as columns ([153]), the Notes show the difference."""
-    sp, wp = row.get("scoresheet_place"), row.get("wsdc_place")
+    sp, wp = row.get("_place", row.get("place")), row.get("wsdc_place")
     if sp and wp and str(sp) != str(wp):
         info.setdefault("result", {})["wsdc_place"] = wp
     return info
+
+
+# a row's origin ([148]/[149]), shortened for a Notes cell; the usual ones (on the page
+# and the sheet; on the sheet, listed by the page in a later round) get none
+ORIGIN_LABELS = [
+    ("the page publishes no results for this round", "sheet only (the page publishes no results for this round)"),
+    ("scoresheet only", "sheet only (not on the page)"),
+    ("leaves out dancers with no marks", "page only (the sheet omits dancers with no marks)"),
+    ("tied for the round's last place", "page only, tied last (likely didn't dance)"),
+    ("on the page only", "page only (not on the sheet)"),
+    ("carried forward", "carried forward from a later round"),
+    ("name different partners", "the sheet names a different partner"),
+    ("name from the round's scoresheet", "name from the sheet (the page hides it)"),
+    ("name from the page; the scoresheet hides it", "name from the page (the sheet hides it)"),
+    ("blurred", "blurred on the page"),
+]
+
+
+def origin_labels(method):
+    out = []
+    for key, label in ORIGIN_LABELS:
+        if key in (method or "") and label not in out and not (key == "on the page only" and out):
+            out.append(label)
+    return out
+
+
+def place_note(res):
+    """Where the place comes from, when the source didn't print it ([155])."""
+    ps = res.get("place_source") or ""
+    return "" if not ps or ps in ("results page", "scoresheet") else "place: %s" % ps
 
 
 def row_cell_note(info):
     """The row-specific part of row_info for a table cell: WSDC's place
     differing, a tie or place from WSDC, field size from WSDC, possible other
     identities. Role and round notes go under the round's heading instead."""
-    out = []
+    out = origin_labels(info.get("source", {}).get("method"))
     res = info.get("result", {})
+    if place_note(res):
+        out.append(place_note(res))
     if res.get("wsdc_place") and str(res["wsdc_place"]).isdigit():
         out.append("WSDC place %s" % res["wsdc_place"])
+    if res.get("page_place"):
+        out.append("page place %s" % res["page_place"])
     if res.get("tie_break_place"):
         out.append("%s: %s" % (res.get("method", "tie broken"), res["tie_break_place"]))
     elif res.get("method") and "disagree" not in res["method"]:
@@ -915,6 +949,8 @@ def row_notes(row_info):
     """A short line from row_info's result, role and round sections (DECISIONS.md [145])."""
     out = []
     res = row_info.get("result", {})
+    if place_note(res):
+        out.append(place_note(res))
     if res.get("wsdc_place"):
         out.append("WSDC place %s" % res["wsdc_place"])
     if res.get("page_place"):

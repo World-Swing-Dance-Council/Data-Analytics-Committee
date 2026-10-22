@@ -178,7 +178,7 @@ DANCER_QUERY = """
         COALESCE(source, 'wsdc') AS source,
         COALESCE(raw_division, wsdc_division) AS division,
         wsdc_division, round, role, competitor_name,
-        COALESCE(callback, place) AS result, points,
+        COALESCE(callback, place) AS result, callback, points, total_competitors,
         place || ' of ' || total_competitors AS place,
         partner_name, partner_identity, judge_marks, source_url, results.place AS _place, wsdc_place,
         event_edition_date AS _date, competition_bucket AS bucket,
@@ -200,22 +200,19 @@ def dancer():
         r["_notes"] = row_notes(row_info)
         r["_how"] = "%s, %s" % (info.get("method", ""), info.get("basis", "")) if info else ""
         r["_n_alts"] = len(info.get("alternatives", ()))
-    prev_event, stripe = object(), False
-    for r in rows:
-        if r["event_edition_id"] != prev_event:
-            stripe = not stripe
-            r["_first"] = True
-        r["_stripe"] = stripe
-        prev_event = r["event_edition_id"]
+    for r in rows + possible:
         try:
             r["_marks"] = json.loads(r["judge_marks"]) if r["judge_marks"] else {}
         except ValueError:
             r["_marks"] = {}
+    entries = competition_entries(rows)
+    possible_entries = competition_entries(possible, extra_key=lambda r: r["identity"])
     d = DANCERS_BY_ID.get(ident)
     names = CON.execute("""SELECT competitor_name, COUNT(*) FROM results WHERE identity = ?
                            GROUP BY 1 ORDER BY 2 DESC""", [ident]).fetchall()
     return render_page((d["name"] if d else ident), DANCER_BODY, ident=ident, dancer=d, rows=rows, names=names,
-                       possible=possible, aliases=WSDC_ALIASES.get(ident, []))
+                       entries=entries, possible=possible, possible_entries=possible_entries,
+                       aliases=WSDC_ALIASES.get(ident, []))
 
 
 def dancer_rows(query, ident):
@@ -231,49 +228,118 @@ def dancer_rows(query, ident):
     return rows
 
 
+ROUND_ABBR = {"prelim": "P", "quarter": "Q", "semi": "S", "final": "F"}
+
+
+def competition_entries(rows, extra_key=None):
+    """A dancer's rows as one entry per competition entered: the rounds of one
+    competition (same event, source, competition_key() and role -- the event
+    page's grouping) together, in the order danced. An entry with two rows in
+    one round (a Pro-Am pro's several amateurs) splits into one entry per row.
+    `extra_key` keeps entries apart further (Possible matches: who the rows are
+    assigned to). Rows arrive sorted (dancer_rows)."""
+    groups = OrderedDict()
+    for r in rows:
+        key = (r["event_edition_id"], r["source"], competition_key(r), r["role"], extra_key(r) if extra_key else None)
+        groups.setdefault(key, []).append(r)
+    entries = []
+    for rs in groups.values():
+        if len({x["round"] for x in rs}) < len(rs):
+            entries += [[x] for x in rs]
+        else:
+            entries.append(rs)
+    out = []
+    for rs in entries:
+        rs = sorted(rs, key=lambda x: DANCED_ORDER.get(x["round"], 9))
+        last = rs[-1]
+        final = next((x for x in rs if x["round"] == "final"), None)
+        # the whole division's size: its largest round (the first danced, usually) --
+        # a final place reads against everyone who entered, "4 of 60", not the final's 15
+        size = max([x["total_competitors"] for x in rs if x["total_competitors"]] or [None])
+        if final:
+            place = final["_place"] or final["wsdc_place"] or ""
+            result = "%s of %s" % (place, size) if place and size else place
+        else:
+            result = ("out in %s" % last["round"] if last["callback"] == "N" else
+                      "%s in %s" % (last["callback"], last["round"]) if last["callback"] else last["round"] or "")
+            if size:
+                result += " (of %s)" % size
+        pages = []  # (round letters, url), rounds on one page sharing its link
+        for x in rs:
+            if x["source_url"] and pages and pages[-1][1] == x["source_url"]:
+                pages[-1][0].append(ROUND_ABBR.get(x["round"], "?"))
+            elif x["source_url"]:
+                pages.append(([ROUND_ABBR.get(x["round"], "?")], x["source_url"]))
+        divisions = list(OrderedDict.fromkeys(x["division"] for x in rs if x["division"]))
+        out.append({
+            "rows": rs, "first": rs[0], "event_edition_id": rs[0]["event_edition_id"], "event": rs[0]["event"],
+            "date": rs[0]["date"], "source": rs[0]["source"], "role": rs[0]["role"],
+            "wsdc_division": next((x["wsdc_division"] for x in rs if x["wsdc_division"]), None),
+            "divisions": divisions,
+            "name": display_name(last["division"], bool(PRO_AM.search(last["division"] or ""))) if len(divisions) > 1
+                    else (divisions[0] if divisions else ""),
+            "rounds": " · ".join("%s:%s" % (ROUND_ABBR.get(x["round"], "?"),
+                                            (x["_place"] or x["wsdc_place"] or "") if x["round"] == "final" else (x["callback"] or "–"))
+                                 for x in rs),
+            "result": result, "points": (final or last)["points"],
+            "partner": next(((x["partner_identity"], x["partner_name"]) for x in [final or last] if x["partner_name"]), None),
+            "pages": [(" · ".join(letters), u) for letters, u in pages],
+            "notes": "; ".join(OrderedDict.fromkeys(n for x in rs for n in (x.get("_notes") or "").split("; ") if n)),
+            "how": (final or last).get("_how", ""), "n_alts": max(x.get("_n_alts", 0) for x in rs),
+            "reasons": "; ".join(OrderedDict.fromkeys(x["reasons"] for x in rs if x.get("reasons"))),
+        })
+    prev, stripe = object(), False
+    for e in out:
+        e["_first"] = e["event_edition_id"] != prev
+        if e["_first"]:
+            stripe = not stripe
+        e["_stripe"], prev = stripe, e["event_edition_id"]
+    return out
+
+
 DANCER_BODY = """
 <h2>{{ dancer.name if dancer else ident }} <small>{{ ident }}</small></h2>
 <p class="meta">{{ rows|length }} result{{ '' if rows|length == 1 else 's' }}
   {%- if names|length > 1 %} &middot; recorded as: {% for n, c in names %}{{ n }} ({{ c }}){{ ", " if not loop.last }}{% endfor %}{% endif %}</p>
 {% if aliases %}<p class="meta">Aliases: {% for a in aliases %}<b>{{ a.alias }}</b> <small>({{ a.relation }}, {{ a.n_events }} event{{ '' if a.n_events == 1 else 's' }}{% if a.first_year %}, {{ a.first_year }}{% if a.last_year != a.first_year %}&ndash;{{ a.last_year }}{% endif %}{% endif %})</small>{{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
-{% if rows %}
+{% macro comp_link(e) %}<a href="{{ url_for('competition', event=e.event_edition_id, source=e.source, division=e.divisions) }}">{{ e.name }}</a>{% endmacro %}
+{% macro source_links(e) %}{{ e.source }}{% for letters, u in e.pages %} <a href="{{ u }}" target="_blank" rel="noopener" title="{{ u }}">{{ letters }}</a>{% endfor %}{% endmacro %}
+{% if entries %}
+<p class="meta">{{ entries|length }} competition{{ '' if entries|length == 1 else 's' }}</p>
 <table>
-  <tr><th>Date</th><th>Event</th><th>Competition Name</th><th>WSDC Competition</th><th>Round</th><th>Role</th><th>Result</th><th>Place</th>
-      <th>Points</th><th>Partner</th><th>Marks</th><th>Source</th><th class="dbg" title="row_info.identity: how the id was chosen">Identity</th><th class="dbg" title="row_info: how result, role and round were settled">Notes</th></tr>
-  {% for r in rows %}
-  <tr class="{{ 'stripe' if r._stripe else '' }}">
-    <td>{{ r.date if r._first else "" }}</td>
-    <td>{% if r._first %}<a href="{{ url_for('event', id=r.event_edition_id) }}">{{ r.event }}</a>{% endif %}</td>
-    <td><a href="{{ url_for('competition', event=r.event_edition_id, source=r.source, division=r.division) }}">{{ r.division }}</a></td>
-    <td>{{ r.wsdc_division or "" }}</td>
-    <td>{{ r.round or "" }}</td><td>{{ role_tag(r.role) }}</td>
-    <td>{{ r.result or "" }}</td><td>{{ r.place or "" }}</td>
-    <td class="num">{{ r.points if r.points is not none else "" }}</td>
-    <td>{{ dancer_link(r.partner_identity, r.partner_name) }}</td>
-    <td class="marks">{% for j, m in r._marks.items() %}<span title="{{ j }}">{{ m }}</span>{{ " " if not loop.last }}{% endfor %}</td>
-    <td>{% if r.source_url %}<a href="{{ r.source_url }}" target="_blank" rel="noopener">{{ r.source }}</a>{% else %}{{ r.source }}{% endif %}</td>
-    <td class="meta dbg" title="{{ r.row_info }}">{{ r._how }}{% if r._n_alts %} <span class="warn">+{{ r._n_alts }} alt</span>{% endif %}</td>
-    <td class="meta dbg">{{ r._notes }}</td>
+  <tr><th>Date</th><th>Event</th><th>Competition Name</th><th>WSDC Competition</th><th>Role</th><th>Rounds</th><th>Result</th>
+      <th>Points</th><th>Partner</th><th>Source</th><th class="dbg" title="row_info.identity: how the id was chosen">Identity</th><th class="dbg" title="row_info: how result, role and round were settled">Notes</th></tr>
+  {% for e in entries %}
+  <tr class="{{ 'stripe' if e._stripe else '' }}">
+    <td>{{ e.date if e._first else "" }}</td>
+    <td>{% if e._first %}<a href="{{ url_for('event', id=e.event_edition_id) }}">{{ e.event }}</a>{% endif %}</td>
+    <td>{{ comp_link(e) }}</td>
+    <td>{{ e.wsdc_division or "" }}</td><td>{{ role_tag(e.role) }}</td>
+    <td class="meta">{{ e.rounds }}</td><td>{{ e.result }}</td>
+    <td class="num">{{ e.points if e.points is not none else "" }}</td>
+    <td>{% if e.partner %}{{ dancer_link(e.partner[0], e.partner[1]) }}{% endif %}</td>
+    <td>{{ source_links(e) }}</td>
+    <td class="meta dbg">{{ e.how }}{% if e.n_alts %} <span class="warn">+{{ e.n_alts }} alt</span>{% endif %}</td>
+    <td class="meta dbg">{{ e.notes }}</td>
   </tr>
   {% endfor %}
 </table>
 {% endif %}
-{% if possible %}
-<h3>Possible matches <small class="meta">&middot; {{ possible|length }} row{{ '' if possible|length == 1 else 's' }} assigned to someone else (or unresolved) whose evidence also points here</small></h3>
+{% if possible_entries %}
+<h3>Possible matches <small class="meta">&middot; {{ possible_entries|length }} competition{{ '' if possible_entries|length == 1 else 's' }} ({{ possible|length }} row{{ '' if possible|length == 1 else 's' }}) assigned to someone else (or unresolved) whose evidence also points here</small></h3>
 <table>
-  <tr><th>Date</th><th>Event</th><th>Competition</th><th>Round</th><th>Role</th><th>Result</th>
+  <tr><th>Date</th><th>Event</th><th>Competition</th><th>Role</th><th>Rounds</th><th>Result</th>
       <th>Recorded as</th><th>Assigned to</th><th>Why it might be {{ dancer.name if dancer else ident }}</th><th>Source</th></tr>
-  {% for r in possible %}
+  {% for e in possible_entries %}
   <tr>
-    <td>{{ r.date }}</td>
-    <td><a href="{{ url_for('event', id=r.event_edition_id) }}">{{ r.event }}</a></td>
-    <td><a href="{{ url_for('competition', event=r.event_edition_id, source=r.source, division=r.division) }}">{{ r.division }}</a>
-        {% if r.wsdc_division %}<small class="meta"><b>{{ r.wsdc_division }}</b></small>{% endif %}</td>
-    <td>{{ r.round or "" }}</td><td>{{ role_tag(r.role) }}</td><td>{{ r.result or "" }}</td>
-    <td>{{ r.competitor_name or "" }}</td>
-    <td>{{ dancer_link(r.identity, identity_name(r.identity)) }}</td>
-    <td class="notes">{{ r.reasons }}</td>
-    <td>{% if r.source_url %}<a href="{{ r.source_url }}" target="_blank" rel="noopener">{{ r.source }}</a>{% else %}{{ r.source }}{% endif %}</td>
+    <td>{{ e.date }}</td>
+    <td><a href="{{ url_for('event', id=e.event_edition_id) }}">{{ e.event }}</a></td>
+    <td>{{ comp_link(e) }}{% if e.wsdc_division %} <small class="meta"><b>{{ e.wsdc_division }}</b></small>{% endif %}</td>
+    <td>{{ role_tag(e.role) }}</td><td class="meta">{{ e.rounds }}</td><td>{{ e.result }}</td>
+    <td>{{ e.first.competitor_name or "" }}</td>
+    <td>{{ dancer_link(e.first.identity, identity_name(e.first.identity)) }}</td>
+    <td class="notes">{{ e.reasons }}</td>
+    <td>{{ source_links(e) }}</td>
   </tr>
   {% endfor %}
 </table>

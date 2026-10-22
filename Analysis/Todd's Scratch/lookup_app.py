@@ -560,7 +560,9 @@ def competition():
             FROM results
             WHERE event_edition_id = ? AND wsdc_division = ? AND round = 'final'
               AND (result_from_wsdc OR source IS NULL)
-            ORDER BY role, points DESC NULLS LAST, TRY_CAST(regexp_extract(place, '^[0-9]+') AS INT) NULLS LAST, place, competitor_name""", [eid, wsdc_division])
+            ORDER BY role, TRY_CAST(wsdc_place AS INT) NULLS LAST,
+              TRY_CAST(regexp_extract(scoresheet_place, '^[0-9]+') AS INT) NULLS LAST,  -- WSDC's Fs in the final's order
+              points DESC NULLS LAST, competitor_name""", [eid, wsdc_division])
         cols = [c[0] for c in res.description]
         wsdc = [dict(zip(cols, r)) for r in res.fetchall()]
     if wsdc_division and homes.get(wsdc_division) == (source, division):
@@ -659,9 +661,9 @@ COMPETITION_BODY = """
 {% if wsdc %}
   <details class="section"><summary><h3>WSDC's record: {{ wsdc_division }} final</h3></summary>
   <table>
-    <tr><th>Role</th><th>Points</th><th>Competitor</th></tr>
+    <tr><th>Role</th><th>Place</th><th>Points</th><th>Competitor</th></tr>
     {% for r in wsdc %}
-    <tr><td>{{ role_tag(r.role) }}</td><td class="num">{{ r.points if r.points is not none else "" }}</td>
+    <tr><td>{{ role_tag(r.role) }}</td><td class="num">{{ r.place or "" }}</td><td class="num">{{ r.points if r.points is not none else "" }}</td>
         <td>{{ dancer_link(r.identity, r.competitor_name) }}</td></tr>
     {% endfor %}
   </table>

@@ -5452,3 +5452,32 @@ shown.** From another review (Todd: go ahead):
     its N hidden names". Shown in the lookup app's Notes.
 Todd also asked to keep as shown: eepro rows with no callback (all have a
 place), and Hi-Low-style rows marked N but placed 1.
+
+**[159]** 2026-10-23 — **`ambiguous:<name>`: a name two or more WSDC dancers
+share.** A contested name ([109]) whose row nothing settled -- no printed id,
+no WSDC placing ([111]) -- kept `n:<name>`, `method` `unresolved`, the same as
+a dancer with no WSDC registration at all; only its `contested_name`
+alternatives said otherwise, and `n:matthew_davis` read as one unregistered
+dancer when it was two registered ones mixed. Todd: give these their own
+record type. `normalize_sources.mark_ambiguous()`, last, makes every row of
+such a name `ambiguous:<name>` (48 names, 1,244 rows in `results`; 47 shared
+by 2 WSDC dancers, 1 by 3), `method` `ambiguous`, `detail` "N WSDC dancers
+share this name"; the candidates stay its alternatives. Only contested names
+-- not the weaker "maybe this id" hints (a spelling variant, a dropped vote),
+which stay `n:` with their alternatives. Code that read "not `n:`" as "a WSDC
+id" now asks `identity_info.is_wscid()` (digits) or `unresolved()` (`n:` or
+`ambiguous:`): merge_wsdc's join eligibility, loose ends, partner checks and
+page-resolved alternative; the lookup app's counts, highlighting and search.
+Nothing else changed -- rows, WSDC matches and points are identical. The lookup
+app lists an ambiguous name's candidates on its page and labels it in search;
+schemas.md and the competition_results schema say not to treat it as one person.
+
+**[160]** 2026-10-23 — **The data's notes carry no DECISIONS references.** Notes
+written into `row_info` cited the entry behind them -- "advanced: 1 by
+convention ([51])", "ranked from the page's scores ([43]/[44])", "carried
+forward ... ([51]/[65])" -- on 342k rows; they read as clutter to anyone using
+the data or the lookup app. Todd: remove them. `identity_info.dumps()`, which
+writes every `row_info`, drops a reference in parentheses from each note's
+text, so the code keeps citing its entries and the data reads plainly.
+`calculated_fields` now writes through it too. The readme notebook's identity
+section reads without them as well; DECISIONS.md and code comments keep theirs.

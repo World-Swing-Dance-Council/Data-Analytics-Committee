@@ -29,7 +29,9 @@ show a dancer every row that might be theirs. Stored as JSON text:
 
 One entry per alternative id, with every reason the evidence gives for it.
 
-`method`: wsdc_record (WSDC's own placement: a WSDC-only row, or [134] a
+`method`: ambiguous (the name belongs to 2+ registered WSDC dancers and nothing
+tells which; identity `ambiguous:<name>`, the candidates its alternatives, [159]),
+wsdc_record (WSDC's own placement: a WSDC-only row, or [134] a
 WSDC record merged into the page's row in the same final slot), printed_id
 (the id the page printed on this row), wsdc_placing (a contested name's row
 taking the one WSDC dancer in its final placing, [111]), hidden_finalist
@@ -57,6 +59,21 @@ page named someone else in this slot; its scoresheet's dancer, backed by the
 contest's earlier sheets or WSDC, was taken instead, [141]).
 """
 import json
+import re
+
+# identity values ([159]): a WSDC id (digits), "n:<name>" (no WSDC dancer has the
+# name), "ambiguous:<name>" (2+ WSDC dancers do -- it isn't known which), "redacted"
+UNRESOLVED_PREFIXES = ("n:", "ambiguous:")
+
+
+def is_wscid(identity):
+    """A real WSDC id -- not n:, ambiguous: or redacted."""
+    return bool(identity) and str(identity).isdigit()
+
+
+def unresolved(identity):
+    """n:<name> or ambiguous:<name> -- a name not settled to one WSDC dancer."""
+    return str(identity or "").startswith(UNRESOLVED_PREFIXES)
 
 REASONS = ("printed_id_differs", "printed_id_contradicted", "name_check_dropped", "outvoted",
            "contested_name", "wsdc_record_same_slot", "scraped_row_same_slot", "loose_end_skipped",
@@ -106,5 +123,20 @@ def loads(text):
     return json.loads(text) if text else {}
 
 
+# a DECISIONS.md reference in a note -- " ([129])", " ([43]/[44])" -- is for the code's
+# readers; the notes the data carries read without them ([160])
+_REF = re.compile(r"\s*\(\[\d+\](?:[/-]\[\d+\])*\)")
+
+
+def _plain(v):
+    if isinstance(v, str):
+        return _REF.sub("", v)
+    if isinstance(v, dict):
+        return {k: _plain(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_plain(x) for x in v]
+    return v
+
+
 def dumps(info):
-    return json.dumps(info, ensure_ascii=False, separators=(",", ":")) if info else ""
+    return json.dumps(_plain(info), ensure_ascii=False, separators=(",", ":")) if info else ""

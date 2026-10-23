@@ -5,6 +5,9 @@ Writes, to <data root>/Analytical Datasets/Competition Results/:
   results.csv                             the same, as plain text for spreadsheets
   schema.md                               analyst-facing documentation (this folder)
   Competition Results Examples.ipynb      example SQL queries and charts (this folder)
+  lookup_app.py, requirements.txt,        the lookup app, run from that folder:
+    Lookup App.md                           pip install -r requirements.txt; python lookup_app.py
+  wsdc_dancers.parquet, wsdc_aliases.csv  WSDC's registered names and known aliases, for the app
 
 The data stays out of the repo (it lives only under the configured data
 root, like every other pipeline output); schema.md and the example notebook
@@ -25,7 +28,7 @@ import config  # noqa: E402
 import catalog  # noqa: E402
 
 DEST = config.dest_dir("Analytical Datasets", "Competition Results")
-COPIED = ["schema.md", "Competition Results Examples.ipynb"]
+COPIED = ["schema.md", "Competition Results Examples.ipynb", "lookup_app.py", "requirements.txt", "Lookup App.md"]
 
 
 def main():
@@ -35,6 +38,10 @@ def main():
     shutil.copyfile(catalog.path("results", "csv"), os.path.join(DEST, "results.csv"))
     for name in COPIED:
         shutil.copyfile(os.path.join(HERE, name), os.path.join(DEST, name))
+    # the lookup app's optional inputs: WSDC's registered names, and other names dancers go by
+    shutil.copyfile(catalog.path("wsdc_dancers"), os.path.join(DEST, "wsdc_dancers.parquet"))
+    if catalog.exists("wsdc_aliases"):
+        shutil.copyfile(catalog.path("wsdc_aliases"), os.path.join(DEST, "wsdc_aliases.csv"))
     for name in sorted(os.listdir(DEST)):
         print("  %-40s %8.1f MB" % (name, os.path.getsize(os.path.join(DEST, name)) / 1e6))
     print("wrote %s" % DEST)

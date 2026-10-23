@@ -183,8 +183,7 @@ def wsdc_join_key(r):
         and r["is_recognized"]
         and r["role"]
         and r["event_edition_id"].startswith("wsdc:")
-        and r["identity"] and not r["identity"].startswith("n:")
-        and r["identity"] != "redacted"
+        and II.is_wscid(r["identity"])
     )
     if not eligible:
         return None
@@ -346,7 +345,7 @@ def merge_loose_ends(rows):
             f["wsdc"].append(i)
         elif not r.get("is_recognized"):
             continue
-        elif r["identity"] == "redacted" or (r["identity"] or "").startswith("n:"):
+        elif r["identity"] == "redacted" or II.unresolved(r["identity"]):  # n: or ambiguous: ([159])
             f["loose"].append(i)
         elif not r["result_from_wsdc"]:
             f["unjoined"].append(norm_name(r["raw_name"] or ""))
@@ -372,7 +371,7 @@ def merge_loose_ends(rows):
         elif place is None or not (result.isdigit() and int(result) == int(place)
                                    or result == "F" and int(place) > max(f["ranked"] or [0])):
             outcome = "skipped: places don't fit"
-        elif sp and wp and not sp.startswith("n:") and sp != "redacted" and sp != wp:
+        elif sp and wp and II.is_wscid(sp) and sp != wp:
             outcome = "skipped: partners disagree"
         elif decision == "different people":
             outcome = "skipped: confirmed different people"
@@ -477,12 +476,12 @@ def merge_same_slot(rows):
         decision = confirmed.get((key, w["identity"]))
         sp, wp = p.get("partner_identity") or "", w.get("partner_identity") or ""
         if (decision == "different people" or (relation not in SAME_SLOT_MERGE_RELATIONS and decision != "same person")
-                or (sp and wp and sp[:2] != "n:" and sp != "redacted" and sp != wp)):
+                or (sp and wp and II.is_wscid(sp) and sp != wp)):
             continue
         old_id, old_info = p["identity"], p["row_info"]["identity"]
         info = II.new("wsdc_record", "explicit_wsdc", "WSDC's record in this final slot (%s, %s); names: %s"
                       % (w["raw_name"], w["place"], relation))
-        if not old_id.startswith("n:") and old_id != "redacted":
+        if II.is_wscid(old_id):
             II.add_alternative(info, old_id, "page_resolved_id", "the page's name resolved to this id", w["identity"])
         II.carry_alternatives(old_info, info, w["identity"])
         p["identity"], p["row_info"]["identity"] = w["identity"], info

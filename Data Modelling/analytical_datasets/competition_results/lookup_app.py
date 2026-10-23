@@ -20,11 +20,24 @@ Views:
                              WSDC's record of that final alongside (collapsed),
                              and each round's full results rows and SQL
 
-Needs `pip install flask`. Loads results and wsdc_dancers ONCE at startup (a
-few seconds), then queries them per request -- local, single-user use.
+Needs Python 3.9+ and `pip install -r requirements.txt` (flask, duckdb). Loads
+the data ONCE at startup (a few seconds), then queries it per request --
+local, single-user use; it listens on this machine only.
 
-Usage: py "lookup_app.py" -- picks a free port itself and prints the URL
-(macOS's AirPlay Receiver holds 5000 and something else here holds 5001).
+Data -- the Competition Results export (export.py) holds all of it:
+  results.parquet (or results.csv)   required
+  wsdc_dancers.parquet / .csv        optional: WSDC's registered names, so
+                                     search finds every WSDC dancer by name
+  wsdc_aliases.csv                   optional: other names a dancer goes by
+Looked for in --data (default: this file's folder, then the current folder);
+--results points at the results file directly. Run inside the repo with no
+data alongside, it reads the pipeline's own outputs (catalog.py).
+
+Usage:
+  python lookup_app.py                          # data next to this file
+  python lookup_app.py --data "/path/to/Competition Results"
+  python lookup_app.py --results /path/to/results.parquet
+  options: --port 8050 (a free one if taken), --no-browser, --debug
 """
 import datetime
 import difflib
@@ -35,19 +48,93 @@ import socket
 import sys
 from collections import Counter, OrderedDict
 
+import argparse
+import threading
+import webbrowser
+
 import duckdb
 from flask import Flask, jsonify, redirect, render_template_string, request, url_for
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-import catalog  # noqa: E402
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def is_wscid(identity):
+    """A real WSDC id (digits) -- not n:<name>, ambiguous:<name> (2+ WSDC dancers
+    share the name, [159]) or redacted."""
+    return bool(identity) and str(identity).isdigit()
+
+
+def unresolved(identity):
+    return str(identity or "").startswith(("n:", "ambiguous:"))
+
+
+def parse_args():
+    ap = argparse.ArgumentParser(description="Competition Results lookup app")
+    ap.add_argument("--data", help="folder holding results.parquet (and optionally wsdc_dancers, wsdc_aliases)")
+    ap.add_argument("--results", help="the results file itself (.parquet or .csv)")
+    ap.add_argument("--port", type=int, default=8050, help="port to serve on (default 8050; a free one if taken)")
+    ap.add_argument("--no-browser", action="store_true", help="don't open a browser tab")
+    ap.add_argument("--debug", action="store_true", help="Flask debug mode (never with others able to reach the app)")
+    return ap.parse_args() if __name__ == "__main__" else ap.parse_args([])
+
+
+ARGS = parse_args()
+
+
+def find_data(name, required=False):
+    """`name`.parquet or .csv in --data, this file's folder or the current folder;
+    else, inside the repo, the pipeline's own dataset (catalog.py)."""
+    if name == "results" and ARGS.results:
+        if not os.path.exists(ARGS.results):
+            raise SystemExit("no file at %s" % ARGS.results)
+        return ARGS.results
+    folders = [ARGS.data] if ARGS.data else [HERE, os.getcwd()]
+    for folder in folders:
+        for ext in ("parquet", "csv"):
+            p = os.path.join(folder, "%s.%s" % (name, ext))
+            if os.path.exists(p):
+                return p
+    try:  # inside the repo: the pipeline's outputs
+        sys.path.insert(0, os.path.join(HERE, "..", "..", ".."))
+        import catalog
+        if catalog.exists(name):
+            return catalog.path(name)
+    except (ImportError, KeyError, SystemExit):
+        pass
+    if required:
+        raise SystemExit("can't find %s.parquet or %s.csv in %s -- point --data at the Competition Results "
+                         "folder, or --results at the file" % (name, name, " or ".join(folders)))
+    return None
+
+
+def read_sql(path):
+    """A DuckDB table expression for a parquet or csv file."""
+    quoted = path.replace("'", "''")
+    if path.endswith(".parquet"):
+        return "read_parquet('%s')" % quoted
+    return "read_csv('%s', header = true, sample_size = -1)" % quoted  # types from the whole file, not a sample
+
+
+def load(name):
+    """A dataset's rows as dicts, or [] when it isn't there."""
+    path = find_data(name)
+    if not path:
+        print("  (no %s found -- optional, skipped)" % name)
+        return []
+    res = duckdb.sql("SELECT * FROM %s" % read_sql(path))
+    cols = res.columns
+    return [dict(zip(cols, r)) for r in res.fetchall()]
+
 
 app = Flask(__name__)
 
 CON = duckdb.connect()
+RESULTS_PATH = find_data("results", required=True)
+print("results: %s" % RESULTS_PATH, flush=True)
 # a partner is the other row sharing the couple_key (DECISIONS.md [134]/[157]) -- results
 # carries no partner name or id of its own, so it can never disagree with that row; the
 # place shown is the scoresheet's, else WSDC's
-CON.execute("CREATE TABLE base AS SELECT *, row_number() OVER () AS _rn FROM read_parquet(?)", [catalog.path("results")])
+CON.execute("CREATE TABLE base AS SELECT *, row_number() OVER () AS _rn FROM %s" % read_sql(RESULTS_PATH))
 CON.execute("""CREATE TABLE results AS
     SELECT b.* EXCLUDE (_rn), COALESCE(NULLIF(b.scoresheet_place, ''), b.wsdc_place) AS place,
            p.identity AS partner_identity, p.competitor_name AS partner_name FROM base b
@@ -79,20 +166,30 @@ EVENTS_BY_ID = {e["id"]: e for e in EVENTS}
 # WSDC's registry (real names behind real ids), plus the provisional n:
 # identities results still carries -- those are often what's being hunted
 DANCERS = []
-for r in catalog.load("wsdc_dancers"):
+for r in load("wsdc_dancers"):
     name = ("%s %s" % (r["first_name"] or "", r["last_name"] or "")).strip()
     if name:
         DANCERS.append({"id": r["wscid"], "name": name, "name_lower": name.lower(), "detail": "WSDC %s" % r["wscid"]})
+# without WSDC's registry, a WSDC dancer's name is the one their rows use most
+KNOWN = {d["id"] for d in DANCERS}
 for ident, name, n in CON.execute("""
-    SELECT identity, ANY_VALUE(competitor_name), COUNT(*) FROM results
-    WHERE identity LIKE 'n:%' GROUP BY 1""").fetchall():
+    SELECT identity, MODE(competitor_name), COUNT(*) FROM results
+    WHERE identity NOT IN ('redacted', '') GROUP BY 1""").fetchall():
+    if ident in KNOWN:
+        continue
+    if is_wscid(ident):
+        DANCERS.append({"id": ident, "name": (name or "").title(), "name_lower": (name or "").lower(),
+                        "detail": "WSDC %s" % ident})
+        continue
+    kind = "ambiguous: several WSDC dancers share this name" if ident.startswith("ambiguous:") else "unresolved"
     DANCERS.append({"id": ident, "name": name, "name_lower": (name or "").lower(),
-                    "detail": "unresolved, %d row%s" % (n, "" if n == 1 else "s")})
+                    "detail": "%s, %d row%s" % (kind, n, "" if n == 1 else "s")})
 DANCERS_BY_ID = {d["id"]: d for d in DANCERS}
 # names a WSDC dancer goes by besides their registered one (DECISIONS.md [135])
 WSDC_ALIASES = {}
-for a in catalog.load("wsdc_aliases"):
-    if a["status"] == "alias":
+for a in load("wsdc_aliases"):
+    if a.get("status") == "alias":
+        a["wscid"] = str(a["wscid"])
         WSDC_ALIASES.setdefault(a["wscid"], []).append(a)
 
 
@@ -139,7 +236,7 @@ def search(q, limit=8):
         return [("dancer", d) for d in ds[:limit]]
     events, dancers = _exact(EVENTS, q), _exact(DANCERS, q)
     events.sort(key=lambda e: -e["ord"])
-    dancers.sort(key=lambda d: (d["id"].startswith("n:"), len(d["name"])))
+    dancers.sort(key=lambda d: (not is_wscid(d["id"]), len(d["name"])))
     if not events and not dancers:  # nothing contains the words: allow for typos
         events, dancers = _fuzzy(EVENT_INDEX, q, limit), _fuzzy(DANCER_INDEX, q, limit)
     return [("event", e) for e in events[:limit]] + [("dancer", d) for d in dancers[:limit]]
@@ -212,7 +309,16 @@ def dancer():
                            GROUP BY 1 ORDER BY 2 DESC""", [ident]).fetchall()
     return render_page((d["name"] if d else ident), DANCER_BODY, ident=ident, dancer=d, rows=rows, names=names,
                        entries=entries, possible=possible, possible_entries=possible_entries,
-                       aliases=WSDC_ALIASES.get(ident, []))
+                       aliases=WSDC_ALIASES.get(ident, []), candidates=ambiguous_candidates(ident))
+
+
+def ambiguous_candidates(ident):
+    """The WSDC dancers an ambiguous:<name> could be ([159]): its rows' contested_name
+    alternatives, most rows first."""
+    if not ident.startswith("ambiguous:"):
+        return []
+    return [w for w, in CON.execute("""SELECT a.alt_id FROM alternatives a JOIN results r ON r.rowid = a.row_id
+        WHERE r.identity = ? AND a.reasons LIKE '%contested name%' GROUP BY 1 ORDER BY COUNT(*) DESC, 1""", [ident]).fetchall()]
 
 
 def dancer_rows(query, ident):
@@ -301,6 +407,8 @@ DANCER_BODY = """
 <h2>{{ dancer.name if dancer else ident }} <small>{{ ident }}</small></h2>
 <p class="meta">{{ rows|length }} result{{ '' if rows|length == 1 else 's' }}
   {%- if names|length > 1 %} &middot; recorded as: {% for n, c in names %}{{ n }} ({{ c }}){{ ", " if not loop.last }}{% endfor %}{% endif %}</p>
+{% if candidates %}<p class="notes">Ambiguous: {{ candidates|length }} WSDC dancers share this name, and these results don't say which:
+  {% for w in candidates %}{{ dancer_link(w, identity_name(w)) }} ({{ w }}){{ ", " if not loop.last }}{% endfor %}.</p>{% endif %}
 {% if aliases %}<p class="meta">Aliases: {% for a in aliases %}<b>{{ a.alias }}</b> <small>({{ a.relation }}, {{ a.n_events }} event{{ '' if a.n_events == 1 else 's' }}{% if a.first_year %}, {{ a.first_year }}{% if a.last_year != a.first_year %}&ndash;{{ a.last_year }}{% endif %}{% endif %})</small>{{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
 {% macro comp_link(e) %}<a href="{{ url_for('competition', event=e.event_edition_id, source=e.source, division=e.divisions) }}">{{ e.name }}</a>{% endmacro %}
 {% macro source_links(e) %}{{ e.source }}{% for letters, u in e.pages %} <a href="{{ u }}" target="_blank" rel="noopener" title="{{ u }}">{{ letters }}</a>{% endfor %}{% endmacro %}
@@ -356,7 +464,7 @@ COMPETITIONS = """
     repeats AS (  -- one WSDC id more than once in one non-final round and role
         SELECT src, division, COUNT(*) AS repeated_dancers FROM (
             SELECT src, division FROM r
-            WHERE round IS DISTINCT FROM 'final' AND identity NOT LIKE 'n:%' AND identity <> 'redacted' AND role IN ('leader', 'follower')
+            WHERE round IS DISTINCT FROM 'final' AND regexp_matches(identity, '^[0-9]+$') AND role IN ('leader', 'follower')
             GROUP BY src, division, round, role, identity HAVING COUNT(*) > 1)
         GROUP BY ALL
     )
@@ -370,7 +478,7 @@ COMPETITIONS = """
         MIN(source_url) AS source_url,
         COUNT(*) AS rows,
         COUNT(judge_marks) AS rows_with_marks,
-        COUNT(*) FILTER (WHERE identity LIKE 'n:%') AS unresolved,
+        COUNT(*) FILTER (WHERE identity LIKE 'n:%' OR identity LIKE 'ambiguous:%') AS unresolved,
         COUNT(*) FILTER (WHERE identity = 'redacted') AS hidden,
         ANY_VALUE(repeats.repeated_dancers) AS repeated_dancers
     FROM r LEFT JOIN repeats USING (src, division)
@@ -609,7 +717,7 @@ def load_rounds(edition, source, divisions):
                 if info.get(sec, {}).get("method"):
                     shared["%s: %s" % (sec, info[sec]["method"])] += 1
             judges += [j for j in r["_marks"] if j not in judges]
-            if r["identity"] and not r["identity"].startswith("n:") and r["identity"] != "redacted":
+            if is_wscid(r["identity"]):
                 seen.setdefault((r["role"], r["identity"]), []).append(r)
             by_role[r["role"]] = by_role.get(r["role"], 0) + 1
             if r["total_competitors"] is not None:
@@ -725,7 +833,7 @@ COMPETITION_BODY = """
       {% for side, other in [(c.lead, c.follow), (c.follow, c.lead)] %}
         {% if side %}
         <td class="{{ 'repeat' if side._repeat else '' }}">{{ dancer_link(side.identity, side.competitor_name) }}</td>
-        <td class="dbg {{ 'unresolved' if (side.identity or '').startswith('n:') else ('hidden' if side.identity == 'redacted' else '') }}">{{ side.identity or "" }}</td>
+        <td class="dbg {{ 'unresolved' if unresolved(side.identity) else ('hidden' if side.identity == 'redacted' else '') }}">{{ side.identity or "" }}</td>
         {% else %}
         <td class="unresolved" title="no row of their own in this round">{{ dancer_link(other.partner_identity, other.partner_name) }}</td>
         <td class="unresolved dbg">{{ other.partner_identity or "" }}</td>
@@ -753,7 +861,7 @@ COMPETITION_BODY = """
       <td class="num">{{ r.total_competitors if r.total_competitors is not none else "" }}</td>
       {% if not final %}<td>{{ r.callback or "" }}</td>{% endif %}
       <td class="{{ 'repeat' if r._repeat else '' }}">{{ dancer_link(r.identity, r.competitor_name) }}</td>
-      <td class="dbg {{ 'unresolved' if (r.identity or '').startswith('n:') else ('hidden' if r.identity == 'redacted' else '') }}">{{ r.identity or "" }}</td>
+      <td class="dbg {{ 'unresolved' if unresolved(r.identity) else ('hidden' if r.identity == 'redacted' else '') }}">{{ r.identity or "" }}</td>
       {% if partners %}<td>{{ dancer_link(r.partner_identity, r.partner_name) }}</td>{% endif %}
       {% if final %}<td class="num">{{ r.points if r.points is not none else "" }}</td>{% endif %}
       {% if rnd.proam %}<td>{{ r.proam_side or "" }}</td>{% endif %}
@@ -1069,7 +1177,7 @@ def role_tag(role):
 def render_page(title, body_template=None, body=None, **ctx):
     if body is None:
         body = render_template_string(body_template, dancer_link=dancer_link, role_tag=role_tag,
-                                      role_class=role_class, identity_name=identity_name, **ctx)
+                                      role_class=role_class, identity_name=identity_name, unresolved=unresolved, **ctx)
     return render_template_string(LAYOUT, title=title, body=body)
 
 
@@ -1085,8 +1193,20 @@ def find_free_port():
         return s.getsockname()[1]
 
 
+def port_free(port):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        try:
+            s.bind(("127.0.0.1", port))
+            return True
+        except OSError:
+            return False
+
+
 if __name__ == "__main__":
-    port = find_free_port()
-    print("Open http://127.0.0.1:%d/" % port)
-    # localhost only -- debug=True must never be paired with an external host
-    app.run(debug=True, port=port, use_reloader=False)
+    port = ARGS.port if port_free(ARGS.port) else find_free_port()
+    url = "http://127.0.0.1:%d/" % port
+    print("Open %s  (Ctrl+C to stop)" % url, flush=True)
+    if not ARGS.no_browser:
+        threading.Timer(1.0, webbrowser.open, [url]).start()
+    # this machine only; debug mode (code runs from its error pages) is opt-in
+    app.run(host="127.0.0.1", port=port, debug=ARGS.debug, use_reloader=False)

@@ -68,6 +68,7 @@ import catalog  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from constants import load_wsdc_index, WSDC_POINTED_DIVISIONS  # noqa: E402
+import identity_info as II  # noqa: E402
 
 OUT = catalog.path("results")
 
@@ -202,7 +203,7 @@ def main():
             info = json.loads(row["row_info"]) if row["row_info"] else {}
             info.setdefault("result", {}).update(
                 total_competitors_wsdc=sizes[(r["event_edition_id"], r["wsdc_division"], r["role"])])
-            row["row_info"] = json.dumps(info, ensure_ascii=False, separators=(",", ":"))
+            row["row_info"] = II.dumps(info)
         row["event_edition_name"] = names.get(r["event_edition_id"], r["event"])
         row["event_edition_date"] = starts.get(r["event_edition_id"]) or r["wsdc_event_date"]
         results.append(row)

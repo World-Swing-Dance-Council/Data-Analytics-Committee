@@ -743,6 +743,32 @@ NOT_A_NAME = {"dq", "tbd", "tba", "registration", "error", "age"}
 HIDDEN_NAME = "******* *******"
 
 
+def mark_ambiguous(rows):
+    """A name 2+ registered WSDC dancers share, where nothing settled which one a row
+    is (a printed id, WSDC's placing -- [109]/[111]), becomes `ambiguous:<name>`
+    instead of `n:<name>` ([159]): not an unknown dancer, one of known ones. Every
+    row of the name moves together; the candidates stay its alternatives
+    (contested_name), and `method` says how many."""
+    cands = {}
+    for r in rows:
+        if r["identity"].startswith("n:"):
+            for a in r["row_info"]["identity"].get("alternatives", ()):
+                if any(x["reason"] == "contested_name" for x in a["reasons"]):
+                    cands.setdefault(r["identity"], set()).add(a["wscid"])
+    ambiguous = {i: "ambiguous:" + i[2:] for i, c in cands.items() if len(c) >= 2}
+    for r in rows:
+        new = ambiguous.get(r["identity"])
+        if new:
+            info = r["row_info"]["identity"]
+            info.update(method="ambiguous", basis="none",
+                        detail="%d WSDC dancers share this name" % len(cands[r["identity"]]))
+            r["identity"] = new
+        if r.get("partner_identity") in ambiguous:
+            r["partner_identity"] = ambiguous[r["partner_identity"]]
+    print("ambiguous names (2+ WSDC dancers share them): %d names, %d rows" % (
+        len(ambiguous), sum(1 for r in rows if r["identity"].startswith("ambiguous:"))), flush=True)
+
+
 ROUND_RANK = {"prelim": 0, "quarter": 1, "semi": 2, "final": 3}
 _ROUND_WORDS = re.compile(r"\b(prelim\w*|quarter[- ]?\w*|semi[- ]?\w*|final\w*|round \d+)\b", re.I)
 _ROLE_WORDS = re.compile(r"\b(leaders?|followers?)\b", re.I)
@@ -1175,6 +1201,7 @@ def main():
 
     relabel_missing_prelims(all_rows)
     note_missing_from_next_round(all_rows)
+    mark_ambiguous(all_rows)
 
     # How many individuals (this role only, e.g. 50 leaders vs 62
     # followers if uneven -- Todd's direction) competed in this exact

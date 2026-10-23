@@ -202,12 +202,15 @@ def proam_am_role(division):
     return None
 
 
-def proam_pair(source, division, couple, order_known=False):
+def proam_pair(source, division, couple, order_known=False, am_pos=None):
     """(amateur, pro, amateur's role) for a Pro-Am couple. Both get a row,
     tagged `proam_side` (DECISIONS.md [94]; [89]/[90] kept the amateur only).
     Role named in the division: eepro, scoring.dance and worlddanceregistry
     list the amateur first; danceconvention lists the LEADER first, so its
-    amateur is whichever side the named role is. No role named: the
+    amateur is whichever side the named role is. A scoring.dance contest
+    whose own couples show which side its amateurs are on (am_pos, [161])
+    starts every couple from that side; a couple's own evidence (a known pro,
+    both WSDC role histories) still turns it. No role named: the
     partner on KNOWN_PROS is the pro, and the amateur dances the other
     role. Neither or both known: eepro/scoring.dance/WDR take the first
     name as the amateur, role from their WSDC history (else blank);
@@ -228,7 +231,10 @@ def proam_pair(source, division, couple, order_known=False):
             am_role = OPPOSITE[b_pro] if b_pro else ROLE_HISTORY.get(resolve_identity(a, ALIASES))
         return a, b, am_role
     if am_role:
-        am, pro = (b, a) if source == "danceconvention" and am_role == "follower" else (a, b)
+        if am_pos is not None:  # the side the contest's couples show ([161])
+            am, pro = (a, b) if am_pos == 0 else (b, a)
+        else:
+            am, pro = (b, a) if source == "danceconvention" and am_role == "follower" else (a, b)
         # some scoring.dance events list the leader first, pro or not: a
         # known pro in the amateur's slot next to someone who isn't, or a
         # pair whose WSDC histories BOTH say they're the wrong way round
@@ -251,6 +257,52 @@ def proam_pair(source, division, couple, order_known=False):
     return a, b, ROLE_HISTORY.get(resolve_identity(a, ALIASES))
 
 
+CONTEST_AM_POS = {}  # scoring.dance Pro-Am contest -> the side (0/1) its couples list the amateur on ([161])
+
+
+def sd_contest(row):
+    """A scoring.dance contest: its event and its division without the round."""
+    return (NATIVE_ID_FN["scoringdance"](row.get("source_url") or ""),
+            " ".join(ROUND_WORD_RE.sub(" ", row.get("division") or "").lower().split()))
+
+
+def load_contest_am_pos(sd_rows):
+    """Which side of a scoring.dance Pro-Am contest's couples the amateur is on ([161]).
+    Events differ -- Finnfest 2025 lists the leader first, Swing Creation Hamburg the
+    amateur -- and the page labels neither, so each contest's final couples are the
+    evidence: a dancer in 2+ of them is a pro (a pro partners several amateurs), and a
+    pair whose strong WSDC role histories both fit one order. The majority of its
+    couples sets the side for all of them; none, or a tie: the default rules."""
+    couples = defaultdict(set)
+    for r in sd_rows:
+        division = r.get("division") or ""
+        # the final only: an amateur dances prelim heats with several pros, so a
+        # repeated name there is no pro; and a final naming one amateur role
+        if (r.get("role") == "couple" and PRO_AM_RE.search(division) and proam_am_role(division)
+                and round_bucket_from_text(division) == "final"):
+            c = split_couple(r.get("competitors") or "")
+            if c and not any(is_redacted(x) for x in c):
+                couples[sd_contest(r)].add((norm_name(c[0]), norm_name(c[1]), proam_am_role(division)))
+    out = {}
+    for key, pairs in couples.items():
+        seen = Counter(n for a, b, _ in pairs for n in {a, b})
+        votes = Counter()
+        for a, b, am_role in pairs:
+            if seen[a] > 1 and seen[b] == 1:
+                votes[1] += 1  # a partners several: a is the pro, the amateur second
+            elif seen[b] > 1 and seen[a] == 1:
+                votes[0] += 1
+            else:
+                ra, rb = STRONG_ROLE.get(resolve_identity(a, ALIASES)), STRONG_ROLE.get(resolve_identity(b, ALIASES))
+                if ra == am_role and rb == OPPOSITE[am_role]:
+                    votes[0] += 1
+                elif rb == am_role and ra == OPPOSITE[am_role]:
+                    votes[1] += 1
+        if votes and (len(votes) == 1 or votes[0] != votes[1]):
+            out[key] = votes.most_common(1)[0][0]
+    return out
+
+
 def proam_both(bucket, level, place, callback, am, pro, am_role):
     """The amateur's slot and the pro's (DECISIONS.md [94]), each tagged with
     its side; the pro dances the other role (blank if the amateur's is)."""
@@ -258,9 +310,9 @@ def proam_both(bucket, level, place, callback, am, pro, am_role):
             (bucket, level, OPPOSITE.get(am_role), place, pro, callback, partner_of(pro, am), "pro")]
 
 
-def proam_slots(source, division, couple, bucket, level, place, callback, order_known=False):
+def proam_slots(source, division, couple, bucket, level, place, callback, order_known=False, am_pos=None):
     """Amateur and pro slots, or None to treat the entry as a plain couple."""
-    pair = proam_pair(source, division, couple, order_known)
+    pair = proam_pair(source, division, couple, order_known, am_pos)
     if not pair:
         return None
     am, pro, role = pair
@@ -300,7 +352,8 @@ def load_known_pros(rows_by_source):
             if not couple:
                 continue
             _, pro, am_role = proam_pair(source, division, couple,
-                                         order_known=bool(row.get("proam_labelled")))
+                                         order_known=bool(row.get("proam_labelled")),
+                                         am_pos=CONTEST_AM_POS.get(sd_contest(row)) if source == "scoringdance" else None)
             if not is_redacted(pro):
                 roles[norm_name(pro)][OPPOSITE[am_role]] += 1
     return {name: c.most_common(1)[0][0] for name, c in roles.items()}
@@ -423,7 +476,8 @@ def sd_slots(row):
         return [(bucket, level, "switch", place, row["competitors"], callback, None)]
     couple = split_couple(row["competitors"])
     if couple and PRO_AM_RE.search(division):
-        slots = proam_slots("scoringdance", division, couple, bucket, level, place, callback)
+        slots = proam_slots("scoringdance", division, couple, bucket, level, place, callback,
+                            am_pos=CONTEST_AM_POS.get(sd_contest(row)))
         if slots:
             return slots
     if couple:
@@ -1031,6 +1085,9 @@ def main():
     ALIASES.update(aliases)
     ROLE_HISTORY.update(load_role_history())
     STRONG_ROLE.update(load_role_history(strong=True))
+    CONTEST_AM_POS.update(load_contest_am_pos(rows_by_source["scoringdance"]))
+    print("  scoring.dance Pro-Am contests whose couples show the amateur's side: %d (amateur first: %d)"
+          % (len(CONTEST_AM_POS), sum(1 for v in CONTEST_AM_POS.values() if v == 0)), flush=True)
     KNOWN_PROS.update(load_known_pros(rows_by_source))
     print("  %d known Pro-Am pros, %d dancers with a WSDC role history"
           % (len(KNOWN_PROS), len(ROLE_HISTORY)), flush=True)

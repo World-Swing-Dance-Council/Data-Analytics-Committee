@@ -5481,3 +5481,26 @@ writes every `row_info`, drops a reference in parentheses from each note's
 text, so the code keeps citing its entries and the data reads plainly.
 `calculated_fields` now writes through it too. The readme notebook's identity
 section reads without them as well; DECISIONS.md and code comments keep theirs.
+
+**[161]** 2026-10-23 — **A scoring.dance Pro-Am contest's own couples say
+which side its amateurs are on.** Todd found Finnfest 2025's "ProAm lowF" final
+with 3 of 5 couples the wrong way round. [90]/[94] read a scoring.dance Pro-Am
+couple as amateur first, rescued by a known pro or both partners' WSDC role
+histories; Finnfest lists the leader first, and in an amateur-follower contest
+only couples with a known pro came out right (Vilma Koljonen, wrongly a known
+pro from this very final, kept Sean McKeever following her). Events differ --
+Swing Creation Hamburg lists the amateur first -- and the page labels neither
+(its prelim tables carry no role; sd_clean infers theirs from the final's
+order, so they are no evidence: a first try, "scoring.dance lists the leader
+first", leaned on them and was wrong). `load_contest_am_pos()` reads each
+contest's couples: a dancer in 2+ of them is a pro (a pro partners several
+amateurs), or both partners' strong WSDC role histories fit one order; the
+majority sets the side every couple starts from. Each couple's own evidence (a
+known pro, both histories) still turns it -- a first version that let the
+contest's side override it turned Julie Dumont-Samson / Arnaud Perga around
+in three routine finals. No evidence, or a tie: the old rules. 30 contests
+settled (27 amateur first, 3 leader first); 23 rows in 4 divisions change,
+all checked against their pages: Finnfest's lowF final and prelim, and two of
+an event's routine finals (June 2025, May 2026) that listed the pro first --
+João Parada had been "following" Estelle Chardonnens, Clement Turpain
+"following" Anna Muench. Points and WSDC matches unchanged.

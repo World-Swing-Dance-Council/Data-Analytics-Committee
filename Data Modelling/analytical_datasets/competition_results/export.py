@@ -5,9 +5,9 @@ Writes, to <data root>/Analytical Datasets/Competition Results/:
   results.csv                             the same, as plain text for spreadsheets
   schema.md                               analyst-facing documentation (this folder)
   Competition Results Examples.ipynb      example SQL queries and charts (this folder)
-  lookup_app.py, requirements.txt,        the lookup app, run from that folder:
-    Lookup App.md                           pip install -r requirements.txt; python lookup_app.py
-  wsdc_dancers.parquet, wsdc_aliases.csv  WSDC's registered names and known aliases, for the app
+  lookup app/                             the lookup app (this folder's "lookup app/"), run from it:
+                                            pip install -r requirements.txt; python lookup_app.py
+    + wsdc_dancers.parquet, wsdc_aliases.csv  WSDC's registered names and known aliases, for the app
 
 The data stays out of the repo (it lives only under the configured data
 root, like every other pipeline output); schema.md and the example notebook
@@ -28,7 +28,9 @@ import config  # noqa: E402
 import catalog  # noqa: E402
 
 DEST = config.dest_dir("Analytical Datasets", "Competition Results")
-COPIED = ["schema.md", "Competition Results Examples.ipynb", "lookup_app.py", "requirements.txt", "Lookup App.md"]
+COPIED = ["schema.md", "Competition Results Examples.ipynb"]
+APP = "lookup app"  # its own folder, beside the data it reads
+APP_FILES = ["lookup_app.py", "requirements.txt", "Lookup App.md"]
 
 
 def main():
@@ -38,12 +40,22 @@ def main():
     shutil.copyfile(catalog.path("results", "csv"), os.path.join(DEST, "results.csv"))
     for name in COPIED:
         shutil.copyfile(os.path.join(HERE, name), os.path.join(DEST, name))
+    app = os.path.join(DEST, APP)
+    os.makedirs(app, exist_ok=True)
+    for name in APP_FILES:
+        shutil.copyfile(os.path.join(HERE, APP, name), os.path.join(app, name))
     # the lookup app's optional inputs: WSDC's registered names, and other names dancers go by
-    shutil.copyfile(catalog.path("wsdc_dancers"), os.path.join(DEST, "wsdc_dancers.parquet"))
+    shutil.copyfile(catalog.path("wsdc_dancers"), os.path.join(app, "wsdc_dancers.parquet"))
     if catalog.exists("wsdc_aliases"):
-        shutil.copyfile(catalog.path("wsdc_aliases"), os.path.join(DEST, "wsdc_aliases.csv"))
-    for name in sorted(os.listdir(DEST)):
-        print("  %-40s %8.1f MB" % (name, os.path.getsize(os.path.join(DEST, name)) / 1e6))
+        shutil.copyfile(catalog.path("wsdc_aliases"), os.path.join(app, "wsdc_aliases.csv"))
+    # earlier exports put the app's files beside the data
+    for name in APP_FILES + ["wsdc_dancers.parquet", "wsdc_aliases.csv"]:
+        if os.path.exists(os.path.join(DEST, name)):
+            os.remove(os.path.join(DEST, name))
+    for root, _, names in os.walk(DEST):
+        for name in sorted(names):
+            p = os.path.join(root, name)
+            print("  %-50s %8.1f MB" % (os.path.relpath(p, DEST), os.path.getsize(p) / 1e6))
     print("wrote %s" % DEST)
 
 

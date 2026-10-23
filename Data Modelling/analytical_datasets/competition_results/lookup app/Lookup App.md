@@ -11,7 +11,7 @@ It runs on your own computer, and only you can reach it.
 
 ## Setup (once)
 
-You need Python 3.9 or newer. In a terminal, from this folder:
+You need Python 3.9 or newer. In a terminal, from this folder (`lookup app`, inside the Competition Results folder):
 
 ```
 pip install -r requirements.txt
@@ -26,6 +26,8 @@ From this folder:
 ```
 python lookup_app.py
 ```
+
+It finds `results.parquet` in the Competition Results folder, one level up.
 
 It loads the data (a few seconds), prints an address such as `http://127.0.0.1:8050/`, and opens it in your browser. Stop it with Ctrl+C.
 
@@ -46,7 +48,7 @@ Other options:
 
 ## Data it reads
 
-These files are all in this folder, from the Competition Results export:
+`results.parquet` is in the Competition Results folder; the WSDC files are in this one:
 
 | File | Needed? | Used for |
 |---|---|---|

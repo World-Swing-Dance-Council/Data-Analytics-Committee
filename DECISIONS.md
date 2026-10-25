@@ -5594,3 +5594,11 @@ are as before (Lanhowe Chen's page rows keep 26828; WSDC's 29340 stays
 WSDC-only). Not spread to other competitions at the event (Go West's Novice
 Strictly james knight stays ambiguous). Points unchanged; WSDC-only rows
 134,754 -> 134,734.
+
+**[166]** 2026-10-25 — **`confirmed_name_changes.csv` lives in the repo.** Todd:
+it needs to be versioned -- it's his hand-made identity decisions (same person /
+different people, [143]), not pipeline output, and it lived only in the data
+folder. Now `Data Modelling/03_primary/crosswalks/confirmed_name_changes.csv`,
+beside `dancer_identity.py` (`CONFIRMED_PATH`); `calculated_fields.py` still
+appends new name/id pairs to decide there, which now show up as a git diff to
+review and commit. The data folder's old copy is renamed "(moved to repo)".

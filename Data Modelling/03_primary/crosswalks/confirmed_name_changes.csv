@@ -1,0 +1,268 @@
+scraped_name,wscid,wsdc_name,decision,note,n_events,rows,scraped_name_years,wsdc_name_years
+jasson phillips,3974,Jason Phillips,same person,for review (Claude): currently n:jasson_phillips; evidence on 74 of its rows at 38 events -- spelling_variant x74,38,74,2019-2026,2003-2023
+anastasiya andreyeva,16632,Anastasia Andreeva,,"for review (Claude): currently n:anastasiya_andreyeva; evidence on 88 of its rows at 32 events -- contested_name x88, wsdc_record_same_slot x1",32,88,2017-2026,2017-2026
+anastasiya andreyeva,18055,Anastasiya Andreyeva,,"for review (Claude): currently n:anastasiya_andreyeva; evidence on 88 of its rows at 32 events -- contested_name x88, wsdc_record_same_slot x2",32,88,2017-2026,2018-2026
+kathy palmer,15867,Kathy Palmer,,for review (Claude): currently n:kathy_palmer; evidence on 47 of its rows at 32 events -- contested_name x47,32,47,2019-2026,2017-2025
+kathy palmer,23627,Kathy Palmer,,for review (Claude): currently n:kathy_palmer; evidence on 47 of its rows at 32 events -- contested_name x47,32,47,2019-2026,2024-2025
+alexia maire,20108,Eulalie Maire,same person,"suggested by Claude: 27 events agree; old name to 2025, WSDC name from 2026 -- looks like a name change",27,53,2022-2025,2026-2026
+matthew davis,10894,Matthew Davis,,for review (Claude): currently n:matthew_davis; evidence on 67 of its rows at 27 events -- contested_name x67,27,67,2018-2026,2013-2026
+matthew davis,23562,Matthew Davis,,for review (Claude): currently n:matthew_davis; evidence on 67 of its rows at 27 events -- contested_name x67,27,67,2018-2026,2024-2026
+anne lill lyssand,16442,Anne Lill Lyssand,,for review (Claude): currently n:anne_lill_lyssand; evidence on 54 of its rows at 27 events -- contested_name x54,27,54,2017-2026,2017-2017
+anne lill lyssand,17850,Anne Lill Lyssand,,"for review (Claude): currently n:anne_lill_lyssand; evidence on 54 of its rows at 27 events -- contested_name x54, wsdc_record_same_slot x1",27,54,2017-2026,2018-2026
+josh kneeland,26007,Josh Kneeland,,for review (Claude): currently n:josh_kneeland; evidence on 69 of its rows at 24 events -- contested_name x69,24,69,2024-2026,2025-2026
+josh kneeland,26453,Josh Kneeland,,for review (Claude): currently n:josh_kneeland; evidence on 69 of its rows at 24 events -- contested_name x69,24,69,2024-2026,
+ian cameron,9294,Ian Gray Cameron,,for review (Claude): currently n:ian_cameron; evidence on 66 of its rows at 24 events -- contested_name x66,24,66,2023-2026,2012-2025
+ian cameron,23369,Ian J Cameron,,"for review (Claude): currently n:ian_cameron; evidence on 66 of its rows at 24 events -- contested_name x66, loose_end_skipped x1, wsdc_record_same_slot x1",24,66,2023-2026,2024-2026
+jennifer chen,10379,Jennifer Chen,,for review (Claude): currently n:jennifer_chen; evidence on 46 of its rows at 24 events -- contested_name x46,24,46,2018-2026,2013-2024
+jennifer chen,28035,Jennifer Chen,,for review (Claude): currently n:jennifer_chen; evidence on 46 of its rows at 24 events -- contested_name x46,24,46,2018-2026,2026-2026
+stanislav ivanov,10047,Alex Kim,same person,"suggested by Claude: 23 events agree, but both names in use 2022-2025 and nothing alike -- your call",23,285,2018-2025,2022-2026
+stephanie reed,16706,Stephanie Reed,,"for review (Claude): currently n:stephanie_reed; evidence on 69 of its rows at 17 events -- contested_name x69, wsdc_record_same_slot x1",17,69,2019-2024,2017-2023
+stephanie reed,22664,Stephanie A Reed,,for review (Claude): currently n:stephanie_reed; evidence on 69 of its rows at 17 events -- contested_name x69,17,69,2019-2024,2023-2024
+christopher lo,5729,Christopher Lo,,for review (Claude): currently n:christopher_lo; evidence on 46 of its rows at 16 events -- contested_name x46,16,46,2018-2026,2007-2026
+christopher lo,26719,Christopher T. Lo,,for review (Claude): currently n:christopher_lo; evidence on 46 of its rows at 16 events -- contested_name x46,16,46,2018-2026,2025-2025
+felicia hoeppner,17182,Noelle Hoeppner,same person,confirmed by Todd 2026-10-21: changed her name from Noelle to Felicia,15,111,,
+brian nuyen,25449,Brian Nuyen,,for review (Claude): currently n:brian_nuyen; evidence on 49 of its rows at 15 events -- contested_name x49,15,49,2023-2026,2025-2025
+brian nuyen,24851,Brian Nuyen,,for review (Claude): currently n:brian_nuyen; evidence on 49 of its rows at 15 events -- contested_name x49,15,49,2023-2026,2025-2025
+jelena breuer,21890,Jelena Breuer,,for review (Claude): currently n:jelena_breuer; evidence on 25 of its rows at 15 events -- contested_name x25,15,25,2022-2026,2023-2026
+jelena breuer,21869,Jelena Breuer,,for review (Claude): currently n:jelena_breuer; evidence on 25 of its rows at 15 events -- contested_name x25,15,25,2022-2026,2023-2023
+lyudmila karpova,13612,Karpova Lyudmila,,added by the pipeline 2026-10-21: currently n:lyudmila_karpova; evidence on 24 rows at 15 events -- contested_name x24,15,24,2015-2025,2015-2025
+lyudmila karpova,24715,Lyudmila Karpova,,added by the pipeline 2026-10-21: currently n:lyudmila_karpova; evidence on 24 rows at 15 events -- contested_name x24,15,24,2015-2025,2024-2024
+mariya lazareva,16638,Mariya Lazareva,,"for review (Claude): currently n:mariya_lazareva; evidence on 34 of its rows at 14 events -- contested_name x34, wsdc_record_same_slot x1",14,34,2016-2022,2017-2019
+mariya lazareva,12442,Mariya Lazareva,,for review (Claude): currently n:mariya_lazareva; evidence on 34 of its rows at 14 events -- contested_name x34,14,34,2016-2022,2015-2015
+mariya sorokina,9111,Maria Sorokina,same person,for review (Claude): currently n:mariya_sorokina; evidence on 32 of its rows at 14 events -- spelling_variant x32,14,32,2016-2026,2012-2018
+olga sokolova,14991,Ol'ga Sokolova,,for review (Claude): currently n:olga_sokolova; evidence on 34 of its rows at 13 events -- contested_name x34,13,34,2016-2026,2016-2019
+olga sokolova,28723,Olga Sokolova,,for review (Claude): currently n:olga_sokolova; evidence on 34 of its rows at 13 events -- contested_name x34,13,34,2016-2026,2026-2026
+laura t thompson,13540,Laura T. Thompson,,"for review (Claude): currently n:laura_t_thompson; evidence on 45 of its rows at 12 events -- spelling_variant x45, loose_end_skipped x1",12,45,2023-2026,2015-2026
+john santos,7448,John Santos,,for review (Claude): currently n:john_santos; evidence on 27 of its rows at 12 events -- contested_name x27,12,27,2018-2026,2010-2025
+john santos,20531,John Santos,,for review (Claude): currently n:john_santos; evidence on 27 of its rows at 12 events -- contested_name x27,12,27,2018-2026,2022-2022
+matan ziv,14195,Matan Ziv,,added by the pipeline 2026-10-21: currently n:matan_ziv; evidence on 15 rows at 12 events -- contested_name x15,12,15,2016-2022,2016-2017
+matan ziv,13852,Matan Ziv,,added by the pipeline 2026-10-21: currently n:matan_ziv; evidence on 16 rows at 11 events -- contested_name x16,11,16,2016-2022,2016-2016
+rachel hayes,16268,Ray Hayes,same person,suggested by Claude: 10 events agree; WSDC name used from 2025 -- looks like a name change,10,36,2018-2026,2025-2026
+thai anh nguyen,20603,Leo Nguyen,same person,suggested by Claude: 10 events agree; Leo from 2024 -- likely an adopted English name,10,45,2022-2024,2024-2026
+paul gudeman,13575,Oliv Haight,same person,suggested by Claude: 10 events agree; an organizer also printed 135775 (13575 mistyped); WSDC name barely appears in results,10,57,2018-2025,
+tony nguyen,22916,Tony Ezio Nguyen,,added by the pipeline 2026-10-21: currently n:tony_nguyen; evidence on 26 rows at 10 events -- contested_name x26,10,26,2017-2025,2024-2025
+tony nguyen,17194,Tony Nguyen,same person,added by the pipeline 2026-10-21: currently n:tony_nguyen; evidence on 23 rows at 10 events -- contested_name x23,10,23,2017-2025,2018-2026
+shelby freeman,22774,Shelby Freeman,,added by the pipeline 2026-10-21: currently n:shelby_freeman; evidence on 21 rows at 10 events -- contested_name x21,10,21,2023-2026,2024-2024
+jonathan taylor,25502,Jonathan Taylor,,added by the pipeline 2026-10-21: currently n:jonathan_taylor; evidence on 18 rows at 10 events -- contested_name x18,10,18,2019-2025,2025-2025
+jonathan taylor,6040,Jonathan Taylor,,added by the pipeline 2026-10-21: currently n:jonathan_taylor; evidence on 18 rows at 10 events -- contested_name x18,10,18,2019-2025,2007-2025
+shelby freeman,17430,Shelby Freeman,,added by the pipeline 2026-10-21: currently n:shelby_freeman; evidence on 18 rows at 10 events -- contested_name x18,10,18,2023-2026,2023-2024
+taylor jarrels,23227,Taylor Jarrels,,for review (Claude): currently n:taylor_jarrels; evidence on 31 of its rows at 9 events -- contested_name x31,9,31,2024-2026,2024-2024
+taylor jarrels,23676,Taylor Jarrels,,for review (Claude): currently n:taylor_jarrels; evidence on 31 of its rows at 9 events -- contested_name x31,9,31,2024-2026,2024-2026
+dana johnson,24914,Dana Johnson,,for review (Claude): currently n:dana_johnson; evidence on 30 of its rows at 9 events -- contested_name x30,9,30,2024-2026,2025-2026
+dana johnson,3349,Dana Johnson,,for review (Claude): currently n:dana_johnson; evidence on 30 of its rows at 9 events -- contested_name x30,9,30,2024-2026,2002-2002
+minkyu kang,18795,Min Kyu Kang,same person,for review (Claude): currently n:minkyu_kang; evidence on 25 of its rows at 9 events -- spelling_variant x25,9,25,2023-2025,2019-2026
+robert simmons,21583,Robert Simmons,,added by the pipeline 2026-10-21: currently n:robert_simmons; evidence on 24 rows at 9 events -- contested_name x24,9,24,2023-2026,2023-2025
+peter jonsson,19920,Peter Jonsson,same person,added by the pipeline 2026-10-21: currently 23980; evidence on 22 rows at 9 events -- contested_name x22,9,22,2024-2026,2020-2024
+evie chan,27822,Evie Chan,,added by the pipeline 2026-10-21: currently n:evie_chan; evidence on 15 rows at 9 events -- contested_name x15,9,15,2023-2026,2026-2026
+peter jonsson,23980,Peter Jonsson,,added by the pipeline 2026-10-21: currently 19920; evidence on 12 rows at 9 events -- contested_name x12,9,12,2024-2026,2024-2026
+sara jones,13740,Sarah Jones,same person,for review (Claude): currently n:sara_jones; evidence on 34 of its rows at 8 events -- spelling_variant x34,8,34,2022-2026,2016-2016
+bruno michel,14972,Bruno Michel,,for review (Claude): currently n:bruno_michel; evidence on 33 of its rows at 8 events -- contested_name x33,8,33,2020-2025,2018-2026
+bruno michel,17293,Bruno Mitchel,,"for review (Claude): currently n:bruno_michel; evidence on 33 of its rows at 8 events -- contested_name x33, printed_id_contradicted x26",8,33,2020-2025,
+robert simmons,21977,Robert Simmons,,added by the pipeline 2026-10-21: currently n:robert_simmons; evidence on 25 rows at 8 events -- contested_name x25,8,25,2024-2026,2023-2023
+ed preble,13338,Ed Preble,,added by the pipeline 2026-10-21: currently n:ed_preble; evidence on 21 rows at 8 events -- contested_name x21,8,21,2020-2025,2015-2025
+mark harvey,20017,Mark Harvey,,added by the pipeline 2026-10-21: currently n:mark_harvey; evidence on 19 rows at 8 events -- contested_name x19,8,19,2020-2026,2021-2021
+mark harvey,22548,Mark Harvey,,added by the pipeline 2026-10-21: currently n:mark_harvey; evidence on 19 rows at 8 events -- contested_name x19,8,19,2020-2026,2023-2023
+slata zlatin,26334,Slata Zlatin,,added by the pipeline 2026-10-21: currently n:slata_zlatin; evidence on 17 rows at 8 events -- contested_name x17,8,17,2024-2026,2025-2026
+slata zlatin,26317,Slata Zlatin,,added by the pipeline 2026-10-21: currently n:slata_zlatin; evidence on 16 rows at 8 events -- contested_name x16,8,16,2024-2026,2025-2025
+evie chan,27460,Evie Chan,,added by the pipeline 2026-10-21: currently n:evie_chan; evidence on 14 rows at 8 events -- contested_name x14,8,14,2023-2026,2026-2026
+steven carr,6625,Steve Carr,,added by the pipeline 2026-10-21: currently n:steven_carr; evidence on 14 rows at 8 events -- spelling_variant x14,8,14,2015-2026,2008-2008
+anne snell,18877,Juniper Snell,same person,suggested by Claude: 7 events agree; WSDC name used from 2026 -- looks like a name change,7,34,2022-2026,2026-2026
+stephen cronin,19752,Angus Cronin,same person,suggested by Claude: 7 events agree; the WSDC name never appears in scraped results -- registered under another name?,7,146,2019-2025,
+ani fuller,8745,Chris Pugmire,,for review (Claude): currently 8049; evidence on 25 of its rows at 7 events -- page_name_differs x25,7,25,2011-2024,2011-2026
+ed preble,27399,Ed Preble,,added by the pipeline 2026-10-21: currently n:ed_preble; evidence on 20 rows at 7 events -- contested_name x20,7,20,2020-2025,2026-2026
+benedicte moldestad knudsen,16436,Benedicte Moldestad Knudsen,,added by the pipeline 2026-10-21: currently n:benedicte_moldestad_knudsen; evidence on 19 rows at 7 events -- contested_name x19,7,19,2017-2022,2017-2017
+monique thepkaisone,26840,Monique Thepkaisone,,added by the pipeline 2026-10-21: currently n:monique_thepkaisone; evidence on 19 rows at 7 events -- contested_name x19,7,19,2023-2026,2025-2025
+benedicte moldestad knudsen,17851,Benedicte Moldestad Knudsen,,added by the pipeline 2026-10-21: currently n:benedicte_moldestad_knudsen; evidence on 18 rows at 7 events -- contested_name x18,7,18,2017-2022,2018-2019
+monique thepkaisone,26830,Monique Thepkaisone,,added by the pipeline 2026-10-21: currently n:monique_thepkaisone; evidence on 18 rows at 7 events -- contested_name x18,7,18,2023-2026,2025-2025
+james knight,29339,James Knight,,added by the pipeline 2026-10-21: currently n:james_knight; evidence on 12 rows at 7 events -- contested_name x12,7,12,2020-2026,2026-2026
+mika choi,16783,Mira Choi,same person,added by the pipeline 2026-10-21: currently n:mika_choi; evidence on 12 rows at 7 events -- spelling_variant x12,7,12,2023-2025,2017-2025
+tyler jones,28336,Tyler Jones,,added by the pipeline 2026-10-21: currently n:tyler_jones; evidence on 12 rows at 7 events -- contested_name x12,7,12,2019-2026,2026-2026
+tyler jones,9424,Tyler Jones,,added by the pipeline 2026-10-21: currently n:tyler_jones; evidence on 12 rows at 7 events -- contested_name x12,7,12,2019-2026,2012-2026
+aleksandra lukaszewicz,23623,Aleksandra Łukaszewicz,same person,added by the pipeline 2026-10-21: currently n:aleksandra_lukaszewicz; evidence on 9 rows at 7 events -- spelling_variant x9,7,9,2023-2026,2024-2025
+jonathan arreola,20350,Jonathan Crane,same person,"for review (Claude): currently n:jonathan_arreola; evidence on 29 of its rows at 6 events -- name_check_dropped x28, wsdc_record_same_slot x1",6,29,2022-2024,2022-2025
+bec johnson,4286,Ben Johnson,same person,added by the pipeline 2026-10-21: currently n:bec_johnson; evidence on 16 rows at 6 events -- spelling_variant x16,6,16,2019-2025,2004-2008
+natalya vetchinova,23782,Natalya Vetchinova,,added by the pipeline 2026-10-21: currently n:natalya_vetchinova; evidence on 15 rows at 6 events -- contested_name x15,6,15,2024-2026,2024-2024
+jone bacinskaite,27825,Jone Bacinskaite,,added by the pipeline 2026-10-21: currently n:jone_bacinskaite; evidence on 14 rows at 6 events -- contested_name x14,6,14,2025-2026,2026-2026
+jone bacinskaite,27812,Jone Bacinskaite,,added by the pipeline 2026-10-21: currently n:jone_bacinskaite; evidence on 13 rows at 6 events -- contested_name x13,6,13,2025-2026,2026-2026
+natalya vetchinova,25591,Natalya Vetchinova,,added by the pipeline 2026-10-21: currently n:natalya_vetchinova; evidence on 12 rows at 6 events -- contested_name x12,6,12,2024-2026,2025-2026
+james knight,25046,James Knight,,added by the pipeline 2026-10-21: currently n:james_knight; evidence on 11 rows at 6 events -- contested_name x11,6,11,2020-2026,2025-2025
+dana muller,21499,Diana Müller,same person,added by the pipeline 2026-10-21: currently n:dana_muller; evidence on 8 rows at 6 events -- spelling_variant x8,6,8,2023-2026,2023-2026
+james v,5812,James H,,added by the pipeline 2026-10-21: currently n:james_v; evidence on 8 rows at 6 events -- spelling_variant x8,6,8,2025-2026,2007-2026
+kerrigan rudd,20512,Keerigan Rudd,same person,added by the pipeline 2026-10-21: currently n:kerrigan_rudd; evidence on 8 rows at 6 events -- spelling_variant x8,6,8,2024-2026,2022-2026
+ashley tardif,19306,Rae Tardif,same person,suggested by Claude: 5 events agree; WSDC name used from 2021 -- looks like a name change,5,91,2019-2025,2021-2026
+titis karweni,16533,Tee Karweni,same person,suggested by Claude: 5 events agree; Tee looks like a short form,5,13,2022-2024,2016-2026
+andrei ovsiannikov,12208,Andrie Ovsiannikov,,added by the pipeline 2026-10-21: currently n:andrei_ovsiannikov; evidence on 22 rows at 5 events -- contested_name x22,5,22,2014-2023,2015-2023
+laura thompson,13540,Laura T. Thompson,,"added by the pipeline 2026-10-21: currently 820; evidence on 19 rows at 5 events -- outvoted x19, printed_id_differs x5",5,19,2017-2025,2015-2026
+kathy wang,9133,Kathy Tang,,added by the pipeline 2026-10-21: currently n:kathy_wang; evidence on 12 rows at 5 events -- spelling_variant x12,5,12,2025-2026,2012-2017
+amanda lam,23360,Amanda Lau,,added by the pipeline 2026-10-21: currently n:amanda_lam; evidence on 8 rows at 5 events -- spelling_variant x8,5,8,2023-2026,2024-2024
+inga haas,6107,Ina Haas,,added by the pipeline 2026-10-21: currently n:inga_haas; evidence on 8 rows at 5 events -- spelling_variant x8,5,8,2023-2026,2007-2008
+kylie trinh tran,16619,Kylie Trynh Tran,same person,added by the pipeline 2026-10-21: currently n:kylie_trinh_tran; evidence on 8 rows at 5 events -- spelling_variant x8,5,8,2019-2023,2017-2019
+nataliya ivaneychik,17334,Nataliya Ivaneychik,,added by the pipeline 2026-10-21: currently n:nataliya_ivaneychik; evidence on 8 rows at 5 events -- contested_name x8,5,8,2017-2019,2018-2018
+nataliya ivaneychik,17881,Nataliya Ivaneychik,,added by the pipeline 2026-10-21: currently n:nataliya_ivaneychik; evidence on 7 rows at 5 events -- contested_name x7,5,7,2017-2019,2018-2026
+valeriy lazeyev,16037,Valeriy Lazeev,same person,added by the pipeline 2026-10-21: currently n:valeriy_lazeyev; evidence on 7 rows at 5 events -- spelling_variant x7,5,7,2016-2017,2017-2017
+marine vallet,13952,Marine Valet,same person,added by the pipeline 2026-10-21: currently n:marine_vallet; evidence on 6 rows at 5 events -- spelling_variant x6,5,6,2022-2023,2016-2025
+tim kenny,16222,Emma Kenny,same person,suggested by Claude: 4 events; WSDC name never appears in scraped results -- check against timothy kenny below,4,31,2019-2022,
+timothy kenny,16222,Emma Kenny,same person,suggested by Claude: 4 events; same id as tim kenny,4,43,2018-2019,
+andrei ovsiannikov,11010,Andrey Ovsyannikov,,added by the pipeline 2026-10-21: currently n:andrei_ovsiannikov; evidence on 22 rows at 4 events -- contested_name x22,4,22,2016-2023,2014-2014
+kevin formosa,10776,Kevin Formosa,,added by the pipeline 2026-10-21: currently n:kevin_formosa; evidence on 19 rows at 4 events -- contested_name x19,4,19,2019-2026,2013-2020
+kevin formosa,26272,Kevin Formosa,,added by the pipeline 2026-10-21: currently n:kevin_formosa; evidence on 19 rows at 4 events -- contested_name x19,4,19,2019-2026,2025-2025
+david myres,4981,David Myers,same person,added by the pipeline 2026-10-21: currently n:david_myres; evidence on 12 rows at 4 events -- spelling_variant x12,4,12,2023-2026,2005-2010
+sarah van drake,242,Sarah Vann Drake,same person,added by the pipeline 2026-10-21: currently n:sarah_van_drake; evidence on 11 rows at 4 events -- spelling_variant x11,4,11,2019-2025,1995-2026
+yekaterina dombrovskaya,13811,Yekaterina Kurganova,,added by the pipeline 2026-10-21: currently n:yekaterina_dombrovskaya; evidence on 10 rows at 4 events -- name_check_dropped x10,4,10,2016-2025,2016-2026
+karina acosta,10996,Silvana Karina Acosta De,same person,added by the pipeline 2026-10-21: currently n:karina_acosta; evidence on 8 rows at 4 events -- name_check_dropped x8,4,8,2016-2020,2014-2020
+arkadiy kostyukov,10578,Arkadiy Kostukov,same person,added by the pipeline 2026-10-21: currently n:arkadiy_kostyukov; evidence on 7 rows at 4 events -- spelling_variant x7,4,7,2016-2018,2013-2016
+josee ferland-cantin,16739,Josee Ferland Cantin,same person,added by the pipeline 2026-10-21: currently n:josee_ferland_cantin; evidence on 7 rows at 4 events -- spelling_variant x7,4,7,2023-2025,2017-2017
+carly stone,16199,Carlye Stone,same person,added by the pipeline 2026-10-21: currently n:carly_stone; evidence on 6 rows at 4 events -- spelling_variant x6,4,6,2023-2023,2017-2026
+estelle bonaire,7627,Estelle Bonnaire,same person,added by the pipeline 2026-10-21: currently n:estelle_bonaire; evidence on 6 rows at 4 events -- spelling_variant x6,4,6,2019-2025,2010-2024
+jonas hulsmann,26683,Jonas Huelsmann,same person,added by the pipeline 2026-10-21: currently n:jonas_hulsmann; evidence on 5 rows at 4 events -- spelling_variant x5,4,5,2024-2026,2025-2025
+valerie fruend,16184,Valérie Freund,same person,added by the pipeline 2026-10-21: currently n:valerie_fruend; evidence on 5 rows at 4 events -- spelling_variant x5,4,5,2021-2024,2017-2026
+zih siang huang,23339,Jack Huang,same person,suggested by Claude: 3 events agree; Jack likely an adopted English name,3,15,2024-2026,2024-2026
+dalynne roberts,14929,Wanda Roberts,same person,suggested by Claude: 3 events; names don't overlap in time,3,11,2025-2026,2021-2021
+igal korb,14170,Gabriel Korb,same person,suggested by Claude: 3 events; names don't overlap in time,3,28,2016-2020,2025-2025
+sarah hare,9035,Serah Hare,same person,for review (Claude): currently n:sarah_hare; evidence on 24 of its rows at 3 events -- spelling_variant x24,3,24,2025-2026,2012-2016
+katie beechler,27830,Katie Beechler,,added by the pipeline 2026-10-21: currently n:katie_beechler; evidence on 14 rows at 3 events -- contested_name x14,3,14,2025-2026,2026-2026
+katie beechler,27844,Katie Beechler,,added by the pipeline 2026-10-21: currently n:katie_beechler; evidence on 14 rows at 3 events -- contested_name x14,3,14,2025-2026,2026-2026
+philippe salanon,16535,Phillippe Salanon,,added by the pipeline 2026-10-21: currently n:philippe_salanon; evidence on 12 rows at 3 events -- spelling_variant x12,3,12,2015-2016,2017-2017
+michael eisenbrock,9280,Michael Eisenbock,same person,added by the pipeline 2026-10-21: currently n:michael_eisenbrock; evidence on 10 rows at 3 events -- spelling_variant x10,3,10,2022-2024,2012-2012
+juddy rustandy,28576,Juddy Rustandy,,added by the pipeline 2026-10-21: currently n:juddy_rustandy; evidence on 9 rows at 3 events -- contested_name x9,3,9,2025-2026,2026-2026
+juddy rustandy,28589,Juddy Rustandy,,added by the pipeline 2026-10-21: currently n:juddy_rustandy; evidence on 9 rows at 3 events -- contested_name x9,3,9,2025-2026,2026-2026
+samantha brauner,20551,Samantha Saville,,added by the pipeline 2026-10-21: currently n:samantha_brauner; evidence on 9 rows at 3 events -- contested_name x9,3,9,2023-2025,2022-2025
+samantha brauner,22824,Samantha Bauner,,added by the pipeline 2026-10-21: currently n:samantha_brauner; evidence on 9 rows at 3 events -- contested_name x9,3,9,2023-2025,2024-2024
+holly de havilland,8925,Holly Dehavilland,same person,added by the pipeline 2026-10-21: currently n:holly_de_havilland; evidence on 8 rows at 3 events -- spelling_variant x8,3,8,2016-2019,2012-2016
+jaron lucas,15959,Jason Lucas,same person,added by the pipeline 2026-10-21: currently n:jaron_lucas; evidence on 8 rows at 3 events -- spelling_variant x8,3,8,2025-2025,2017-2019
+cherie anderson,4056,Cheri Anderson,same person,added by the pipeline 2026-10-21: currently n:cherie_anderson; evidence on 7 rows at 3 events -- spelling_variant x7,3,7,2019-2021,2003-2003
+samantha brauner,24620,Samantha Brauner,,added by the pipeline 2026-10-21: currently n:samantha_brauner; evidence on 7 rows at 3 events -- contested_name x7,3,7,2023-2025,2024-2025
+andreea luca,18283,Ada Zeira,,"added by the pipeline 2026-10-21: currently n:andreea_luca; evidence on 6 rows at 3 events -- name_check_dropped x6, printed_id_differs x4",3,6,2019-2020,2019-2026
+gaby cook,8904,Gary Cook,,added by the pipeline 2026-10-21: currently n:gaby_cook; evidence on 6 rows at 3 events -- spelling_variant x6,3,6,2024-2026,2012-2016
+ida maria strand,21723,Ida Marie Strand,,added by the pipeline 2026-10-21: currently n:ida_maria_strand; evidence on 6 rows at 3 events -- spelling_variant x6,3,6,2024-2025,2023-2026
+maria yesica,23396,Maria Yesica,,added by the pipeline 2026-10-21: currently n:maria_yesica; evidence on 6 rows at 3 events -- contested_name x6,3,6,2024-2025,2024-2024
+maria yesica,25522,Maria Yesica,,added by the pipeline 2026-10-21: currently n:maria_yesica; evidence on 6 rows at 3 events -- contested_name x6,3,6,2024-2025,2025-2025
+sarah cox,20614,Sarah Fox,,added by the pipeline 2026-10-21: currently n:sarah_cox; evidence on 6 rows at 3 events -- spelling_variant x6,3,6,2024-2025,2022-2022
+veronique ferland-cantin,14374,Veronique Ferland Cantin,same person,added by the pipeline 2026-10-21: currently n:veronique_ferland_cantin; evidence on 6 rows at 3 events -- spelling_variant x6,3,6,2022-2023,2016-2017
+brandon strong,16369,Branden Strong,same person,added by the pipeline 2026-10-21: currently n:brandon_strong; evidence on 4 rows at 3 events -- spelling_variant x4,3,4,2025-2026,2017-2026
+brenda woods,9449,Brenda Wood,same person,added by the pipeline 2026-10-21: currently n:brenda_woods; evidence on 4 rows at 3 events -- spelling_variant x4,3,4,2025-2026,2012-2017
+david peroz,12374,David Perez,,added by the pipeline 2026-10-21: currently n:david_peroz; evidence on 4 rows at 3 events -- spelling_variant x4,3,4,2025-2026,2015-2019
+melissa petersen,25772,Malissa Petersen,same person,added by the pipeline 2026-10-21: currently n:melissa_petersen; evidence on 4 rows at 3 events -- spelling_variant x4,3,4,2024-2026,2025-2026
+minsun kim,17558,Misun Kim,same person,added by the pipeline 2026-10-21: currently n:minsun_kim; evidence on 4 rows at 3 events -- spelling_variant x4,3,4,2023-2026,2018-2025
+daniel rong,10252,Daniel Hong,same person,added by the pipeline 2026-10-21: currently n:daniel_rong; evidence on 3 rows at 3 events -- spelling_variant x3,3,3,2024-2025,2013-2016
+shae sawley,20229,Chelsea Sawley,same person,suggested by Claude: 2 events agree; Shae likely short for Chelsea,2,13,2021-2026,2021-2021
+chung kai yu,28588,Neil Yu,same person,suggested by Claude: 2 events agree; Neil likely an adopted English name,2,19,2026-2026,
+brittany schiro,13931,Lane Schiro,same person,"suggested by Claude: 2 events agree; old name to 2023, WSDC name from 2024 -- looks like a name change",2,32,2016-2023,2024-2026
+anthony lipscomb,16952,Minttu Raudasoja,different people,suggested by Claude: 2 events; nothing alike -- likely a couple listed the other way round,2,52,2017-2025,2026-2026
+robert basanese,20347,Jason Basanese,different people,suggested by Claude: 2 events; both names in use 2024 -- likely relatives,2,57,2022-2024,2024-2026
+marley van workum,21899,Floris van Workum,different people,suggested by Claude: 2 events; both names in use 2024 -- likely relatives,2,5,2023-2024,2024-2026
+kil nam kim,19164,DoYup Kim,different people,suggested by Claude: 2 events; Kim is a common surname and DoYup Kim also appears in results,2,19,2022-2024,2023-2025
+rebecca ludwick,5424,Reina Ludwick,same person,suggested by Claude: 2 events; names don't overlap in time,2,9,2018-2023,2024-2026
+mishelle yam,15158,Mannchee Yam,same person,suggested by Claude: 2 events; WSDC name never appears in scraped results,2,17,2016-2026,
+jun wang,12028,Joe Wang,same person,suggested by Claude: 2 events; Wang is a common surname; Joe Wang also appears in results,2,3,2022-2026,2015-2026
+james mckellar,8071,Stuart McKellar,same person,suggested by Claude: 2 events; both names in use 2024-2025,2,8,2024-2025,2024-2025
+jason abner,11167,Hana Titania,different people,suggested by Claude: 2 events; nothing alike; names don't overlap in time,2,25,2018-2019,2025-2026
+dorota czubat,15756,Dorota Czubak,same person,added by the pipeline 2026-10-21: currently n:dorota_czubat; evidence on 21 rows at 2 events -- spelling_variant x21,2,21,2025-2026,2017-2017
+damon damico,2604,Damon D'amico,same person,added by the pipeline 2026-10-21: currently n:damon_damico; evidence on 10 rows at 2 events -- spelling_variant x10,2,10,2025-2025,2002-2017
+angga brownski,25499,Angga Brownski,,added by the pipeline 2026-10-21: currently n:angga_brownski; evidence on 8 rows at 2 events -- contested_name x8,2,8,2025-2025,2025-2025
+angga brownski,26126,Angga Brownski,,added by the pipeline 2026-10-21: currently n:angga_brownski; evidence on 8 rows at 2 events -- contested_name x8,2,8,2025-2025,2025-2026
+michael bulger,13216,Michael Bolger,,added by the pipeline 2026-10-21: currently n:michael_bulger; evidence on 8 rows at 2 events -- spelling_variant x8,2,8,2024-2024,2015-2019
+albina gaynutdinova,26051,Albina Gaynutdinova,,added by the pipeline 2026-10-21: currently n:albina_gaynutdinova; evidence on 6 rows at 2 events -- contested_name x6,2,6,2025-2026,2025-2025
+albina gaynutdinova,28531,Albina Gaynutdinova,,added by the pipeline 2026-10-21: currently n:albina_gaynutdinova; evidence on 6 rows at 2 events -- contested_name x6,2,6,2025-2026,2026-2026
+haekyung kang,24304,Hyekyung Kang,same person,added by the pipeline 2026-10-21: currently n:haekyung_kang; evidence on 6 rows at 2 events -- spelling_variant x6,2,6,2024-2024,2024-2024
+celine guitou cavasa,24624,Celine Guitou-Cavasa,same person,added by the pipeline 2026-10-21: currently n:celine_guitou_cavasa; evidence on 5 rows at 2 events -- spelling_variant x5,2,5,2024-2025,2024-2024
+clare smith,3843,Claire Smith,same person,added by the pipeline 2026-10-21: currently n:clare_smith; evidence on 5 rows at 2 events -- spelling_variant x5,2,5,2019-2023,2003-2009
+dale patterson,3326,Dane Patterson,same person,added by the pipeline 2026-10-21: currently n:dale_patterson; evidence on 5 rows at 2 events -- spelling_variant x5,2,5,2024-2025,2002-2005
+david nguyen,14417,David Nguyen,,added by the pipeline 2026-10-21: currently n:david_nguyen; evidence on 5 rows at 2 events -- contested_name x5,2,5,2015-2023,2016-2018
+laura david,10879,Laura Davis,,added by the pipeline 2026-10-21: currently n:laura_david; evidence on 5 rows at 2 events -- spelling_variant x5,2,5,2025-2025,2013-2024
+lydia lee,14256,Lydia Le,same person,added by the pipeline 2026-10-21: currently n:lydia_lee; evidence on 5 rows at 2 events -- spelling_variant x5,2,5,2023-2024,2016-2026
+michelle gal,7902,Michelle Gil,same person,added by the pipeline 2026-10-21: currently n:michelle_gal; evidence on 5 rows at 2 events -- spelling_variant x5,2,5,2025-2025,2010-2010
+steven ryan,770,Steve Ryan,,added by the pipeline 2026-10-21: currently n:steven_ryan; evidence on 5 rows at 2 events -- spelling_variant x5,2,5,2023-2024,1995-2019
+david nguyen,22775,David Nguyen,,added by the pipeline 2026-10-21: currently n:david_nguyen; evidence on 4 rows at 2 events -- contested_name x4,2,4,2015-2023,2024-2024
+fonz franze,22352,Fonz France,same person,added by the pipeline 2026-10-21: currently n:fonz_franze; evidence on 4 rows at 2 events -- spelling_variant x4,2,4,2026-2026,2023-2023
+jacob redding,10297,Jacob Reding,same person,added by the pipeline 2026-10-21: currently n:jacob_redding; evidence on 4 rows at 2 events -- spelling_variant x4,2,4,2024-2026,2013-2026
+joyce fischer,1153,Joyce Fisher,same person,added by the pipeline 2026-10-21: currently n:joyce_fischer; evidence on 4 rows at 2 events -- spelling_variant x4,2,4,2023-2023,2010-2021
+lise tran,23226,Lisa Tran,same person,added by the pipeline 2026-10-21: currently n:lise_tran; evidence on 4 rows at 2 events -- spelling_variant x4,2,4,2024-2024,2024-2024
+marina montronenko,7592,Marina Motronenko,same person,added by the pipeline 2026-10-21: currently n:marina_montronenko; evidence on 4 rows at 2 events -- spelling_variant x4,2,4,2025-2026,2010-2026
+mark odea,20349,Mark O'Dea,same person,added by the pipeline 2026-10-21: currently n:mark_odea; evidence on 4 rows at 2 events -- spelling_variant x4,2,4,2023-2024,2022-2026
+mary kelley floyd,9440,MaryKelley Floyd,same person,added by the pipeline 2026-10-21: currently n:mary_kelley_floyd; evidence on 4 rows at 2 events -- spelling_variant x4,2,4,2021-2023,2012-2023
+my hahn tu,14336,My Hanh Tu,same person,added by the pipeline 2026-10-21: currently n:my_hahn_tu; evidence on 4 rows at 2 events -- spelling_variant x4,2,4,2022-2025,2016-2026
+semret yibass,26079,Sam Belay,same person,"added by the pipeline 2026-10-21: currently n:semret_yibass; evidence on 4 rows at 2 events -- name_check_dropped x3, loose_end_skipped x2",2,4,2025-2026,2025-2026
+alexander link,16882,Alexander Flink,same person,added by the pipeline 2026-10-21: currently n:alexander_link; evidence on 3 rows at 2 events -- spelling_variant x3,2,3,2023-2023,2018-2018
+amanda fried,22608,Amanda Fries,same person,added by the pipeline 2026-10-21: currently n:amanda_fried; evidence on 3 rows at 2 events -- spelling_variant x3,2,3,2019-2019,2023-2023
+anastasia avina,17361,Sienna St. Clair,,"added by the pipeline 2026-10-21: currently n:anastasia_avina; evidence on 3 rows at 2 events -- name_check_dropped x2, loose_end_skipped x1",2,3,2019-2019,2018-2025
+anna ray,6908,Anna Gray,same person,added by the pipeline 2026-10-21: currently n:anna_ray; evidence on 3 rows at 2 events -- spelling_variant x3,2,3,2025-2025,2009-2015
+anna svedberg,20773,Anna Zetterström,,added by the pipeline 2026-10-21: currently n:anna_svedberg; evidence on 3 rows at 2 events -- name_check_dropped x3,2,3,2022-2023,2022-2025
+berry montenegro,25817,Bery Montenegro,same person,added by the pipeline 2026-10-21: currently n:berry_montenegro; evidence on 3 rows at 2 events -- spelling_variant x3,2,3,2024-2025,2025-2026
+carlie o'brian,12070,Carlie O'Brien,same person,added by the pipeline 2026-10-21: currently n:carlie_o_brian; evidence on 3 rows at 2 events -- spelling_variant x3,2,3,2025-2026,2014-2026
+chia-yu chen,28288,Chiayu Chen,same person,added by the pipeline 2026-10-21: currently n:chia_yu_chen; evidence on 3 rows at 2 events -- spelling_variant x3,2,3,2026-2026,2026-2026
+daniel svensson,23046,Daniel Svensson,,added by the pipeline 2026-10-21: currently n:daniel_svensson; evidence on 3 rows at 2 events -- contested_name x3,2,3,2022-2023,2024-2024
+denis pavlenko,15198,Denys Pavlenko,same person,added by the pipeline 2026-10-21: currently n:denis_pavlenko; evidence on 3 rows at 2 events -- spelling_variant x3,2,3,2016-2017,2016-2016
+elena vasilyeva,20329,Elena Vasileva,same person,added by the pipeline 2026-10-21: currently n:elena_vasilyeva; evidence on 3 rows at 2 events -- spelling_variant x3,2,3,2025-2026,2022-2022
+emily gay,11880,Emily Fay,same person,added by the pipeline 2026-10-21: currently n:emily_gay; evidence on 3 rows at 2 events -- spelling_variant x3,2,3,2024-2024,2014-2014
+hannah gutman,9806,Hannah Guttman,same person,added by the pipeline 2026-10-21: currently n:hannah_gutman; evidence on 3 rows at 2 events -- spelling_variant x3,2,3,2025-2026,2012-2026
+jean-philippe nicolas,9646,Jean Philippe Nicolas,same person,added by the pipeline 2026-10-21: currently n:jean_philippe_nicolas; evidence on 3 rows at 2 events -- spelling_variant x3,2,3,2015-2015,2012-2012
+jennifer manzo,22251,Jenifer Manzo,same person,added by the pipeline 2026-10-21: currently n:jennifer_manzo; evidence on 3 rows at 2 events -- spelling_variant x3,2,3,2022-2022,2023-2025
+julian le,18976,Julian Lee,same person,added by the pipeline 2026-10-21: currently n:julian_le; evidence on 3 rows at 2 events -- spelling_variant x3,2,3,2025-2025,2019-2025
+kristan johnson,5217,Krista Johnson,,added by the pipeline 2026-10-21: currently n:kristan_johnson; evidence on 3 rows at 2 events -- spelling_variant x3,2,3,2019-2023,2006-2006
+lane sourdeau,16666,Léane Sourdeau,same person,added by the pipeline 2026-10-21: currently n:lane_sourdeau; evidence on 3 rows at 2 events -- spelling_variant x3,2,3,2019-2020,2017-2022
+maria staszynska,17442,Maria Styszynska,same person,added by the pipeline 2026-10-21: currently n:maria_staszynska; evidence on 3 rows at 2 events -- spelling_variant x3,2,3,2022-2025,2018-2026
+marie-laure michon,22274,Maire-Laure Michon,same person,added by the pipeline 2026-10-21: currently n:marie_laure_michon; evidence on 3 rows at 2 events -- spelling_variant x3,2,3,2015-2024,2023-2026
+michael w smith,26454,Michael W. Smith,same person,added by the pipeline 2026-10-21: currently n:michael_w_smith; evidence on 3 rows at 2 events -- spelling_variant x3,2,3,2024-2025,2025-2026
+michelle adams,6,Michele Adams,same person,added by the pipeline 2026-10-21: currently n:michelle_adams; evidence on 3 rows at 2 events -- spelling_variant x3,2,3,2022-2022,1994-2026
+sarah chen,22556,Sarah Chin,same person,added by the pipeline 2026-10-21: currently n:sarah_chen; evidence on 3 rows at 2 events -- spelling_variant x3,2,3,2025-2025,2023-2023
+sarah spence,2706,Sara Spence,same person,added by the pipeline 2026-10-21: currently n:sarah_spence; evidence on 3 rows at 2 events -- spelling_variant x3,2,3,2019-2025,2000-2004
+sean mckeaver,5421,Sean Mckeever,same person,added by the pipeline 2026-10-21: currently n:sean_mckeaver; evidence on 3 rows at 2 events -- spelling_variant x3,2,3,2019-2024,2006-2026
+steve chen,23717,Stevie Chen,,added by the pipeline 2026-10-21: currently n:steve_chen; evidence on 3 rows at 2 events -- spelling_variant x3,2,3,2021-2022,2024-2024
+taylor parrish,13169,Taylor Garrish,,added by the pipeline 2026-10-21: currently n:taylor_parrish; evidence on 3 rows at 2 events -- spelling_variant x3,2,3,2025-2026,2015-2022
+tim hesh,7931,Tim Hesch,,added by the pipeline 2026-10-21: currently n:tim_hesh; evidence on 3 rows at 2 events -- spelling_variant x3,2,3,2025-2026,2010-2010
+wil oden,11602,Will Oden,same person,added by the pipeline 2026-10-21: currently n:wil_oden; evidence on 3 rows at 2 events -- spelling_variant x3,2,3,2025-2026,2014-2017
+za thomier,11267,Za Thomaier,same person,added by the pipeline 2026-10-21: currently n:za_thomier; evidence on 3 rows at 2 events -- spelling_variant x3,2,3,2024-2025,2014-2025
+zara casimaty,27745,Zara Casimaty,,added by the pipeline 2026-10-21: currently n:zara_casimaty; evidence on 3 rows at 2 events -- contested_name x3,2,3,2026-2026,2026-2026
+zara casimaty,28682,Zara Casimaty,,added by the pipeline 2026-10-21: currently n:zara_casimaty; evidence on 3 rows at 2 events -- contested_name x3,2,3,2026-2026,2026-2026
+andrea decantis,4272,Andrea Desantis,same person,added by the pipeline 2026-10-21: currently n:andrea_decantis; evidence on 2 rows at 2 events -- spelling_variant x2,2,2,2023-2024,2004-2017
+annemarie marker,3827,Annmarie Marker,same person,added by the pipeline 2026-10-21: currently n:annemarie_marker; evidence on 2 rows at 2 events -- spelling_variant x2,2,2,2022-2023,2001-2025
+daniel svensson,21430,Daniel Svensson,,added by the pipeline 2026-10-21: currently n:daniel_svensson; evidence on 2 rows at 2 events -- contested_name x2,2,2,2022-2023,2023-2023
+david ho,13494,David Hu,same person,added by the pipeline 2026-10-21: currently n:david_ho; evidence on 2 rows at 2 events -- spelling_variant x2,2,2,2023-2026,2015-2015
+demeter souliotes,1047,Demetre Souliotes,same person,added by the pipeline 2026-10-21: currently n:demeter_souliotes; evidence on 2 rows at 2 events -- spelling_variant x2,2,2,2023-2024,1997-2025
+desmond shu wei hsu,26671,Desmond Shu-Wei Hsu,same person,added by the pipeline 2026-10-21: currently n:desmond_shu_wei_hsu; evidence on 2 rows at 2 events -- spelling_variant x2,2,2,2023-2024,2025-2026
+ed halliday,8109,Ed Halladay,same person,added by the pipeline 2026-10-21: currently n:ed_halliday; evidence on 2 rows at 2 events -- spelling_variant x2,2,2,2025-2025,2011-2026
+erin leslie,24141,Erin Lesslie,same person,added by the pipeline 2026-10-21: currently n:erin_leslie; evidence on 2 rows at 2 events -- spelling_variant x2,2,2,2022-2023,2024-2024
+jake hanning,5339,Jake Haning,same person,added by the pipeline 2026-10-21: currently n:jake_hanning; evidence on 2 rows at 2 events -- spelling_variant x2,2,2,2019-2024,2006-2024
+jen wu,7871,Jen Ju,,added by the pipeline 2026-10-21: currently n:jen_wu; evidence on 2 rows at 2 events -- spelling_variant x2,2,2,2026-2026,2010-2010
+josephine buchel,16166,Jospehine Buchel,,added by the pipeline 2026-10-21: currently n:josephine_buchel; evidence on 2 rows at 2 events -- contested_name x2,2,2,2023-2024,2017-2017
+josephine buchel,17242,Josephine Büchel,,added by the pipeline 2026-10-21: currently n:josephine_buchel; evidence on 2 rows at 2 events -- contested_name x2,2,2,2023-2024,2018-2018
+katharine steele,13792,Katherine Steele,same person,added by the pipeline 2026-10-21: currently n:katharine_steele; evidence on 2 rows at 2 events -- spelling_variant x2,2,2,2023-2023,2016-2017
+lindsay browne,14976,Lindsay Brown,,added by the pipeline 2026-10-21: currently n:lindsay_browne; evidence on 2 rows at 2 events -- spelling_variant x2,2,2,2025-2026,2016-2022
+lindy berg,5195,Linda Berg,,added by the pipeline 2026-10-21: currently n:lindy_berg; evidence on 2 rows at 2 events -- spelling_variant x2,2,2,2022-2024,2006-2007
+marie-pascal cote,18091,Marie-Pascale Cote,same person,added by the pipeline 2026-10-21: currently n:marie_pascal_cote; evidence on 2 rows at 2 events -- spelling_variant x2,2,2,2025-2026,2018-2026
+marine ledudal,16977,Marine Le Dudal,same person,added by the pipeline 2026-10-21: currently n:marine_ledudal; evidence on 2 rows at 2 events -- spelling_variant x2,2,2,2023-2025,2018-2026
+michael bonsang,10025,Mickael Bonsang,,added by the pipeline 2026-10-21: currently n:michael_bonsang; evidence on 2 rows at 2 events -- spelling_variant x2,2,2,2015-2017,2013-2024
+nicole sylvestre,15896,Nicole Sylvester,same person,added by the pipeline 2026-10-21: currently n:nicole_sylvestre; evidence on 2 rows at 2 events -- spelling_variant x2,2,2,2023-2024,2017-2019
+paul taylor,6471,Paula Taylor,,added by the pipeline 2026-10-21: currently n:paul_taylor; evidence on 2 rows at 2 events -- spelling_variant x2,2,2,2019-2019,2008-2008
+ramiro rey,25154,Ramiro Roy,same person,added by the pipeline 2026-10-21: currently n:ramiro_rey; evidence on 2 rows at 2 events -- spelling_variant x2,2,2,2024-2025,2025-2025
+rebecca foo,26265,Rebecca Fox,,added by the pipeline 2026-10-21: currently n:rebecca_foo; evidence on 2 rows at 2 events -- spelling_variant x2,2,2,2016-2017,2025-2026
+toni nguyen,17194,Tony Nguyen,,added by the pipeline 2026-10-21: currently n:toni_nguyen; evidence on 2 rows at 2 events -- spelling_variant x2,2,2,2024-2025,2018-2026
+tracy martin,1112,Tracey Martin,same person,added by the pipeline 2026-10-21: currently n:tracy_martin; evidence on 2 rows at 2 events -- spelling_variant x2,2,2,2023-2025,
+elena afonasova,16633,Yelena Fedotova,same person,Todd 2026-10-25: the same person (reverses 2026-10-21); the round scoresheets name her Елена Федотова where the page says Elena Afonasova,,,,
+beth andrews,14953,Beth Calverley,same person,confirmed by Todd 2026-10-21: Andrews is her new name,,,,
+william martin,14248,Bert Martin,same person,confirmed by Todd 2026-10-21: William / Bert / Burt Martin are one person,,,,
+burt martin,14248,Bert Martin,same person,confirmed by Todd 2026-10-21: William / Bert / Burt Martin are one person,,,,
+magdalena bakinowska,16606,Magdalena Bosiacka,same person,confirmed by Todd 2026-10-21: looks like the same person,,,,
+elisabeth garlington,17860,Betty Cashion,,added by the pipeline 2026-10-21: currently n:elisabeth_garlington; evidence on 18 rows at 4 events -- name_check_dropped x18,4,18,2023-2024,2018-2026
+grace clarricoats,19974,Grace Williams,,added by the pipeline 2026-10-21: currently n:grace_clarricoats; evidence on 16 rows at 6 events -- name_check_dropped x16,6,16,2024-2026,2020-2026
+olesya yarosh,13701,Olesya Ulanova,,added by the pipeline 2026-10-21: currently n:olesya_yarosh; evidence on 14 rows at 2 events -- name_check_dropped x14,2,14,2026-2026,2016-2026
+allysa sefferino,9699,Allysa Rees,,added by the pipeline 2026-10-21: currently n:allysa_sefferino; evidence on 13 rows at 4 events -- name_check_dropped x13,4,13,2023-2025,2012-2026
+abigail smith,23160,Abigail White,,added by the pipeline 2026-10-21: currently n:abigail_smith; evidence on 12 rows at 3 events -- name_check_dropped x12,3,12,2024-2026,2024-2026
+nolan whitely,16327,Nolan Wayne,,added by the pipeline 2026-10-21: currently n:nolan_whitely; evidence on 12 rows at 4 events -- name_check_dropped x12,4,12,2025-2026,2017-2026
+jade ruiz,9053,Jade Bryan,,added by the pipeline 2026-10-21: currently n:jade_ruiz; evidence on 11 rows at 2 events -- name_check_dropped x11,2,11,2024-2025,2012-2026
+shalay andrus,3244,Shalay Branch,,added by the pipeline 2026-10-21: currently n:shalay_andrus; evidence on 11 rows at 6 events -- name_check_dropped x11,6,11,2022-2026,1999-2025
+jasmine bakhouch,23436,Jasmine Morrison,,added by the pipeline 2026-10-21: currently n:jasmine_bakhouch; evidence on 7 rows at 2 events -- name_check_dropped x7,2,7,2024-2024,2024-2026
+janine stanton,9601,Janine Martin,,added by the pipeline 2026-10-21: currently n:janine_stanton; evidence on 6 rows at 2 events -- name_check_dropped x6,2,6,2025-2026,2012-2026
+anna zvereva,12122,Anna Morozova,,added by the pipeline 2026-10-21: currently n:anna_zvereva; evidence on 5 rows at 4 events -- name_check_dropped x5,4,5,2017-2026,2014-2026
+jaffa -,22057,David Jaffit,,added by the pipeline 2026-10-21: currently n:jaffa; evidence on 5 rows at 2 events -- name_check_dropped x5,2,5,2023-2026,2023-2026
+madeleine platts,9140,Maddy Skinner,,added by the pipeline 2026-10-21: currently n:madeleine_platts; evidence on 5 rows at 2 events -- name_check_dropped x5,2,5,2016-2017,2012-2026
+birte jetter,16554,Birte Pereira,,added by the pipeline 2026-10-21: currently n:birte_jetter; evidence on 4 rows at 3 events -- name_check_dropped x4,3,4,2019-2019,2017-2026
+evija kaparkaleja,17493,Evija Goldsteine,,added by the pipeline 2026-10-21: currently n:evija_kaparkaleja; evidence on 4 rows at 2 events -- name_check_dropped x4,2,4,2019-2022,2018-2023
+mariya kazakova,20720,Maria Kazakova,,added by the pipeline 2026-10-21: currently n:mariya_kazakova; evidence on 7 rows at 3 events -- spelling_variant x7,3,7,2023-2024,2022-2025
+alex bo-o,26172,Alex Bo-o,,added by the pipeline 2026-10-23: currently n:alex_bo_o; evidence on 28 rows at 6 events -- contested_name x28,6,28,2023-2025,2025-2025
+alex bo-o,22375,Alex Bo-o,,added by the pipeline 2026-10-23: currently n:alex_bo_o; evidence on 26 rows at 6 events -- contested_name x26,6,26,2023-2025,2023-2025
+courtney coston,18372,Courtney Cotton,,added by the pipeline 2026-10-23: currently n:courtney_coston; evidence on 3 rows at 2 events -- spelling_variant x3,2,3,2026-2026,2019-2019
+grace wu,28872,Grace Ju,,added by the pipeline 2026-10-23: currently n:grace_wu; evidence on 2 rows at 2 events -- spelling_variant x2,2,2,2026-2026,2026-2026
+gregory rollinscott,3390,Gregory Scott,same person,Todd 2026-10-23: Gregory Rollinscott is Gregory Scott,,,,
+greg rollinscott,3390,Gregory Scott,same person,Todd 2026-10-23 (with gregory rollinscott),,,,

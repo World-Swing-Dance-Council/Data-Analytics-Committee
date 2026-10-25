@@ -111,10 +111,11 @@ SUPERMAJORITY_MIN_VOTES = 5
 # a vote only stands when the scraped name could be that WSDC dancer's name --
 # see name_relation(). Nicknames come from carltonnorthern/nicknames, cached in
 # the data folder (not the repo); confirmed decisions Todd makes about the rest
-# live in CONFIRMED_PATH, also in the data folder.
+# live in CONFIRMED_PATH, in the repo beside this file -- they're hand-made, so
+# they're versioned with the code ([166]); calculated_fields.py appends new pairs.
 NICKNAMES_URL = "https://raw.githubusercontent.com/carltonnorthern/nicknames/master/names.csv"
 NICKNAMES_PATH = os.path.join(config.dest_dir("01_raw", "reference"), "nicknames.csv")
-CONFIRMED_PATH = os.path.join(config.dest_dir("03_primary", "crosswalks"), "confirmed_name_changes.csv")
+CONFIRMED_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "confirmed_name_changes.csv")
 CONFIRMED_COLUMNS = ["scraped_name", "wscid", "wsdc_name", "decision", "note"]  # decision: "same person" / "different people"
 
 # Every WSDC-recognized division this project's four scraped sources ever

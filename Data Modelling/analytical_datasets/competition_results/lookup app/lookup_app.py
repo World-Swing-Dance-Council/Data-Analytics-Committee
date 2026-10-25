@@ -54,7 +54,7 @@ import threading
 import webbrowser
 
 import duckdb
-from flask import Flask, jsonify, redirect, render_template_string, request, url_for
+from flask import Flask, jsonify, redirect, render_template_string, request, send_file, url_for
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -144,6 +144,68 @@ CON.execute("""CREATE TABLE results AS
     LEFT JOIN (SELECT couple_key, _rn, identity, competitor_name FROM base WHERE couple_key <> '') p
       ON p.couple_key = NULLIF(b.couple_key, '') AND p._rn <> b._rn""")
 CON.execute("DROP TABLE base")
+# irregularities worth a look, shown as a dot beside a row and rolled up to its competition and
+# event: "bad" (red) -- the sources disagree: the page and WSDC, the page and its scoresheet on a
+# place or callback, a WSDC record unmatched to results (dotted in the "Only in WSDC's record"
+# table), or an id the page printed that nothing settles; "doubt" (grey) -- worth knowing: a
+# likely scratch, a DQ, the page and scoresheet naming different dancers, who a dancer is.
+# (severity, reason, condition on a results row[, SQL for text added to the reason])
+FLAG_RULES = [
+    ("bad", "The page and WSDC give different places",
+     "json_extract_string(row_info, '$.result.method') LIKE 'page and WSDC disagree%'"),
+    # the page and its scoresheet (which results follows) differ: the page shows an alternate as out --
+    # no dot, the page just doesn't print alternates; a callback the page shows as out, the dancer not
+    # in the next round -- most likely a scratch after the callback; otherwise a real disagreement
+    ("doubt", "Called back on the scoresheet, but the page shows them out (scratched?)",
+     "_page_cb = 'N' AND callback = 'Y' AND NOT _in_next"),
+    ("bad", "The page shows them out, but the scoresheet called them back and they danced the next round",
+     "_page_cb = 'N' AND callback = 'Y' AND _in_next"),
+    ("bad", "The page and its scoresheet differ on the callback",
+     "_page_cb IS NOT NULL AND NOT (_page_cb = 'N' AND (callback = 'Y' OR callback LIKE 'A%'))"),
+    # a final's place only: a prelim/semi place is ranked from the sheet's scores ([164]), and the
+    # page ranks those cut after everyone who advanced -- a different method, not a disagreement
+    ("bad", "The page and its scoresheet differ on the place",
+     "_page_cb IS NULL AND round = 'final' AND json_extract(row_info, '$.result.page_place') IS NOT NULL"),
+    ("doubt", "The page and its scoresheet name different dancers",
+     "row_info LIKE '%page_name_differs%' OR json_extract_string(row_info, '$.source.method') LIKE '%name different partners%'"),
+    ("doubt", "Called back, but not in the next round's results (scratched?)",
+     "json_extract(row_info, '$.result.next_round') IS NOT NULL"),
+    ("bad", "In WSDC's record, unmatched to results", "source IS NULL AND _page_final"),
+    ("doubt", "Disqualified (noted on the page)", "json_extract_string(row_info, '$.result.method') LIKE 'disqualified%'"),
+    # only in a leveled final above Novice: a Newcomer or Novice finalist often has no WSDC id yet (one
+    # is issued with a first point), and Masters, Sophisticated and the like are open to anyone
+    ("doubt", "Not matched to one WSDC dancer",
+     "round = 'final' AND competition_bucket = 'wsdc_pointed_leveled' "
+     "AND wsdc_division IN ('Intermediate', 'Advanced', 'All-Stars', 'Champions') "
+     "AND (identity LIKE 'n:%' OR identity LIKE 'ambiguous:%')"),
+    # the page printed another dancer's id and nothing at the event settles which is right ([163]); a
+    # printed id WSDC's placings contradict, WSDC's record of this result overrules, or no one holds
+    # (a typo) is settled -- no dot
+    ("bad", "The page printed a different WSDC id: ",
+     "row_info LIKE '%Nothing at this event settles which is right%'",
+     "regexp_extract(row_info, 'The page printed WSDC id (.*?)\\. The row uses', 1)"),
+]
+CON.execute("""CREATE TABLE flagged AS
+    SELECT * EXCLUDE (_page_final, _page_cb, _in_next), list_filter([%s], x -> x IS NOT NULL) AS flags FROM (
+        SELECT r.*, COALESCE(round = 'final' AND wsdc_division IS NOT NULL AND bool_or(source IS NOT NULL AND raw_division IS NOT NULL)
+                  OVER (PARTITION BY event_edition_id, wsdc_division, round), false) AS _page_final,  -- a final with a page
+               json_extract_string(row_info, '$.result.page_callback') AS _page_cb,
+               COALESCE(json_extract_string(row_info, '$.result.page_callback') IS NOT NULL AND identity <> 'redacted' AND EXISTS (
+                   SELECT 1 FROM results x WHERE x.event_edition_id = r.event_edition_id AND x.source IS NOT DISTINCT FROM r.source
+                     AND x.wsdc_division IS NOT DISTINCT FROM r.wsdc_division AND x.role IS NOT DISTINCT FROM r.role
+                     AND x.identity = r.identity
+                     AND list_position(['prelim', 'quarter', 'semi', 'final'], x.round) > list_position(['prelim', 'quarter', 'semi', 'final'], r.round)),
+                   false) AS _in_next  -- danced a later round
+        FROM results r)""" % ", ".join("CASE WHEN %s THEN %s || '|%s'%s END" % (
+            rule[2],
+            # a disagreement is red only on a row with WSDC data (a WSDC-only record, or a page row
+            # that took WSDC's result); elsewhere yellow ("warn")
+            "CASE WHEN source IS NULL OR COALESCE(result_from_wsdc, false) THEN 'bad' ELSE 'warn' END"
+            if rule[0] == "bad" else "'%s'" % rule[0],
+            rule[1].replace("'", "''"), (" || " + rule[3]) if len(rule) > 3 else "")
+            for rule in FLAG_RULES))
+CON.execute("DROP TABLE results")
+CON.execute("ALTER TABLE flagged RENAME TO results")
 # every id a row's row_info.identity names as an alternative (DECISIONS.md [133]/[145]), so a
 # dancer's page can list the rows that might be theirs too
 ALTERNATIVES = []
@@ -159,7 +221,9 @@ CON.executemany("INSERT INTO alternatives VALUES (?, ?, ?)", ALTERNATIVES)
 EVENTS = []
 for eid, name, date, sources in CON.execute("""
     SELECT event_edition_id, ANY_VALUE(event_edition_name), MIN(event_edition_date),
-           STRING_AGG(DISTINCT COALESCE(source, 'wsdc'), ', ' ORDER BY COALESCE(source, 'wsdc'))
+           -- a source per pill; "wsdc" for any WSDC data: a WSDC-only row or a page row that took WSDC's result
+           array_to_string(list_sort(list_distinct(flatten(LIST([COALESCE(source, 'wsdc')]
+               || CASE WHEN result_from_wsdc THEN ['wsdc'] ELSE [] END)))), ', ')
     FROM results GROUP BY 1""").fetchall():
     name = name or eid
     EVENTS.append({"id": eid, "name": name, "name_lower": name.lower(), "ord": date.toordinal() if date else 0,
@@ -184,10 +248,123 @@ for ident, name, n in CON.execute("""
         DANCERS.append({"id": ident, "name": (name or "").title(), "name_lower": (name or "").lower(),
                         "detail": "WSDC %s" % ident})
         continue
-    kind = "ambiguous: several WSDC dancers share this name" if ident.startswith("ambiguous:") else "unresolved"
+    kind = "ambiguous: several WSDC dancers share this name" if ident.startswith("ambiguous:") else "no WSDC id"
     DANCERS.append({"id": ident, "name": name, "name_lower": (name or "").lower(),
                     "detail": "%s, %d row%s" % (kind, n, "" if n == 1 else "s")})
 DANCERS_BY_ID = {d["id"]: d for d in DANCERS}
+
+# "Might be another WSDC dancer", spelled out: one line per other id the row's evidence names
+# and why, naming the dancer. A flag is "severity|summary|detail lines" -- a row's dot shows the
+# detail, a competition's or event's counts the summary. Settled or shown elsewhere, no line: a
+# printed id (its own rules above), a name Todd confirmed is someone else, an id WSDC's record
+# overruled, a name the page and scoresheet give differently (its own rule), a name several
+# WSDC dancers share on a row that is ambiguous (labelled so) or WSDC's record settles.
+WSDC_NAME = {d["id"]: d["name"] for d in DANCERS if is_wscid(d["id"])}
+EVIDENCE = {"placement_triangulation": "Placings at this event", "scraped_id": "The id the page printed",
+            "name_match": "The name", "loose_end": "The final's one unmatched pair", "spelling_variant": "A near-miss spelling"}
+ANOTHER = "Might be another WSDC dancer: "
+
+
+def _who(w):
+    if is_wscid(w):
+        return "WSDC %s %s" % (w, WSDC_NAME[w]) if WSDC_NAME.get(w) else "WSDC %s" % w
+    return "'%s'" % (w.split(":", 1)[-1].replace("_", " "))
+
+
+def _place_words(p):
+    p = str(p or "")
+    if p == "F":
+        return "a finalist (F)"
+    if p.isdigit():
+        n = int(p)
+        return "%d%s" % (n, "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th"))
+    return p
+
+
+def _why(text):
+    """A reason's detail as plain words."""
+    text = re.sub(r"the name is registered to (\d+)", lambda m: "this name is registered to " + _who(m.group(1)), text or "")
+    return (text.replace("nothing alike", "the names have nothing in common")
+                .replace("first name differs", "the first names differ").replace("surname differs", "the surnames differ")
+                .replace("too little evidence", "there's too little evidence")
+                .replace("also another registration's name", "another registration also has this name")
+                .replace("years don't overlap the dancer's WSDC years", "their years don't overlap the dancer's WSDC years")
+                .replace("both names in one competition", "both names danced in one competition")
+                .replace("; ", ", and "))
+
+
+def alternative_lines(identity, info):
+    """[(summary, line)] for a row's identity alternatives."""
+    out = []
+    basis = info.get("basis")
+    for alt in info.get("alternatives", ()):
+        w = alt["wscid"]
+        for x in alt.get("reasons", ()):
+            reason, detail = x["reason"], x.get("detail") or ""
+            if reason == "contested_name":
+                if identity.startswith("ambiguous:") or basis == "explicit_wsdc":
+                    continue
+                how = "" if detail == "a candidate for this name" else " %s point to them elsewhere." % EVIDENCE.get(detail, detail)
+                out.append(("shared name", "Another WSDC dancer has this name: %s.%s" % (_who(w), how)))
+            elif reason == "spelling_variant":
+                out.append(("near-miss spelling", "One letter from %s's registered name. Not matched: %s."
+                            % (_who(w), _why(detail))))
+            elif reason == "name_check_dropped":
+                if detail.startswith(("not a WSDC id", "confirmed different people")):
+                    continue
+                m = re.match(r"^(.*) \((\w+)\)$", detail)
+                why, method = (m.group(1), m.group(2)) if m else (detail, "")
+                out.append(("evidence dropped by the name check", "%s pointed to %s, but %s."
+                            % (EVIDENCE.get(method, "Evidence"), _who(w), _why(why))))
+            elif reason == "wsdc_record_same_slot":
+                m = re.match(r"^WSDC: .*, (\w+) (\S+)$", detail)
+                role, place = (m.group(1), m.group(2)) if m else ("", "")
+                out.append(("an unmatched WSDC finalist", "WSDC's record of this final has %s (%s, %s), unmatched to "
+                            "results. It could be this row."
+                            % (_who(w), role, "an unplaced finalist" if place == "F" else _place_words(place))))
+            elif reason == "scraped_row_same_slot":
+                m = re.match(r"^page: (.*), (\w+) (\S+)$", detail)
+                if m:
+                    out.append(("wsdc_only", "The page's '%s' (%s, %s) could be this record."
+                                % (m.group(1), m.group(2), _place_words(m.group(3)))))
+            elif reason == "loose_end_skipped":
+                if detail.startswith("confirmed different people"):
+                    continue
+                why = re.sub(r" \([^)]*\)$", "", detail)
+                why = ("another dancer here could be WSDC's record" if why.startswith("a dancer here with a wscid")
+                       else _why(why))
+                out.append(("an unmatched pair not merged", "The final's other unmatched name is %s. Not paired: %s."
+                            % (_who(w), why)))
+            elif reason == "outvoted":
+                out.append(("outvoted evidence", "%s pointed to %s, but most evidence points to %s."
+                            % (EVIDENCE.get(detail, detail), _who(w), _who(identity))))
+    return out
+
+
+WSDC_ONLY_FLAG = next("bad|" + r[1] for r in FLAG_RULES if r[1].startswith("In WSDC's record"))
+_updates = []
+for rowid, ident, info, rnd, flags in CON.execute(
+        "SELECT rowid, identity, row_info, round, flags FROM results WHERE row_info LIKE '%alternatives%'").fetchall():
+    lines = alternative_lines(ident or "", json.loads(info).get("identity", {}))
+    if not lines:
+        continue
+    new = list(flags or [])
+    by_summary = OrderedDict()
+    for summary, line in lines:
+        by_summary.setdefault(summary, []).append(line)
+    for summary, ls in by_summary.items():
+        if summary == "wsdc_only":  # into the row's red dot: WSDC's record unmatched to results
+            if WSDC_ONLY_FLAG in new:
+                new[new.index(WSDC_ONLY_FLAG)] = "%s|%s.\n%s" % (WSDC_ONLY_FLAG, WSDC_ONLY_FLAG.split("|", 1)[1], "\n".join(ls))
+            continue
+        new.append("doubt|%s%s|%s" % (ANOTHER, summary, "\n".join(OrderedDict.fromkeys(ls))))
+    if new != list(flags or []):
+        _updates.append((new, rowid))
+if _updates:
+    CON.execute("CREATE TEMP TABLE flag_updates (flags VARCHAR[], rid BIGINT)")
+    CON.executemany("INSERT INTO flag_updates VALUES (?, ?)", _updates)
+    CON.execute("UPDATE results SET flags = u.flags FROM flag_updates u WHERE results.rowid = u.rid")
+EVENT_FLAGS = dict(CON.execute("SELECT event_edition_id, flatten(LIST(flags)) FROM results WHERE len(flags) > 0 GROUP BY 1").fetchall())
 # names a WSDC dancer goes by besides their registered one (DECISIONS.md [135])
 WSDC_ALIASES = {}
 for a in load("wsdc_aliases"):
@@ -273,16 +450,16 @@ def go():
 
 DANCER_QUERY = """
     SELECT
-        strftime(event_edition_date, '%B %Y') AS date,
+        strftime(event_edition_date, '%b %Y') AS date,
         event_edition_id, event_edition_name AS event,
         COALESCE(source, 'wsdc') AS source,
         COALESCE(raw_division, wsdc_division) AS division,
         wsdc_division, round, role, competitor_name,
         COALESCE(callback, place) AS result, callback, points, total_competitors,
         place || ' of ' || total_competitors AS place,
-        partner_name, partner_identity, judge_marks, source_url, results.place AS _place, wsdc_place,
+        partner_name, partner_identity, judge_marks, source_url, results.place AS _place, wsdc_place, proam_side,
         event_edition_date AS _date, competition_bucket AS bucket,
-        identity, row_info{extra}
+        identity, row_info, flags{extra}
     FROM results{join}
     WHERE {where}
 """
@@ -312,7 +489,106 @@ def dancer():
                            GROUP BY 1 ORDER BY 2 DESC""", [ident]).fetchall()
     return render_page((d["name"] if d else ident), DANCER_BODY, ident=ident, dancer=d, rows=rows, names=names,
                        entries=entries, possible=possible, possible_entries=possible_entries,
+                       summary=dancer_summary(rows, entries), is_wscid=is_wscid,
                        aliases=WSDC_ALIASES.get(ident, []), candidates=ambiguous_candidates(ident))
+
+
+# WSDC's point-ladder levels: short label and colour (chart lines, chips)
+LEVELS = [("Newcomer", "NEW", "#f0616d"), ("Novice", "NOV", "#e86fa3"), ("Intermediate", "INT", "#9a7bf2"),
+          ("Advanced", "ADV", "#3fb96b"), ("All-Stars", "ALS", "#3d8bfd"), ("Champions", "CHMP", "#e0a526")]
+LEVEL = {name: (abbr, colour) for name, abbr, colour in LEVELS}
+# WSDC's other divisions, for their pills
+DIVISION_COLOUR = dict({name: colour for name, _, colour in LEVELS},
+                       Masters="#0e9f9a", Sophisticated="#b07d3a", Juniors="#5b8def", Invitational="#c2577a",
+                       Professional="#6b7a90", Teacher="#6b7a90")
+
+
+def division_pill(name):
+    """A WSDC division as a coloured pill (the chart's level colours)."""
+    from markupsafe import Markup, escape
+    if not name:
+        return ""
+    return Markup('<span class="chip" style="--c: %s">%s</span>') % (DIVISION_COLOUR.get(name, "#8b93a7"), escape(name))
+
+
+def _month(d):
+    return d.strftime("%b '%y") if d else ""
+
+
+def _nice_max(v):
+    for step in (5, 10, 20, 25, 50, 100, 200, 250, 500, 1000):
+        if v <= step * 5:
+            return step * max(1, -(-v // step)), step
+    return v, max(1, v // 5)
+
+
+def points_chart(series):
+    """Inline SVG: cumulative WSDC points per level over time, one line each.
+    series: [(level, [(date, cumulative, event, points)])]."""
+    from markupsafe import Markup, escape
+    pts = [p for _, ps in series for p in ps]
+    if not pts:
+        return Markup("")
+    W, H, L, R, T, B = 1160, 300, 44, 18, 16, 30
+    d0, d1 = min(p[0] for p in pts), max(p[0] for p in pts)
+    span = max((d1 - d0).days, 1)
+    top, step = _nice_max(max(p[1] for p in pts))
+    x = lambda d: L + (W - L - R) * ((d - d0).days / span if span else 0.5)
+    y = lambda v: T + (H - T - B) * (1 - v / top)
+    out = ['<svg class="chart" viewBox="0 0 %d %d" role="img" aria-label="cumulative WSDC points by level">' % (W, H)]
+    for v in range(0, top + 1, step):
+        out.append('<line class="grid" x1="%d" x2="%d" y1="%.1f" y2="%.1f"/>' % (L, W - R, y(v), y(v)))
+        out.append('<text class="axis" x="%d" y="%.1f" text-anchor="end">%d</text>' % (L - 8, y(v) + 4, v))
+    years = sorted({p[0].year for p in pts})
+    every = max(1, -(-len(years) // 6))
+    for yr in years[::every]:
+        d = datetime.date(yr, 1, 1)
+        if d0 <= d <= d1 or len(years) == 1:
+            xd = x(max(d, d0))
+            out.append('<text class="axis" x="%.1f" y="%d" text-anchor="middle">%s</text>' % (xd, H - 8, yr))
+    for level, ps in series:
+        colour = LEVEL.get(level, ("", "#888"))[1]
+        if len(ps) > 1:
+            out.append('<polyline fill="none" stroke="%s" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="%s"/>'
+                       % (colour, " ".join("%.1f,%.1f" % (x(d), y(c)) for d, c, _, _ in ps)))
+        for d, c, ev, n in ps:
+            out.append('<circle cx="%.1f" cy="%.1f" r="4" fill="var(--surface)" stroke="%s" stroke-width="2.5">'
+                       '<title>%s · %s · +%d (total %d)</title></circle>'
+                       % (x(d), y(c), colour, escape(_month(d)), escape(ev or ""), n, c))
+    out.append("</svg>")
+    return Markup("".join(out))
+
+
+def dancer_summary(rows, entries):
+    """The header card's numbers: WSDC points by role and level (chart series and
+    chips), and counts over every competition entered."""
+    by_role = {}
+    for r in sorted((r for r in rows if r["points"] and r["wsdc_division"] in LEVEL and r["_date"]),
+                    key=lambda r: r["_date"]):
+        role = r["role"] if r["role"] in ("leader", "follower") else "other"
+        lv = by_role.setdefault(role, {})
+        total = (lv[r["wsdc_division"]][-1][1] if r["wsdc_division"] in lv else 0) + r["points"]
+        lv.setdefault(r["wsdc_division"], []).append((r["_date"], total, r["event"], r["points"]))
+    roles = []
+    for role, lv in by_role.items():
+        series = [(name, lv[name]) for name, _, _ in LEVELS if name in lv]
+        roles.append({"role": role, "points": sum(ps[-1][1] for _, ps in series), "chart": points_chart(series),
+                      "chips": [(name, LEVEL[name][1], ps[-1][1]) for name, ps in series]})
+    roles.sort(key=lambda x: -x["points"])
+    dates = [r["_date"] for r in rows if r["_date"]]
+    role_rows = Counter(r["role"] for r in rows if r["role"] in ("leader", "follower"))
+    main_role = roles[0]["role"] if roles else (role_rows.most_common(1)[0][0] if role_rows else None)
+    finals = [e for e in entries if any(x["round"] == "final" for x in e["rows"])]
+    place = lambda e: next((x["_place"] or x["wsdc_place"] for x in e["rows"] if x["round"] == "final"), None)
+    first = lambda e: (re.match(r"\d+", str(place(e) or "")) or [None])[0]
+    return {
+        "roles": roles, "main_role": main_role,
+        "timeframe": "%s – %s" % (_month(min(dates)), _month(max(dates))) if dates else "",
+        "stats": [("Points", sum(x["points"] for x in roles)), ("Competitions", len(entries)), ("Finals", len(finals)),
+                  ("Wins", sum(1 for e in finals if first(e) == "1")),
+                  ("Podiums", sum(1 for e in finals if first(e) in ("1", "2", "3"))),
+                  ("Events", len({e["event_edition_id"] for e in entries}))],
+    }
 
 
 def ambiguous_candidates(ident):
@@ -376,20 +652,21 @@ def competition_entries(rows, extra_key=None):
         pages = []  # (round letters, url), rounds on one page sharing its link
         for x in rs:
             if x["source_url"] and pages and pages[-1][1] == x["source_url"]:
-                pages[-1][0].append(ROUND_ABBR.get(x["round"], "?"))
+                pages[-1][0].append((x["round"] or "?").capitalize())
             elif x["source_url"]:
-                pages.append(([ROUND_ABBR.get(x["round"], "?")], x["source_url"]))
+                pages.append(([(x["round"] or "?").capitalize()], x["source_url"]))
         divisions = list(OrderedDict.fromkeys(x["division"] for x in rs if x["division"]))
         out.append({
-            "rows": rs, "first": rs[0], "event_edition_id": rs[0]["event_edition_id"], "event": rs[0]["event"],
+            "rows": rs, "first": rs[0], "flags": [f for x in rs for f in (x["flags"] or [])], "event_edition_id": rs[0]["event_edition_id"], "event": rs[0]["event"],
             "date": rs[0]["date"], "source": rs[0]["source"], "role": rs[0]["role"],
+            "proam_side": next((x["proam_side"] for x in rs if x.get("proam_side")), None),
             "wsdc_division": next((x["wsdc_division"] for x in rs if x["wsdc_division"]), None),
             "divisions": divisions,
             "name": display_name(last["division"], bool(PRO_AM.search(last["division"] or ""))) if len(divisions) > 1
                     else (divisions[0] if divisions else ""),
-            "rounds": " · ".join("%s:%s" % (ROUND_ABBR.get(x["round"], "?"),
-                                            (x["_place"] or x["wsdc_place"] or "") if x["round"] == "final" else (x["callback"] or "–"))
-                                 for x in rs),
+            "rounds": [((x["round"] or "?").capitalize(),
+                        (x["_place"] or x["wsdc_place"] or "") if x["round"] == "final" else (x["callback"] or "–"))
+                       for x in rs],
             "result": result, "points": (final or last)["points"],
             "partner": next(((x["partner_identity"], x["partner_name"]) for x in [final or last] if x["partner_name"]), None),
             "pages": [(" · ".join(letters), u) for letters, u in pages],
@@ -407,31 +684,66 @@ def competition_entries(rows, extra_key=None):
 
 
 DANCER_BODY = """
-<h2>{{ dancer.name if dancer else ident }} <small>{{ ident }}</small></h2>
-<p class="meta">{{ rows|length }} result{{ '' if rows|length == 1 else 's' }}
-  {%- if names|length > 1 %} &middot; recorded as: {% for n, c in names %}{{ n }} ({{ c }}){{ ", " if not loop.last }}{% endfor %}{% endif %}</p>
-{% if candidates %}<p class="notes">Ambiguous: {{ candidates|length }} WSDC dancers share this name, and these results don't say which:
-  {% for w in candidates %}{{ dancer_link(w, identity_name(w)) }} ({{ w }}){{ ", " if not loop.last }}{% endfor %}.</p>{% endif %}
-{% if aliases %}<p class="meta">Aliases: {% for a in aliases %}<b>{{ a.alias }}</b> <small>({{ a.relation }}, {{ a.n_events }} event{{ '' if a.n_events == 1 else 's' }}{% if a.first_year %}, {{ a.first_year }}{% if a.last_year != a.first_year %}&ndash;{{ a.last_year }}{% endif %}{% endif %})</small>{{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
-{% macro comp_link(e) %}<a href="{{ url_for('competition', event=e.event_edition_id, source=e.source, division=e.divisions) }}">{{ e.name }}</a>{% endmacro %}
-{% macro source_links(e) %}{{ e.source }}{% for letters, u in e.pages %} <a href="{{ u }}" target="_blank" rel="noopener" title="{{ u }}">{{ letters }}</a>{% endfor %}{% endmacro %}
+<section class="profile card">
+  <div class="profile-head">
+    <div class="avatar {{ 'avatar-' ~ summary.main_role if summary.main_role else '' }}">{{ (summary.main_role or '?')[0]|upper }}</div>
+    <div class="profile-id">
+      <h1>{{ dancer.name if dancer else ident }}</h1>
+      <div class="profile-sub">
+        {% if is_wscid(ident) %}<span class="pill">WSDC {{ ident }}</span>{% elif ident.startswith('ambiguous:') %}<span class="pill pill-warn">Ambiguous name</span>{% elif ident.startswith('n:') %}<span class="pill pill-muted">No WSDC id</span>{% endif %}
+        {% if summary.timeframe %}<span>{{ summary.timeframe }}</span>{% endif %}
+        <span>{{ rows|length }} result{{ '' if rows|length == 1 else 's' }}</span>
+      </div>
+    </div>
+  </div>
+  {% if candidates %}<div class="callout">This name belongs to {{ candidates|length }} WSDC dancers, and these results don't say which:
+    {% for w in candidates %}{{ dancer_link(w, identity_name(w)) }} <span class="muted">({{ w }})</span>{{ ", " if not loop.last }}{% endfor %}.</div>{% endif %}
+  {% if summary.roles %}
+  <div class="chart-card">
+    {% if summary.roles|length > 1 %}
+    <div class="seg" role="tablist">{% for x in summary.roles %}<button type="button" class="seg-btn{{ ' on' if loop.first }}" data-role="{{ x.role }}">{{ x.role|capitalize }} · {{ x.points }} pts</button>{% endfor %}</div>
+    {% endif %}
+    {% for x in summary.roles %}
+    <div class="role-chart" data-role="{{ x.role }}"{% if not loop.first %} hidden{% endif %}>
+      <div class="chart-title"><span>Cumulative WSDC points</span>{% if summary.roles|length == 1 %}<span class="muted">{{ x.role|capitalize }}</span>{% endif %}</div>
+      {{ x.chart }}
+      <div class="chips">{% for name, colour, n in x.chips %}<span class="chip" style="--c: {{ colour }}">{{ name }} <b>{{ n }}</b></span>{% endfor %}</div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  <div class="stats">{% for label, n in summary.stats %}<div class="stat"><div class="stat-n">{{ n }}</div><div class="stat-l">{{ label }}</div></div>{% endfor %}</div>
+  {% if aliases %}
+  <div class="profile-foot">
+    {% if aliases %}<div><span class="foot-l">Also competes as</span> {% for a in aliases %}<span class="pill pill-muted" title="{{ a.relation }}, {{ a.n_events }} event{{ '' if a.n_events == 1 else 's' }}">{{ a.alias|title }}{% if a.first_year %} · {{ a.first_year }}{% if a.last_year != a.first_year %}–{{ a.last_year }}{% endif %}{% endif %}</span> {% endfor %}</div>{% endif %}
+  </div>
+  {% endif %}
+</section>
+<script>
+document.querySelectorAll(".seg-btn").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll(".seg-btn").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll(".role-chart").forEach(c => c.hidden = c.dataset.role !== b.dataset.role);
+}));
+</script>
+<h2 class="section-title">Competitions</h2>
+{% macro comp_link(e, who=None) %}<a href="{{ url_for('competition', event=e.event_edition_id, source=e.source, division=e.divisions, dancer=who or ident) }}">{{ e.name }}</a>{% endmacro %}
+{% macro source_links(e) %}<div class="src"><span class="muted">{{ e.source }}</span>{% for letters, u in e.pages %}<a class="btn btn-sm" href="{{ u }}" target="_blank" rel="noopener" title="{{ u }}">{{ letters }} &#8599;</a>{% endfor %}</div>{% endmacro %}
 {% if entries %}
+{% set any_pts = entries|selectattr('points', 'ne', none)|list %}
 <p class="meta">{{ entries|length }} competition{{ '' if entries|length == 1 else 's' }}</p>
 <table>
   <tr><th>Date</th><th>Event</th><th>Competition Name</th><th>WSDC Competition</th><th>Role</th><th>Rounds</th><th>Result</th>
-      <th>Points</th><th>Partner</th><th>Source</th><th class="dbg" title="row_info.identity: how the id was chosen">Identity</th><th class="dbg" title="row_info: how result, role and round were settled">Notes</th></tr>
+      {% if any_pts %}<th>Points</th>{% endif %}<th>Partner</th><th>Source</th></tr>
   {% for e in entries %}
   <tr class="{{ 'stripe' if e._stripe else '' }}">
-    <td>{{ e.date if e._first else "" }}</td>
-    <td>{% if e._first %}<a href="{{ url_for('event', id=e.event_edition_id) }}">{{ e.event }}</a>{% endif %}</td>
-    <td>{{ comp_link(e) }}</td>
-    <td>{{ e.wsdc_division or "" }}</td><td>{{ role_tag(e.role) }}</td>
-    <td class="meta">{{ e.rounds }}</td><td>{{ e.result }}</td>
-    <td class="num">{{ e.points if e.points is not none else "" }}</td>
+    <td class="nowrap">{{ e.date if e._first else "" }}</td>
+    <td class="wrapcol">{% if e._first %}<a href="{{ url_for('event', id=e.event_edition_id) }}">{{ e.event }}</a>{% endif %}</td>
+    <td class="wrapcol">{{ flag_dot(e.flags, scratches=True) }}{{ comp_link(e) }}</td>
+    <td>{{ division_pill(e.wsdc_division) }}</td><td>{{ role_tag(e.role, e.proam_side) }}</td>
+    <td class="rounds">{% for label, v in e.rounds %}<div><span class="muted">{{ label }}:</span> {{ v }}</div>{% endfor %}</td><td class="nowrap">{{ e.result }}</td>
+    {% if any_pts %}<td class="num">{{ e.points if e.points is not none else "" }}</td>{% endif %}
     <td>{% if e.partner %}{{ dancer_link(e.partner[0], e.partner[1]) }}{% endif %}</td>
     <td>{{ source_links(e) }}</td>
-    <td class="meta dbg">{{ e.how }}{% if e.n_alts %} <span class="warn">+{{ e.n_alts }} alt</span>{% endif %}</td>
-    <td class="meta dbg">{{ e.notes }}</td>
   </tr>
   {% endfor %}
 </table>
@@ -445,8 +757,8 @@ DANCER_BODY = """
   <tr>
     <td>{{ e.date }}</td>
     <td><a href="{{ url_for('event', id=e.event_edition_id) }}">{{ e.event }}</a></td>
-    <td>{{ comp_link(e) }}{% if e.wsdc_division %} <small class="meta"><b>{{ e.wsdc_division }}</b></small>{% endif %}</td>
-    <td>{{ role_tag(e.role) }}</td><td class="meta">{{ e.rounds }}</td><td>{{ e.result }}</td>
+    <td class="wrapcol">{{ flag_dot(e.flags, scratches=True) }}{{ comp_link(e, e.first.identity) }}{% if e.wsdc_division %} {{ division_pill(e.wsdc_division) }}{% endif %}</td>
+    <td>{{ role_tag(e.role, e.proam_side) }}</td><td class="rounds">{% for label, v in e.rounds %}<div><span class="muted">{{ label }}:</span> {{ v }}</div>{% endfor %}</td><td class="nowrap">{{ e.result }}</td>
     <td>{{ e.first.competitor_name or "" }}</td>
     <td>{{ dancer_link(e.first.identity, identity_name(e.first.identity)) }}</td>
     <td class="notes">{{ e.reasons }}</td>
@@ -463,13 +775,6 @@ COMPETITIONS = """
     WITH r AS (
         SELECT *, COALESCE(source, 'wsdc') AS src, COALESCE(raw_division, wsdc_division) AS division
         FROM results WHERE event_edition_id = ?
-    ),
-    repeats AS (  -- one WSDC id more than once in one non-final round and role
-        SELECT src, division, COUNT(*) AS repeated_dancers FROM (
-            SELECT src, division FROM r
-            WHERE round IS DISTINCT FROM 'final' AND regexp_matches(identity, '^[0-9]+$') AND role IN ('leader', 'follower')
-            GROUP BY src, division, round, role, identity HAVING COUNT(*) > 1)
-        GROUP BY ALL
     )
     SELECT
         r.src AS source,
@@ -483,8 +788,8 @@ COMPETITIONS = """
         COUNT(judge_marks) AS rows_with_marks,
         COUNT(*) FILTER (WHERE identity LIKE 'n:%' OR identity LIKE 'ambiguous:%') AS unresolved,
         COUNT(*) FILTER (WHERE identity = 'redacted') AS hidden,
-        ANY_VALUE(repeats.repeated_dancers) AS repeated_dancers
-    FROM r LEFT JOIN repeats USING (src, division)
+        flatten(LIST(flags)) AS flags
+    FROM r
     GROUP BY r.src, r.division
 """
 
@@ -558,9 +863,10 @@ def competition_groups(eid):
     cols = [c[0] for c in res.description]
     divs = [dict(zip(cols, r)) for r in res.fetchall()]
     homes = wsdc_homes(eid)
-    wsdc_only = {}
+    wsdc_only, wsdc_only_flags = {}, {}
     for d in [d for d in divs if d["source"] == "wsdc" and d["wsdc_division"] in homes]:
         wsdc_only[homes[d["wsdc_division"]]] = d["rows"]
+        wsdc_only_flags[homes[d["wsdc_division"]]] = d["flags"]
         divs.remove(d)
     groups = []
     for d in sorted(divs, key=lambda d: (d["source"], min([DANCED_ORDER.get(x, 9) for x in d["rounds"]] or [9]),
@@ -584,8 +890,8 @@ def competition_groups(eid):
         g["source_url"] = last["source_url"] or next((p["source_url"] for p in parts if p["source_url"]), None)
         for k in ("rows", "rows_with_marks", "unresolved", "hidden"):
             g[k] = sum(p[k] or 0 for p in parts)
-        g["repeated_dancers"] = sum(p["repeated_dancers"] or 0 for p in parts)
         g["wsdc_only"] = sum(wsdc_only.get((g["source"], p["division"]), 0) for p in parts)
+        g["flags"] = [f for p in parts for f in (p["flags"] or []) + (wsdc_only_flags.get((g["source"], p["division"])) or [])]
     return groups
 
 
@@ -610,32 +916,33 @@ def event():
     if not ev:
         return render_page(None, body="<p>No event edition %s.</p>" % eid)
     comps = order_competitions(competition_groups(eid))
-    others = [e for e in EVENTS if e["id"] != eid and e["name_lower"].rstrip("0123456789 '") ==
-              ev["name_lower"].rstrip("0123456789 '")]
+    series = lambda e: e["id"].split(":")[1] if e["id"].startswith("wsdc:") else None  # the WSDC event id
+    others = [e for e in EVENTS if e["id"] != eid and (
+        (series(ev) and series(e) == series(ev)) or
+        e["name_lower"].rstrip("0123456789 '") == ev["name_lower"].rstrip("0123456789 '"))]
     others.sort(key=lambda e: -e["ord"])
     return render_page(ev["name"], EVENT_BODY, ev=ev, comps=comps, others=others)
 
 
 EVENT_BODY = """
-<h2>{{ ev.name }} <small>({{ ev.date }})</small></h2>
-<p class="meta">{{ ev.id }} &middot; sources: {{ ev.sources }}
-  {% if others %} &middot; other editions: {% for o in others[:12] %}<a href="{{ url_for('event', id=o.id) }}">{{ o.date or o.name }}</a>{{ ", " if not loop.last }}{% endfor %}{% endif %}</p>
+<section class="page-head">
+  <div class="eyebrow">Event</div>
+  <h1>{{ ev.name }}{{ flag_dot(event_flags.get(ev.id), summary=True) }}</h1>
+  <div class="profile-sub">
+    {% if ev.date %}<span class="pill">{{ ev.date }}</span>{% endif %}
+    {% for src in ev.sources.split(", ") %}<span class="pill pill-muted">{{ src }}</span>{% endfor %}
+    <span>{{ comps|length }} competition{{ '' if comps|length == 1 else 's' }}</span>
+  </div>
+  {% if others %}<div class="editions"><span class="foot-l">Other editions</span>{% for o in others %}<a class="chip-link" href="{{ url_for('event', id=o.id) }}">{{ o.date or o.name }}</a>{% endfor %}</div>{% endif %}
+</section>
 <table>
-  <tr><th>Division</th><th>WSDC division</th><th>Rounds</th><th>Source</th>
-      <th class="dbg">Rows</th><th class="dbg">With marks</th><th class="dbg">Unresolved (n:)</th><th class="dbg">Hidden</th><th class="dbg">Repeated dancers</th>
-      <th class="dbg" title="WSDC records no row on the page took -- listed on the competition page">WSDC only</th></tr>
+  <tr><th>Division</th><th>WSDC division</th><th>Rounds</th><th>Source</th></tr>
   {% for c in comps %}
   <tr class="{{ 'stripe' if c._stripe else '' }}">
     <td><a href="{{ url_for('competition', event=ev.id, source=c.source, division=c.divisions) }}"
-           {% if c.divisions|length > 1 %}title="{{ c.divisions|join('&#10;') }}"{% endif %}>{{ c.division }}</a></td>
+           {% if c.divisions|length > 1 %}title="{{ c.divisions|join('&#10;') }}"{% endif %}>{{ c.division }}</a>{{ flag_dot(c.flags, summary=True) }}</td>
     <td>{{ c.wsdc_division or "" }}</td><td>{{ c.rounds|join(", ") }}</td>
-    <td>{% if c.source_url %}<a href="{{ c.source_url }}" target="_blank" rel="noopener">{{ c.source }}</a>{% else %}{{ c.source }}{% endif %}</td>
-    <td class="num dbg">{{ c.rows }}</td>
-    <td class="num dbg {{ 'warn' if c.rows_with_marks < c.rows and c.source != 'wsdc' else '' }}">{{ c.rows_with_marks }}</td>
-    <td class="num dbg {{ 'warn' if c.unresolved else '' }}">{{ c.unresolved or "" }}</td>
-    <td class="num dbg {{ 'warn' if c.hidden else '' }}">{{ c.hidden or "" }}</td>
-    <td class="num dbg {{ 'warn' if c.repeated_dancers else '' }}">{{ c.repeated_dancers or "" }}</td>
-    <td class="num dbg {{ 'warn' if c.wsdc_only else '' }}">{{ c.wsdc_only or "" }}</td>
+    <td><div class="src"><span class="muted">{{ c.source }}</span>{% if c.source_url %}<a class="btn btn-sm" href="{{ c.source_url }}" target="_blank" rel="noopener">Source page &#8599;</a>{% endif %}</div></td>
   </tr>
   {% endfor %}
 </table>
@@ -703,11 +1010,11 @@ def load_rounds(edition, source, divisions):
     cols = [c[0] for c in res.description]
     rounds = OrderedDict()
     for r in (dict(zip(cols, x)) for x in res.fetchall()):
-        r["_full"] = [r[c] for c in cols]
+        r["_full"] = [r[c] for c in cols if c != "flags"]
         rounds.setdefault(r["round"] or "?", []).append(r)
     out = []
     for name, rs in sorted(rounds.items(), key=lambda kv: ROUND_ORDER.get(kv[0], 9)):
-        judges, seen, by_role, sizes = [], {}, {}, {}
+        judges, by_role, sizes = [], {}, {}
         shared = Counter()
         for r in rs:
             try:
@@ -720,24 +1027,15 @@ def load_rounds(edition, source, divisions):
                 if info.get(sec, {}).get("method"):
                     shared["%s: %s" % (sec, info[sec]["method"])] += 1
             judges += [j for j in r["_marks"] if j not in judges]
-            if is_wscid(r["identity"]):
-                seen.setdefault((r["role"], r["identity"]), []).append(r)
             by_role[r["role"]] = by_role.get(r["role"], 0) + 1
             if r["total_competitors"] is not None:
                 sizes.setdefault(r["role"], set()).add(r["total_competitors"])
-        if name != "final":  # a dancer twice in a final is common, so only flagged in earlier rounds
-            for group in seen.values():
-                for r in group:
-                    r["_repeat"] = len(group) > 1
         notes = []
         for role, sz in sorted(sizes.items(), key=lambda kv: str(kv[0])):
             if len(sz) > 1:
                 notes.append("total_competitors varies among %s rows: %s" % (role, sorted(sz)))
             elif name == "final" and role in ("leader", "follower") and max(sz) != by_role[role]:
                 notes.append("%d %s rows but total_competitors says %d" % (by_role[role], role, max(sz)))
-        repeats = sum(1 for g in seen.values() if len(g) > 1)
-        if repeats and name != "final":
-            notes.append("%d WSDC id%s more than once (highlighted)" % (repeats, " appears" if repeats == 1 else "s appear"))
         couple = any(r["partner_name"] for r in rs)
         if name in ("prelim", "quarter", "semi") and not couple:
             roles = sorted({r["role"] for r in rs}, key=lambda x: (ROLE_ORDER.get(x, 9), str(x)))
@@ -747,7 +1045,7 @@ def load_rounds(edition, source, divisions):
         else:
             groups = [{"role": None, "rows": rs, "judges": judges}]
         out.append({
-            "name": name, "rows": rs, "judges": judges, "notes": notes, "cols": cols,
+            "name": name, "rows": rs, "judges": judges, "notes": notes, "cols": [c for c in cols if c != "flags"],
             "couples": pair_couples(rs) if couple else None, "groups": groups,
             "shared_notes": ["%s (%d row%s)" % (n, k, "" if k == 1 else "s") for n, k in shared.most_common()],
             "odd_roles": len({r["role"] for r in rs}) > 1 and any(r["role"] not in ("leader", "follower") for r in rs),
@@ -770,6 +1068,7 @@ def competition():
     eid = request.args.get("event", "").strip()
     source = request.args.get("source", "").strip()
     divisions = [d.strip() for d in request.args.getlist("division") if d.strip()]
+    dancer = request.args.get("dancer", "").strip()  # arrived from this dancer's page: their rows are highlighted
     ev = EVENTS_BY_ID.get(eid)
     if not ev or not divisions:
         return render_page(None, body="<p>No event edition %s.</p>" % eid)
@@ -779,7 +1078,7 @@ def competition():
     # the whole competition the division(s) belong to -- a dancer's row links to one division
     group = next((g for g in competition_groups(eid) if g["source"] == source and set(divisions) <= set(g["divisions"])), None)
     if group and sorted(group["divisions"]) != sorted(divisions):
-        return redirect(url_for("competition", event=eid, source=source, division=group["divisions"]))
+        return redirect(url_for("competition", event=eid, source=source, division=group["divisions"], dancer=dancer or None))
     division = group["division"] if group else divisions[0]
     rounds = load_rounds(eid, source, divisions)
     wsdc_division = CON.execute("""
@@ -789,7 +1088,7 @@ def competition():
     wsdc = []
     if wsdc_division:
         res = CON.execute("""
-            SELECT role, wsdc_place AS place, points, competitor_name, identity, COALESCE(source, 'wsdc only') AS source
+            SELECT role, wsdc_place AS place, points, competitor_name, identity, COALESCE(source, 'wsdc only') AS source, flags
             FROM results
             WHERE event_edition_id = ? AND wsdc_division = ? AND round = 'final'
               AND (result_from_wsdc OR source IS NULL)
@@ -803,49 +1102,55 @@ def competition():
         for rnd in rounds:
             if rnd["name"] == "final" and only:
                 rnd["wsdc_only"] = only
-                rnd["notes"].append("%d WSDC record%s no row on this page took (listed below the table)"
+                rnd["notes"].append("%d WSDC record%s unmatched to results (listed below the table)"
                                     % (len(only), "" if len(only) == 1 else "s"))
     urls = {u for rnd in rounds for _, u in rnd["pages"]}
     url = next(iter(urls)) if len(urls) == 1 else None  # one page for every round: linked once, at the top
-    return render_page(division, COMPETITION_BODY, ev=ev, comp_source=source, division=division,
-                       rounds=rounds, wsdc=wsdc, wsdc_division=wsdc_division, source_url=url)
+    flags = group["flags"] if group else []
+    pointed = bool(group and group["bucket"] in ("wsdc_pointed_leveled", "wsdc_pointed_other"))  # points only where WSDC awards them
+    return render_page(division, COMPETITION_BODY, ev=ev, comp_source=source, division=division, dancer=dancer,
+                       rounds=rounds, wsdc=wsdc, pointed=pointed, flags=flags, wsdc_division=wsdc_division, source_url=url)
 
 
 COMPETITION_BODY = """
-<div class="crumbs"><a href="{{ url_for('event', id=ev.id) }}">&larr; all competitions at {{ ev.name }}</a></div>
-<h2>{{ division }} <small>&middot; {{ comp_source }} &middot; {{ ev.name }} ({{ ev.date }})</small></h2>
-{% if source_url %}<p class="meta"><a href="{{ source_url }}" target="_blank" rel="noopener">source page</a></p>{% endif %}
+<section class="page-head">
+  <h1>{{ division }}{{ flag_dot(flags, summary=True) }}</h1>
+  <div class="profile-sub">
+    {% if wsdc_division %}<span class="pill">{{ wsdc_division }}</span>{% endif %}
+    <span class="pill pill-muted">{{ comp_source }}</span>
+    <a href="{{ url_for('event', id=ev.id) }}">{{ ev.name }}</a>
+    {% if ev.date %}<span>{{ ev.date }}</span>{% endif %}
+    {% if source_url %}<a class="btn" href="{{ source_url }}" target="_blank" rel="noopener">Source page &#8599;</a>{% endif %}
+  </div>
+</section>
 {% for rnd in rounds %}
   <h3>{{ rnd.name }} <small class="meta">&middot; {{ rnd.counts }} &middot; {{ rnd.with_marks }} with marks
-    {%- if not source_url %}{% for name, u in rnd.pages %} &middot; <a href="{{ u }}" target="_blank" rel="noopener">{{ name or "source page" }}</a>{% endfor %}{% endif %}</small></h3>
+    </small>{%- if not source_url %}{% for name, u in rnd.pages %} <a class="btn btn-sm" href="{{ u }}" target="_blank" rel="noopener" title="{{ name }}">Source page &#8599;</a>{% endfor %}{% endif %}</h3>
   {% for n in rnd.notes %}<div class="notes">{{ n }}</div>{% endfor %}
-  {% for n in rnd.shared_notes %}<div class="meta round-note dbg">{{ n }}</div>{% endfor %}
   {% set final = rnd.name == "final" %}
+  {% set pts = final and pointed %}
   {% if rnd.couples %}
   <table>
     <tr>{% if rnd.odd_roles %}<th>Role</th>{% endif %}<th>Place</th><th>Of</th>{% if not final %}<th>Callback</th>{% endif %}
-        {% for side in rnd.sides %}<th class="{{ role_class(side) }}">{{ side }}</th><th class="dbg {{ role_class(side) }}">{{ side }} identity</th>{% if final %}<th>{{ side }} pts</th>{% endif %}{% endfor %}
+        {% for side in rnd.sides %}<th class="{{ role_class(side) }}">{{ side }}</th>{% if pts %}<th class="{{ role_class(side) }}">Points</th>{% endif %}{% endfor %}
         {% if rnd.proam %}<th>Pro-Am side</th>{% endif %}
-        {% for j in rnd.judges %}<th title="{{ j }}">{{ j }}</th>{% endfor %}<th class="dbg">Notes</th></tr>
+        {% for j in rnd.judges %}<th class="judge{{ ' jstart' if loop.first }}" title="{{ j }}">{{ j }}</th>{% endfor %}</tr>
     {% for c in rnd.couples %}
-    <tr>
+    <tr class="{{ 'hl' if dancer and ((c.lead and c.lead.identity == dancer) or (c.follow and c.follow.identity == dancer)) }}">
       {% if rnd.odd_roles %}<td>{{ role_tag(c.role) }}</td>{% endif %}
       <td class="num">{{ c.place or "" }}</td>
       <td class="num">{{ c.total }}</td>
       {% if not final %}<td>{{ c.callback or "" }}</td>{% endif %}
       {% for side, other in [(c.lead, c.follow), (c.follow, c.lead)] %}
         {% if side %}
-        <td class="{{ 'repeat' if side._repeat else '' }}">{{ dancer_link(side.identity, side.competitor_name) }}</td>
-        <td class="dbg {{ 'unresolved' if unresolved(side.identity) else ('hidden' if side.identity == 'redacted' else '') }}">{{ side.identity or "" }}</td>
+        <td class="{{ 'me' if dancer and side.identity == dancer }}">{{ dancer_link(side.identity, side.competitor_name) }}{{ flag_dot(side.flags) }}</td>
         {% else %}
         <td class="unresolved" title="no row of their own in this round">{{ dancer_link(other.partner_identity, other.partner_name) }}</td>
-        <td class="unresolved dbg">{{ other.partner_identity or "" }}</td>
         {% endif %}
-        {% if final %}<td class="num">{{ side.points if side and side.points is not none else "" }}</td>{% endif %}
+        {% if pts %}<td class="num">{{ side.points if side and side.points is not none else "" }}</td>{% endif %}
       {% endfor %}
       {% if rnd.proam %}<td>{{ c.proam_side }}</td>{% endif %}
-      {% for j in rnd.judges %}<td class="mark">{{ c.marks.get(j, "") }}</td>{% endfor %}
-      <td class="meta dbg">{{ c.note }}</td>
+      {% for j in rnd.judges %}<td class="mark judge{{ ' jstart' if loop.first }}">{{ c.marks.get(j, "") }}</td>{% endfor %}
     </tr>
     {% endfor %}
   </table>
@@ -854,52 +1159,50 @@ COMPETITION_BODY = """
   {% if g.role or rnd.groups|length > 1 %}<h4>{{ role_tag(g.role) if g.role else "no role" }} <small class="meta">&middot; {{ g.rows|length }}</small></h4>{% endif %}
   <table>
     <tr>{% if not g.role %}<th>Role</th>{% endif %}<th>Place</th><th>Of</th>{% if not final %}<th>Callback</th>{% endif %}
-        <th>Competitor</th><th class="dbg">Identity</th>{% if partners %}<th>Partner</th>{% endif %}
-        {% if final %}<th>Points</th>{% endif %}{% if rnd.proam %}<th>Pro-Am side</th>{% endif %}
-        {% for j in g.judges %}<th title="{{ j }}">{{ j }}</th>{% endfor %}<th class="dbg">Notes</th></tr>
+        <th>Competitor</th>{% if partners %}<th>Partner</th>{% endif %}
+        {% if pts %}<th>Points</th>{% endif %}{% if rnd.proam %}<th>Pro-Am side</th>{% endif %}
+        {% for j in g.judges %}<th class="judge{{ ' jstart' if loop.first }}" title="{{ j }}">{{ j }}</th>{% endfor %}</tr>
     {% for r in g.rows %}
-    <tr>
-      {% if not g.role %}<td>{{ role_tag(r.role) }}</td>{% endif %}
+    <tr class="{{ 'hl' if dancer and r.identity == dancer }}">
+      {% if not g.role %}<td>{{ role_tag(r.role, r.proam_side) }}</td>{% endif %}
       <td class="num">{{ r.place or "" }}</td>
       <td class="num">{{ r.total_competitors if r.total_competitors is not none else "" }}</td>
       {% if not final %}<td>{{ r.callback or "" }}</td>{% endif %}
-      <td class="{{ 'repeat' if r._repeat else '' }}">{{ dancer_link(r.identity, r.competitor_name) }}</td>
-      <td class="dbg {{ 'unresolved' if unresolved(r.identity) else ('hidden' if r.identity == 'redacted' else '') }}">{{ r.identity or "" }}</td>
+      <td class="{{ 'me' if dancer and r.identity == dancer }}">{{ dancer_link(r.identity, r.competitor_name) }}{{ flag_dot(r.flags) }}</td>
       {% if partners %}<td>{{ dancer_link(r.partner_identity, r.partner_name) }}</td>{% endif %}
-      {% if final %}<td class="num">{{ r.points if r.points is not none else "" }}</td>{% endif %}
+      {% if pts %}<td class="num">{{ r.points if r.points is not none else "" }}</td>{% endif %}
       {% if rnd.proam %}<td>{{ r.proam_side or "" }}</td>{% endif %}
-      {% for j in g.judges %}<td class="mark">{{ r._marks.get(j, "") }}</td>{% endfor %}
-      <td class="meta dbg">{{ r._note }}</td>
+      {% for j in g.judges %}<td class="mark judge{{ ' jstart' if loop.first }}">{{ r._marks.get(j, "") }}</td>{% endfor %}
     </tr>
     {% endfor %}
   </table>
   {% endfor %}{% endif %}
   {% if rnd.wsdc_only %}
-  <h4>Only in WSDC's record <small class="meta">&middot; {{ rnd.wsdc_only|length }} not matched to a row above</small></h4>
+  <h4>Only in WSDC's record <small class="meta">&middot; {{ rnd.wsdc_only|length }} unmatched to results above</small></h4>
   <table>
     <tr><th>Role</th><th>Place</th><th>Competitor</th><th>Identity</th><th>Points</th></tr>
     {% for r in rnd.wsdc_only %}
-    <tr><td>{{ role_tag(r.role) }}</td><td class="num">{{ r.place or "" }}</td>
-        <td class="warn">{{ dancer_link(r.identity, r.competitor_name) }}</td><td>{{ r.identity }}</td>
+    <tr class="{{ 'hl' if dancer and r.identity == dancer }}"><td>{{ role_tag(r.role) }}</td><td class="num">{{ r.place or "" }}</td>
+        <td class="warn">{{ dancer_link(r.identity, r.competitor_name) }}{{ flag_dot(r.flags) }}</td><td>{{ r.identity }}</td>
         <td class="num">{{ r.points if r.points is not none else "" }}</td></tr>
     {% endfor %}
   </table>
   {% endif %}
-  <details class="dbg"><summary>Full rows from results ({{ rnd.rows|length }})</summary>
+  <details><summary>Full rows from results ({{ rnd.rows|length }})</summary>
     <div class="wide"><table>
       <tr>{% for col in rnd.cols %}<th>{{ col }}</th>{% endfor %}</tr>
       {% for r in rnd.rows %}<tr>{% for v in r._full %}<td>{{ "" if v is none else v }}</td>{% endfor %}</tr>{% endfor %}
     </table></div>
   </details>
-  <details class="dbg"><summary>SQL</summary><pre>{{ rnd.sql }}</pre></details>
+  <details><summary>SQL</summary><pre>{{ rnd.sql }}</pre></details>
 {% endfor %}
 {% if wsdc %}
   <h3>WSDC's record: {{ wsdc_division }} final</h3>
   <table>
     <tr><th>Role</th><th>Place</th><th>Points</th><th>Competitor</th></tr>
     {% for r in wsdc %}
-    <tr><td>{{ role_tag(r.role) }}</td><td class="num">{{ r.place or "" }}</td><td class="num">{{ r.points if r.points is not none else "" }}</td>
-        <td>{{ dancer_link(r.identity, r.competitor_name) }}</td></tr>
+    <tr class="{{ 'hl' if dancer and r.identity == dancer }}"><td>{{ role_tag(r.role) }}</td><td class="num">{{ r.place or "" }}</td><td class="num">{{ r.points if r.points is not none else "" }}</td>
+        <td class="{{ 'me' if dancer and r.identity == dancer }}">{{ dancer_link(r.identity, r.competitor_name) }}</td></tr>
     {% endfor %}
   </table>
 {% endif %}
@@ -909,81 +1212,279 @@ COMPETITION_BODY = """
 
 LAYOUT = """
 <!doctype html>
-<title>{{ title or "Lookup" }}</title>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ (title ~ " · ") if title }}WSDC Lookup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Josefin+Sans:wght@300&display=swap">
 <style>
-  body { font-family: sans-serif; margin: 2rem; }
-  a { color: #1a4fa0; }
-  header { display: flex; gap: 1.5rem; align-items: center; margin-bottom: 1.5rem; }
-  header h1 { font-size: 1.3rem; margin: 0; }
-  header h1 a { color: inherit; text-decoration: none; }
-  .search-box { position: relative; display: inline-block; }
-  input[type=text] { padding: 0.4rem; font-size: 1rem; width: 26rem; box-sizing: border-box; }
-  button { padding: 0.4rem 1rem; font-size: 1rem; }
-  .suggestions { position: absolute; top: 100%; left: 0; right: 0; z-index: 10; background: #fff;
-    border: 1px solid #ccc; border-top: none; max-height: 24rem; overflow-y: auto; display: none; }
-  .suggestions .group { padding: 0.3rem 0.6rem; font-size: 0.75rem; color: #777; background: #fafafa;
-    text-transform: uppercase; letter-spacing: 0.05em; cursor: default; }
-  .suggestions .item { padding: 0.4rem 0.6rem; cursor: pointer; font-size: 0.9rem; }
-  .suggestions .item small { color: #777; }
-  .suggestions .item:hover, .suggestions .item.active { background: #eef; }
-  table { border-collapse: collapse; margin-bottom: 0.5rem; }
-  th, td { border: 1px solid #ccc; padding: 0.3rem 0.5rem; text-align: left; font-size: 0.85rem; vertical-align: top; }
-  th { background: #f0f0f0; position: sticky; top: 0; }
-  td.num { text-align: right; }
+  :root {
+    --bg: #f5f6f8; --surface: #ffffff; --surface-2: #f8f9fb; --text: #0f172a; --muted: #64748b;
+    --line: #e6e8ee; --line-strong: #d5d9e2; --accent: #2563eb; --accent-soft: #e8efff;
+    --lead: #0f8f86; --follow: #e0705a; --switch: #8b5cf6;
+    --warn: #b45309; --warn-soft: #fff6e8; --bad: #be123c; --bad-soft: #fff0f3;
+    --shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 4px 16px rgba(15, 23, 42, .05);
+    --radius: 14px; --radius-sm: 8px; --logo-filter: none; --logo-ink: #000; --flag-warn: #e0a800; --flag-doubt: #d3d8e0;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0b0e14; --surface: #131722; --surface-2: #181d2a; --text: #e6e9f0; --muted: #8b93a7;
+      --line: #232a38; --line-strong: #2e3647; --accent: #6ea8fe; --accent-soft: #1a2640;
+      --lead: #3cc9bb; --follow: #f3967f; --switch: #b197fc; --logo-filter: invert(1); --logo-ink: #fff; --flag-warn: #f5c542; --flag-doubt: #3d4556;
+      --warn: #f2b155; --warn-soft: #2a2215; --bad: #fb7194; --bad-soft: #2b1820;
+      --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 20px rgba(0, 0, 0, .25);
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.5 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    -webkit-font-smoothing: antialiased; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; text-underline-offset: 2px; }
+  main { max-width: 1320px; margin: 0 auto; padding: 28px 28px 80px; }
+
+  /* top bar */
+  .topbar { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--surface) 88%, transparent);
+    backdrop-filter: saturate(180%) blur(12px); border-bottom: 1px solid var(--line); }
+  .topbar-in { max-width: 1320px; margin: 0 auto; padding: 12px 28px; display: grid;
+    grid-template-columns: 1fr minmax(0, 560px) 1fr; gap: 20px; align-items: center; }  /* search dead centre */
+  .brand { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 700; letter-spacing: -.01em; white-space: nowrap; }
+  .brand:hover { text-decoration: none; }
+  /* the WSDC mark, and "Lookup" set to match its thin, wide-spaced capitals */
+  .brand-logo { height: 30px; width: auto; display: block; filter: var(--logo-filter); }
+  .brand-word { font-family: "Josefin Sans", "Futura", "Avenir Next", "Century Gothic", sans-serif; font-weight: 300;
+                text-transform: uppercase; font-size: 28.5px; letter-spacing: .15em; line-height: 1; margin: 5px 0 0 4px;
+                color: var(--logo-ink); }
+  .search-box { position: relative; width: 100%; }
+  .search-box input { width: 100%; height: 40px; padding: 0 14px 0 38px; font: inherit; color: var(--text);
+    background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; outline: none; transition: border-color .15s, box-shadow .15s; }
+  .search-box input:focus { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); background: var(--surface); }
+  .search-box svg { position: absolute; left: 12px; top: 11px; color: var(--muted); }
+  .suggestions { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 30; background: var(--surface);
+    border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); max-height: 26rem; overflow-y: auto; display: none; padding: 6px; }
+  .suggestions .group { padding: 8px 10px 4px; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .suggestions .item { padding: 8px 10px; cursor: pointer; border-radius: 8px; }
+  .suggestions .item small { color: var(--muted); margin-left: 6px; }
+  .suggestions .item:hover, .suggestions .item.active { background: var(--accent-soft); }
+
+  /* type */
+  h1 { font-size: 28px; line-height: 1.15; letter-spacing: -.02em; margin: 0; }
+  h2 { font-size: 22px; letter-spacing: -.015em; margin: 0 0 6px; }
+  h2 small { color: var(--muted); font-weight: 500; font-size: 15px; }
+  h3 { font-size: 17px; letter-spacing: -.01em; margin: 28px 0 8px; text-transform: capitalize; }
+  h3 small, h4 small { text-transform: none; font-weight: 500; }
+  h4 { font-size: 14px; margin: 16px 0 6px; text-transform: capitalize; color: var(--muted); }
+  .section-title { margin: 36px 0 12px; }
+  .meta { color: var(--muted); margin: 4px 0 16px; }
+  .muted { color: var(--muted); }
+  .crumbs { margin-bottom: 14px; font-size: 13px; }
+  .notes { color: var(--warn); font-size: 13px; margin: 4px 0; }
+  .round-note { margin: 2px 0; font-size: 12.5px; }
+  .warn { color: var(--bad); }
+  .no-id { font-size: .9em; white-space: nowrap; }
+  .flag { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); margin: 0 6px; vertical-align: 0.1em; cursor: help;
+          box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 14%, transparent); }
+  .tip { position: fixed; z-index: 50; max-width: 340px; padding: 9px 12px; border-radius: 9px; background: var(--surface);
+         color: var(--text); border: 1px solid var(--line-strong); box-shadow: 0 8px 24px rgba(15, 23, 42, .14);
+         font-size: 13px; line-height: 1.45; white-space: pre-line; pointer-events: none; border-left: 3px solid var(--bad); }
+  .tip.tip-doubt { border-left-color: var(--flag-doubt); }
+  .tip.tip-warn { border-left-color: var(--flag-warn); }
+  .flag:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .flag-warn { background: var(--flag-warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--flag-warn) 18%, transparent); }
+  .flag-doubt { background: var(--flag-doubt); box-shadow: none; }  /* worth knowing, not serious: kept quiet */
+  td.wrapcol .flag:first-child, td .flag:first-child { margin-left: 0; }
+  h1 .flag { width: 9px; height: 9px; margin-left: 10px; vertical-align: 0.25em; }
+  td a + .flag, td .no-id + .flag { margin-left: 7px; margin-right: 0; }
+  .unresolved { color: var(--muted); font-style: italic; }
+  .hidden { color: var(--bad); }
+
+  /* tables */
+  table { display: block; width: max-content; max-width: 100%; overflow-x: auto;
+    border-collapse: separate; border-spacing: 0; margin: 4px 0 12px; background: var(--surface);
+    border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); font-size: 13px; }
+  th, td { padding: 9px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+  td a, td .role-leader, td .role-follower { white-space: nowrap; }
+  td.wrapcol { min-width: 150px; max-width: 220px; }
+  td.wrapcol a { white-space: normal; }
+  td.rounds { white-space: nowrap; font-size: 12.5px; line-height: 1.55; }
+  th { background: var(--surface-2); color: var(--muted); font-size: 11.5px;
+    font-weight: 600; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
+  tr:first-child th:first-child { border-top-left-radius: var(--radius); }
+  tr:first-child th:last-child { border-top-right-radius: var(--radius); }
+  tr:last-child td { border-bottom: none; }
+  tbody tr:hover td, tr:hover > td { background: var(--accent-soft); }
+  td.num, td.mark { text-align: right; font-variant-numeric: tabular-nums; }
+  td.nowrap, th.nowrap { white-space: nowrap; }
   td.mark { text-align: center; }
-  .role-leader { color: #1a4fa0; }
-  .round-note { margin: 0.1rem 0; font-size: 0.85rem; }
-  body:not(.debug) .dbg { display: none; }
-  .debug-toggle { margin-left: auto; font-size: 0.9rem; color: #555; cursor: pointer; user-select: none; }
-  .role-follower { color: #c0262d; }
-  .role-switch { color: #7b3fa8; }
-  td.marks span { white-space: nowrap; }
-  td.repeat { background: #fde2e2; }
-  tr.stripe td { background: #f4f4f4; }
-  .unresolved { color: #888; font-style: italic; }
-  .hidden { color: #b00; }
-  .warn { color: #b00; }
-  .meta { color: #555; margin: 0.3rem 0 1rem; }
-  .notes { color: #b00; margin: 0.2rem 0; font-size: 0.9rem; }
-  h2 small { color: #555; font-weight: normal; }
-  h3 { margin: 1.5rem 0 0.2rem; }
-  h4 { margin: 0.8rem 0 0.2rem; text-transform: capitalize; }
-  h4 small { text-transform: none; font-weight: normal; }
-  details { margin-bottom: 1rem; font-size: 0.85rem; }
-  details.section { font-size: 1rem; }
-  details.section > summary { cursor: pointer; margin: 1.5rem 0 0.2rem; }
-  details.section > summary h3 { display: inline; margin: 0; }
+  /* the judges' marks: one block, set off from the result columns */
+  td.judge, th.judge { background-color: color-mix(in srgb, var(--surface-2) 70%, transparent); }
+  th.judge { text-align: center; }
+  .jstart { border-left: 2px solid var(--line-strong); }
+  td.marks span { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  tr.stripe td { background: var(--surface-2); }
+  /* the dancer arrived from: a faint accent wash, an edge marker, their own name set heavier */
+  tr.hl td { background-color: color-mix(in srgb, var(--accent) 5%, var(--surface)); }
+  tr.hl td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
+  td.me a { font-weight: 650; }
+  .role-leader { color: var(--lead); }
+  .role-follower { color: var(--follow); }
+  .role-switch { color: var(--switch); }
   .wide { overflow-x: auto; max-width: 100%; }
   .wide th { position: static; }
-  pre { background: #f6f6f6; padding: 0.6rem; overflow-x: auto; }
-  .crumbs { margin-bottom: 1rem; }
+  details { margin-bottom: 14px; font-size: 13px; }
+  details > summary { cursor: pointer; color: var(--muted); }
+  details.section { font-size: 14px; }
+  pre { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 12px; overflow-x: auto; font-size: 12px; }
+
+  /* page heads */
+  .page-head { margin: 4px 0 22px; }
+  .page-head h1 { margin-top: 2px; }
+  .eyebrow { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  .editions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 14px; }
+  .chip-link { padding: 3px 10px; border-radius: 999px; font-size: 12.5px; background: var(--surface); border: 1px solid var(--line); color: var(--text); }
+  .chip-link:hover { border-color: var(--accent); color: var(--accent); text-decoration: none; }
+  .btn { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: 8px; font-size: 12.5px; font-weight: 600;
+    background: var(--surface); border: 1px solid var(--line); color: var(--text); }
+  .btn:hover { border-color: var(--accent); color: var(--accent); text-decoration: none; }
+  .btn-sm { height: 24px; padding: 0 9px; font-size: 12px; border-radius: 7px; white-space: nowrap; vertical-align: middle; }
+  h3 .btn-sm { margin-left: 6px; font-weight: 600; text-transform: none; }
+  .src { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+  /* cards, pills */
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
+  .pill { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    background: var(--accent-soft); color: var(--accent); }
+  .pill-muted { background: var(--surface-2); color: var(--muted); border: 1px solid var(--line); font-weight: 500; }
+  .pill-warn { background: var(--warn-soft); color: var(--warn); }
+  .callout { margin: 16px 0 0; padding: 12px 14px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); font-size: 13px; }
+
+  /* dancer profile */
+  .profile { padding: 24px; margin-bottom: 8px; }
+  .profile-head { display: flex; gap: 18px; align-items: center; }
+  .avatar { flex: none; width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; font-size: 28px; font-weight: 700;
+    color: #fff; background: var(--muted); }
+  .avatar-leader { background: linear-gradient(135deg, #2bb5a8, #0f8f86); }
+  .avatar-follower { background: linear-gradient(135deg, #f4a08b, #e0705a); }
+  .profile-sub { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-top: 8px; color: var(--muted); font-size: 13px; }
+  .chart-card { margin-top: 22px; padding: 18px 18px 12px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); }
+  .chart-title { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-bottom: 6px; }
+  svg.chart { width: 100%; height: auto; display: block; }
+  svg.chart .grid { stroke: var(--line); stroke-width: 1; }
+  svg.chart .axis { fill: var(--muted); font-size: 13px; font-family: inherit; }
+  svg.chart circle { transition: r .1s; }
+  svg.chart circle:hover { r: 6; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .chip { display: inline-flex; gap: 6px; align-items: center; padding: 4px 10px; border-radius: 999px; font-size: 12.5px;
+    background: color-mix(in srgb, var(--c) 14%, transparent); color: var(--text); }
+  .chip { color: color-mix(in srgb, var(--c) 78%, var(--text)); font-weight: 600; }
+  .chip b { color: var(--text); margin-left: 2px; }
+  td .chip { padding: 2px 9px; font-size: 12px; white-space: nowrap; }
+  .seg { display: inline-flex; padding: 3px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 12px; }
+  .seg-btn { font: inherit; font-size: 12.5px; font-weight: 600; border: 0; background: transparent; color: var(--muted); padding: 6px 12px; border-radius: 7px; cursor: pointer; }
+  .seg-btn.on { background: var(--accent-soft); color: var(--accent); }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 1px; margin-top: 18px;
+    background: var(--line); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  .stat { background: var(--surface); padding: 14px 16px; }
+  .stat-n { font-size: 24px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .stat-l { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
+  .profile-foot { display: grid; gap: 8px; margin-top: 16px; font-size: 13px; }
+  .foot-l { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; font-weight: 600; margin-right: 6px; }
+
+  /* home */
+  .events-head { display: flex; flex-direction: column; gap: 10px; margin: 12px 0 14px; }
+  .events-head .section-title { margin: 0; }
+  .years { display: flex; flex-wrap: wrap; gap: 6px; }
+  /* the events list's filter pills -- one style for year, WSDC results and issues */
+  .year, .sevf, .wsdcf { font: inherit; font-size: 13px; display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px;
+                         border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface);
+                         color: var(--text); cursor: pointer; }
+  .year:hover, .sevf:hover, .wsdcf:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line-strong)); }
+  .year.on, .sevf.on, .wsdcf.on { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+                                  color: var(--accent); }
+  .events-wrap { max-width: 900px; margin: 0 auto; }
+  table.events { display: table; width: 100%; }
+  /* the year pills' "Earlier" menu */
+  .year-more-wrap { position: relative; display: inline-flex; }
+  .year-more[aria-expanded="true"] { border-color: var(--accent); }
+  .year-menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 40; background: var(--surface);
+               border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: 0 10px 30px rgba(15, 23, 42, .14);
+               padding: 10px 12px; display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: start;
+               width: max-content; max-width: min(560px, calc(100vw - 32px)); }
+  .year-menu[hidden] { display: none; }
+  .year-menu .decade { padding-top: 5px; font-size: 11.5px; font-weight: 600; letter-spacing: .06em; color: var(--muted); }
+  .year-menu .decade-years { display: flex; flex-wrap: wrap; gap: 5px; }
+  .year-menu .year { font-size: 12.5px; padding: 3px 9px; }
+  @media (max-width: 720px) { .year-menu { left: auto; right: 0; } }
+  /* the events list's filters: a label, then its pills */
+  .filter-row { display: grid; grid-template-columns: 104px 1fr; gap: 10px; align-items: start; }
+  .filter-label { padding-top: 7px; font-size: 11.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+                  color: var(--muted); white-space: nowrap; }
+  @media (max-width: 720px) { .filter-row { grid-template-columns: 1fr; gap: 4px; } .filter-label { padding-top: 0; } }
+  /* the dot filter -- also the legend */
+  .sev-filter { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+  .sevf .flag { margin: 0; cursor: inherit; }
+  .pill-item { display: inline-flex; align-items: center; gap: 6px; }  /* a pill and, beside it, its count */
+  .sevf-n { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  @media (max-width: 720px) { table.events td.src-pills { white-space: normal; } }
+  table.events tr.year-row th { position: sticky; top: 0; background: var(--surface-2); font-size: 13px; text-transform: none;
+                                letter-spacing: 0; color: var(--text); }
+  table.events td.src-pills { text-align: right; white-space: nowrap; }
+  table.events td.src-pills .pill { margin-left: 4px; }
+  @media (max-width: 720px) { main { padding: 18px 14px 60px; } .topbar-in { padding: 10px 14px; gap: 10px; grid-template-columns: auto 1fr auto; } .brand span { display: none; } }
 </style>
-<header>
-  <h1><a href="/">Lookup</a></h1>
-  <form method="get" action="/go" id="lookup-form" autocomplete="off">
-    <div class="search-box">
-      <input type="text" id="q" name="q" placeholder="event, dancer name or WSDC id" {{ "autofocus" if not title }}>
-      <div class="suggestions" id="suggestions"></div>
-    </div>
-    <button type="submit">Go</button>
+<body>
+<div class="topbar"><div class="topbar-in">
+  <a class="brand" href="/" aria-label="WSDC Lookup, home"><img class="brand-logo" src="/wsdc_logo.png" alt="WSDC"><span class="brand-word">Lookup</span></a>
+  <form method="get" action="/go" id="lookup-form" autocomplete="off" class="search-box">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input type="text" id="q" name="q" placeholder="Search an event, a dancer or a WSDC id" {{ "autofocus" if not title }}>
+    <div class="suggestions" id="suggestions"></div>
   </form>
-  <label class="debug-toggle" title="show identities, counts and row_info notes">
-    <input type="checkbox" id="debug-toggle"> Debug mode</label>
-  <script>
-  (function () {  // off by default; remembered in this browser
-    var on = false;
-    try { on = localStorage.getItem("lookupDebug") === "1"; } catch (e) {}
-    document.body.classList.toggle("debug", on);
-    var box = document.getElementById("debug-toggle");
-    box.checked = on;
-    box.addEventListener("change", function () {
-      document.body.classList.toggle("debug", box.checked);
-      try { localStorage.setItem("lookupDebug", box.checked ? "1" : "0"); } catch (e) {}
-    });
-  })();
-  </script>
-</header>
+</div></div>
+<main>
+<div class="crumbs" id="backbar" hidden><a href="#" id="back">&larr; Back</a></div>
+<script>
+(function () {  // every page: back to wherever the user came from in this app
+  var r = document.referrer, bar = document.getElementById("backbar");
+  try {
+    if (r && new URL(r).origin === location.origin && new URL(r).href !== location.href) {
+      bar.hidden = false;
+      document.getElementById("back").addEventListener("click", function (e) { e.preventDefault(); history.back(); });
+    }
+  } catch (e) {}
+})();
+</script>
 {{ body|safe }}
+</main>
+<div class="tip" id="tip" role="tooltip" hidden></div>
+<script>
+(function () {  // a flag dot's reasons: on hover, or on tap / keyboard focus
+  var tip = document.getElementById("tip"), pinned = null;
+  function show(dot) {
+    tip.textContent = dot.dataset.tip;
+    tip.className = "tip " + (dot.classList.contains("flag-bad") ? "tip-bad" : dot.classList.contains("flag-warn") ? "tip-warn" : "tip-doubt");
+    tip.hidden = false;
+    var r = dot.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+    var left = Math.max(8, Math.min(r.left + r.width / 2 - 18, window.innerWidth - w - 8));
+    var top = r.bottom + 8 + h > window.innerHeight ? r.top - h - 8 : r.bottom + 8;
+    tip.style.left = left + "px"; tip.style.top = top + "px";
+  }
+  function hide() { tip.hidden = true; pinned = null; }
+  document.addEventListener("mouseover", function (e) { var d = e.target.closest && e.target.closest(".flag"); if (d) show(d); });
+  document.addEventListener("mouseout", function (e) { if (e.target.closest && e.target.closest(".flag") && !pinned) tip.hidden = true; });
+  document.addEventListener("focusin", function (e) { if (e.target.classList && e.target.classList.contains("flag")) show(e.target); });
+  document.addEventListener("focusout", function (e) { if (e.target.classList && e.target.classList.contains("flag")) hide(); });
+  document.addEventListener("click", function (e) {
+    var d = e.target.closest && e.target.closest(".flag");
+    if (d) { e.preventDefault(); if (pinned === d) hide(); else { pinned = d; show(d); } } else if (pinned) hide();
+  });
+  window.addEventListener("scroll", function () { if (!tip.hidden) hide(); }, true);
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") hide(); });
+})();
+</script>
 <script>
 (function () {
   var input = document.getElementById("q"), box = document.getElementById("suggestions");
@@ -1036,7 +1537,44 @@ def dancer_link(identity, name):
         return ""
     if not identity or identity == "redacted":
         return escape(name)
-    return Markup('<a href="%s">%s</a>') % (url_for("dancer", id=identity), name)
+    link = Markup('<a href="%s">%s</a>') % (url_for("dancer", id=identity), name)
+    if identity.startswith("n:"):  # a name no WSDC dancer has
+        link += Markup(' <span class="muted no-id">(no WSDC id)</span>')
+    elif identity.startswith("ambiguous:"):  # a name 2+ WSDC dancers have; it isn't known which
+        link += Markup(' <span class="muted no-id" title="2 or more WSDC dancers have this name">(ambiguous)</span>')
+    return link
+
+
+SCRATCH = "(scratched?)"  # a likely scratch: shown on the dancer's own page only
+
+
+def flag_dot(*flag_lists, who=None, summary=False, scratches=False):
+    """A dot for the irregularities in these rows' flags (FLAG_RULES): red if the
+    sources disagree on a row with WSDC data, yellow if they disagree elsewhere, grey
+    if only something worth knowing -- the most serious one present; hovering lists them.
+    `who` names each list's dancer, for a dot covering both of a couple: each reason
+    then says whose row it's on. A flag may carry detail lines ("severity|summary|lines"):
+    a row's dot shows them; summary=True (a competition's or event's dot) counts the summary.
+    A likely scratch shows only where scratches=True: the dancer's page."""
+    from markupsafe import Markup
+    counts = Counter()  # (whose: list index if named, severity, line) -> rows
+    for i, fl in enumerate(flag_lists):
+        label = who[i] if who and i < len(who) and who[i] else None
+        for f in fl or ():
+            if SCRATCH in f and not scratches:
+                continue
+            parts = f.split("|", 2)
+            sev = parts[0]
+            for reason in [parts[1]] if summary or len(parts) < 3 else parts[2].split("\n"):
+                counts[(i if label else -1, sev, "%s: %s" % (label, reason) if label else reason)] += 1
+    if not counts:
+        return ""
+    order = {"bad": 0, "warn": 1, "doubt": 2}
+    sev = min((k[1] for k in counts), key=lambda v: order.get(v, 3))
+    lines = ["%s%s" % (line, " (%d rows)" % n if n > 1 else "")  # one dancer's reasons together, red first
+             for (_, _, line), n in sorted(counts.items(), key=lambda kv: (kv[0][0], order.get(kv[0][1], 3), -kv[1], kv[0][2]))]
+    return Markup('<span class="flag flag-%s" tabindex="0" role="button" data-tip="%s" aria-label="%s"></span>') % (
+        sev, "\n".join(lines), "; ".join(lines))
 
 
 def with_wsdc_place(info, row):
@@ -1169,25 +1707,203 @@ def role_class(role):
     return {"leader": "role-leader", "follower": "role-follower", "switch": "role-switch"}.get(word, "")
 
 
-def role_tag(role):
+def role_tag(role, side=None):
+    """A role in its colour; a Pro-Am row adds its side: "leader (pro)", "follower (am)"."""
     from markupsafe import Markup, escape
     if not role:
         return ""
     cls = role_class(role)
-    return Markup('<span class="%s">%s</span>') % (cls, role) if cls else escape(role)
+    label = "%s (%s)" % (role, {"amateur": "am", "pro": "pro"}[side]) if side in ("amateur", "pro") else role
+    return Markup('<span class="%s">%s</span>') % (cls, label) if cls else escape(label)
 
 
 def render_page(title, body_template=None, body=None, **ctx):
     if body is None:
         body = render_template_string(body_template, dancer_link=dancer_link, role_tag=role_tag,
-                                      role_class=role_class, identity_name=identity_name, unresolved=unresolved, **ctx)
+                                      role_class=role_class, identity_name=identity_name, unresolved=unresolved,
+                                      division_pill=division_pill, flag_dot=flag_dot, event_flags=EVENT_FLAGS, **ctx)
     return render_template_string(LAYOUT, title=title, body=body)
+
+
+@app.route("/wsdc_logo.png")
+def logo():
+    path = os.path.join(HERE, "wsdc_logo.png")
+    if not os.path.exists(path):  # optional: without it the header shows its alt text, "WSDC"
+        return "", 404
+    return send_file(path, max_age=86400)
 
 
 @app.route("/")
 def index():
-    return render_page(None, body="""<p class="meta">Search for an event (e.g. <i>Swingsation 2018</i>),
-        a dancer (<i>Todd Coulthard</i>, or an unresolved name) or a WSDC id (<i>8870</i>).</p>""")
+    years = OrderedDict()  # newest first; undated last
+    for e in sorted(EVENTS, key=lambda e: (-e["ord"], e["name_lower"])):
+        years.setdefault(e["date"][-4:] if e["date"] else "Undated", []).append(e)
+    this_year = str(datetime.date.today().year)
+    shown = this_year if this_year in years else next(iter(years), "")  # the current year, else the newest
+    # the most recent years as pills; the rest in the "Earlier" menu, by decade ("Undated" last)
+    dated = [y for y in years if y != "Undated"]
+    recent = dated[:RECENT_YEARS]
+    if shown not in recent and shown in dated:
+        recent = dated[:RECENT_YEARS - 1] + [shown]
+    earlier = OrderedDict()
+    for y in dated:
+        if y not in recent:
+            earlier.setdefault("%s0s" % y[:3], []).append(y)
+    if "Undated" in years:
+        earlier.setdefault("", []).append("Undated")
+    return render_page(None, HOME_BODY, years=years, shown=shown, recent=recent, earlier=earlier,
+                       sev=event_severity(), sev_filters=SEV_FILTERS)
+
+
+RECENT_YEARS = 6  # year pills on the events list; older years are in its "Earlier" menu
+
+
+# the events list's dot filter, which is its legend too: (severity, label, what it means)
+SEV_FILTERS = [
+    ("bad", "Source and WSDC disagree", "Red: the source and WSDC's own results disagree."),
+    ("warn", "Source issue", "Yellow: an issue within the source, such as its page and scoresheet disagreeing."),
+    ("doubt", "Minor source issue", "Grey: a minor source issue, such as an uncertain identity."),
+    ("none", "No issues", "No issues: nothing flagged."),
+]
+
+
+def event_severity():
+    """event id -> its most serious dot: bad / warn / doubt, else none."""
+    order = {"bad": 0, "warn": 1, "doubt": 2}
+    out = {}
+    for eid, flags in EVENT_FLAGS.items():
+        sevs = [f.split("|", 1)[0] for f in flags if SCRATCH not in f]  # scratches: the dancer's page only
+        if sevs:
+            out[eid] = min(sevs, key=lambda v: order.get(v, 3))
+    return out
+
+
+HOME_BODY = """
+<div class="events-wrap">
+<div class="events-head">
+  <h2 class="section-title">Events <small class="meta" id="ev-count">{{ years[shown]|length if shown else 0 }}</small></h2>
+  <div class="filter-row"><span class="filter-label" id="fl-year">Year</span>
+  <div class="years" role="group" aria-labelledby="fl-year" data-default="{{ shown }}">
+    <button type="button" class="year" data-year="all">All</button>
+    {% for y in recent %}<button type="button" class="year{{ ' on' if y == shown }}" data-year="{{ y }}">{{ y }}</button>{% endfor %}
+    {% if earlier %}<span class="year-more-wrap">
+      <button type="button" class="year year-more" aria-haspopup="true" aria-expanded="false" aria-controls="year-menu"><span class="year-more-label">Earlier</span> <span aria-hidden="true">&#9662;</span></button>
+      <div class="year-menu" id="year-menu" role="menu" hidden>
+        {% for decade, ys in earlier.items() %}<div class="decade">{{ decade }}</div>
+        <div class="decade-years">{% for y in ys %}<button type="button" class="year" role="menuitem" data-year="{{ y }}">{{ y }}</button>{% endfor %}</div>{% endfor %}
+      </div>
+    </span>{% endif %}
+  </div>
+  </div>
+  <div class="filter-row"><span class="filter-label" id="fl-wsdc">WSDC results</span>
+  <div class="sev-filter" role="group" aria-labelledby="fl-wsdc">
+    <span class="pill-item"><button type="button" class="wsdcf" data-wsdc="all" aria-pressed="false">All</button><span class="sevf-n"></span></span>
+    <span class="pill-item"><button type="button" class="wsdcf on" data-wsdc="yes" aria-pressed="true">With WSDC results</button><span class="sevf-n"></span></span>
+    <span class="pill-item"><button type="button" class="wsdcf" data-wsdc="no" aria-pressed="false">Without WSDC results</button><span class="sevf-n"></span></span>
+  </div>
+  </div>
+  <div class="filter-row"><span class="filter-label" id="fl-dot">Issues</span>
+  <div class="sev-filter" role="group" aria-labelledby="fl-dot">
+    <span class="pill-item"><button type="button" class="sevf on" data-sev="" aria-pressed="true">All</button><span class="sevf-n"></span></span>
+    {% for key, label, about in sev_filters %}<span class="pill-item"><button type="button" class="sevf" data-sev="{{ key }}" aria-pressed="false">{% if key != 'none' %}<span class="flag flag-{{ key }}" data-tip="{{ about }}&#10;Hover any dot in the list for the reasons."></span>{% endif %}{{ label }}</button><span class="sevf-n"></span></span>{% endfor %}
+  </div>
+  </div>
+</div>
+<table class="events">
+  {% for y, evs in years.items() %}
+  <tbody data-year="{{ y }}"{{ ' hidden' if y != shown }}>
+    <tr class="year-row"><th colspan="3">{{ y }} <span class="muted">· <span class="yr-n">{{ evs|length }}</span></span></th></tr>
+    {% for e in evs %}
+    <tr data-sev="{{ sev.get(e.id, 'none') }}" data-wsdc="{{ 'yes' if 'wsdc' in e.sources.split(', ') else 'no' }}"><td class="nowrap muted">{{ e.date[:-5] if e.date else "" }}</td>
+        <td><a href="{{ url_for('event', id=e.id) }}">{{ e.name }}</a>{{ flag_dot(event_flags.get(e.id), summary=True) }}</td>
+        <td class="src-pills">{% for src in e.sources.split(", ") %}<span class="pill pill-muted">{{ src }}</span>{% endfor %}</td></tr>
+    {% endfor %}
+    <tr class="empty-row" hidden><td colspan="3" class="muted">No {{ y }} events match these filters.</td></tr>
+  </tbody>
+  {% endfor %}
+</table>
+</div>
+<script>
+(function () {  // one year (the current one first) or all of them; events with WSDC results (the
+  // default), without, or all; optionally one kind of dot. Remembered in the address as
+  // year:dot:wsdc, defaults left out -- #2019, #2019:bad, #all:warn, #:warn:no, #::all
+  var btns = document.querySelectorAll(".year"), sevs = document.querySelectorAll(".sevf");
+  var wsdcs = document.querySelectorAll(".wsdcf"), bodies = document.querySelectorAll("table.events tbody");
+  var count = document.getElementById("ev-count"), dflt = document.querySelector(".years").dataset.default;
+  var year = dflt, sev = "", wsdc = "yes";
+  function press(list, attr, value) {
+    list.forEach(function (b) { var on = b.dataset[attr] === value; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+  }
+  var more = document.querySelector(".year-more"), menu = document.getElementById("year-menu");
+  function render() {
+    btns.forEach(function (b) { b.classList.toggle("on", b.dataset.year === year); });
+    if (more) {  // an older year chosen from the menu shows on the menu's own pill
+      var older = !!menu.querySelector('.year[data-year="' + year + '"]');
+      more.classList.toggle("on", older);
+      more.querySelector(".year-more-label").textContent = older ? year : "Earlier";
+    }
+    press(sevs, "sev", sev);
+    press(wsdcs, "wsdc", wsdc);
+    var all = year === "all", n = {"": 0}, w = {yes: 0, no: 0, all: 0}, total = 0;
+    bodies.forEach(function (t) {
+      t.hidden = !all && t.dataset.year !== year;
+      if (t.hidden) return;
+      var rows = t.querySelectorAll("tr[data-sev]"), shown = 0;
+      rows.forEach(function (r) {
+        var okW = wsdc === "all" || r.dataset.wsdc === wsdc, okS = !sev || r.dataset.sev === sev;
+        if (okW) { n[""]++; n[r.dataset.sev] = (n[r.dataset.sev] || 0) + 1; }  // dot counts: within the WSDC filter
+        if (okS) { w.all++; w[r.dataset.wsdc]++; }                            // WSDC counts: within the dot filter
+        r.hidden = !(okW && okS);
+        if (!r.hidden) shown++;
+      });
+      t.querySelector(".yr-n").textContent = shown;
+      t.querySelector(".empty-row").hidden = shown > 0 || all;
+      if (all && !shown) t.hidden = true;  // all years: a year with none of this kind of dot is left out
+      total += shown;
+    });
+    sevs.forEach(function (b) { b.parentNode.querySelector(".sevf-n").textContent = n[b.dataset.sev] || 0; });
+    wsdcs.forEach(function (b) { b.parentNode.querySelector(".sevf-n").textContent = w[b.dataset.wsdc] || 0; });
+    count.textContent = total;
+    var h = (year === dflt ? "" : year) + (sev || wsdc !== "yes" ? ":" + sev : "") + (wsdc !== "yes" ? ":" + wsdc : "");
+    history.replaceState(null, "", h ? "#" + h : location.pathname);
+  }
+  btns.forEach(function (b) {
+    if (b === more) return;
+    b.addEventListener("click", function () { year = b.dataset.year; closeMenu(); render(); });
+  });
+  // the "Earlier" menu: opens below its pill; Esc, a click elsewhere or a choice closes it;
+  // arrow keys move between years and typing digits jumps to the first year that starts so
+  function items() { return Array.prototype.slice.call(menu.querySelectorAll(".year")); }
+  function openMenu() { menu.hidden = false; more.setAttribute("aria-expanded", "true");
+    (menu.querySelector(".year.on") || items()[0]).focus(); }
+  function closeMenu(refocus) { if (!menu || menu.hidden) return; menu.hidden = true;
+    more.setAttribute("aria-expanded", "false"); if (refocus) more.focus(); }
+  if (more) {
+    more.addEventListener("click", function (e) { e.stopPropagation(); menu.hidden ? openMenu() : closeMenu(); });
+    document.addEventListener("click", function (e) { if (!menu.hidden && !menu.contains(e.target)) closeMenu(); });
+    var typed = "", timer = null;
+    menu.addEventListener("keydown", function (e) {
+      var list = items(), i = list.indexOf(document.activeElement);
+      if (e.key === "Escape") { e.preventDefault(); closeMenu(true); }
+      else if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); list[Math.min(i + 1, list.length - 1)].focus(); }
+      else if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); list[Math.max(i - 1, 0)].focus(); }
+      else if (/^[0-9]$/.test(e.key)) {
+        typed += e.key; clearTimeout(timer); timer = setTimeout(function () { typed = ""; }, 900);
+        var hit = list.filter(function (b) { return b.dataset.year.indexOf(typed) === 0; })[0];
+        if (hit) hit.focus();
+      }
+    });
+  }
+  sevs.forEach(function (b) { b.addEventListener("click", function () { sev = b.dataset.sev === sev ? "" : b.dataset.sev; render(); }); });
+  wsdcs.forEach(function (b) { b.addEventListener("click", function () { wsdc = b.dataset.wsdc; render(); }); });
+  var h = decodeURIComponent(location.hash.slice(1)).split(":");
+  if (h[0] && document.querySelector('.year[data-year="' + h[0] + '"]')) year = h[0];
+  if (h[1] && document.querySelector('.sevf[data-sev="' + h[1] + '"]')) sev = h[1];
+  if (h[2] && document.querySelector('.wsdcf[data-wsdc="' + h[2] + '"]')) wsdc = h[2];
+  render();
+})();
+</script>
+"""
 
 
 def find_free_port():

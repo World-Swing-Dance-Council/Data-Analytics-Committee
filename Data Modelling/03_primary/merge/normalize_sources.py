@@ -257,6 +257,7 @@ def proam_pair(source, division, couple, order_known=False, am_pos=None):
     return a, b, ROLE_HISTORY.get(resolve_identity(a, ALIASES))
 
 
+CHOICE_RE = re.compile(r"\bchoice\b", re.I)  # a "Masters Choice": the dancer brings a partner ([162])
 CONTEST_AM_POS = {}  # scoring.dance Pro-Am contest -> the side (0/1) its couples list the amateur on ([161])
 
 
@@ -480,6 +481,19 @@ def sd_slots(row):
                             am_pos=CONTEST_AM_POS.get(sd_contest(row)))
         if slots:
             return slots
+    if couple and CHOICE_RE.search(division):
+        # a "Masters Choice": each dancer brings a partner -- scoring.dance lists the
+        # dancer first, whichever role they dance (SwingTime Denver 2024: "Laura J.
+        # Thompson and Sean McKeever", "Tom Cochran and Torri Zzaoui"). A known Pro-Am
+        # pro takes the role they dance as one, their partner the other; with no one
+        # pro, both partners' strong WSDC role histories agreeing turns it ([162])
+        a_pro, b_pro = KNOWN_PROS.get(norm_name(couple[0])), KNOWN_PROS.get(norm_name(couple[1]))
+        if bool(a_pro) != bool(b_pro):
+            if ((a_pro or b_pro) == "follower") == bool(a_pro):
+                couple = (couple[1], couple[0])
+        elif (STRONG_ROLE.get(resolve_identity(couple[0], ALIASES)) == "follower"
+              and STRONG_ROLE.get(resolve_identity(couple[1], ALIASES)) == "leader"):
+            couple = (couple[1], couple[0])  # no one pro: both partners' WSDC histories agree it's reversed
     if couple:
         return [(bucket, level, "leader", place, couple[0], callback, partner_of(couple[0], couple[1])),
                 (bucket, level, "follower", place, couple[1], callback, partner_of(couple[1], couple[0]))]
@@ -870,18 +884,16 @@ def note_missing_from_next_round(rows):
 
 def place_source(source, bucket, callback, place, row):
     """Where a row's place comes from ([155]): printed by the results page or the
-    round's scoresheet, ranked by the pipeline from the page's scores, or a 1
-    for everyone who advanced; None when there's no place."""
+    round's scoresheet, or ranked by the pipeline from the page's or the
+    scoresheet's scores; None when there's no place."""
     if place in (None, ""):
         return None
     if source == "danceconvention":
         if bucket == "final":
             return "scoresheet" if row.get("bib") is not None else "results page"
-        if callback == "Y" or ((callback or "").startswith("A") and place == 1):
-            return "advanced: 1 by convention ([51])"
-        if "scoresheet only" in (row.get("origin") or ""):
-            return "ranked from the scoresheet's marks"
-        return "results page"
+        # a prelim/semi: every dancer ranked from the round's scoresheet ([164])
+        return {"sum": "ranked from the scoresheet's Sum", "score": "ranked from the scoresheet's score",
+                "marks": "ranked from the scoresheet's marks"}.get(row.get("place_basis"), "results page")
     if bucket == "final":
         return "results page"
     if source == "eepro" and callback != "N":  # a called-back dancer: the page's own count ([60])
@@ -990,6 +1002,7 @@ def load_identity_evidence():
 
 
 NAME_PARTS = {}  # wscid -> (first, last), for printed_id_for_unresolved()
+WSDC_NAMES = {}  # wscid -> "First Last", for a printed id's note ([163])
 CONFIRMED = {}   # (norm_name, wscid) -> Todd's decision (confirmed_name_changes.csv)
 PRINTED_RELATIONS = ("same", "surname differs", "first name differs", "surname only")
 
@@ -1016,11 +1029,12 @@ def printed_id_for_unresolved(identity, raw_name, wid, contradicted):
     return None, relation
 
 
-def row_identity_info(identity, raw_name, how, alt_name, source, native_id, printed, contradicted):
+def row_identity_info(identity, raw_name, how, alt_name, source, native_id, printed, holder):
     """identity_info for one scraped row (DECISIONS.md [133]): how its identity
     was chosen -- `how` is "explicit" when a contested name's row took its
     printed id ([111]), "alt" when the scoresheet's spelling resolved it
-    ([121]), else "alias" -- plus the other ids this event's evidence names."""
+    ([121]), else "alias" -- plus the other ids this event's evidence names.
+    `holder`: when WSDC's placings contradict the printed id, the WSDC dancer in its slot."""
     key = norm_name(raw_name) if raw_name else ""
     if identity == "redacted":
         info = II.new("hidden_name", "none")
@@ -1036,8 +1050,8 @@ def row_identity_info(identity, raw_name, how, alt_name, source, native_id, prin
                       "%d vote%s%s" % (n, "" if n == 1 else "s",
                                        "; scoresheet spelling '%s'" % alt_name if how == "alt" else ""))
     if printed and printed != identity:
-        II.add_alternative(info, printed, "printed_id_contradicted" if contradicted else "printed_id_differs",
-                           "printed on this row", identity)
+        II.add_alternative(info, printed, "printed_id_contradicted" if holder else "printed_id_differs",
+                           II.printed_id_note(printed, identity, WSDC_NAMES, holder), identity)
     for v in EVENT_VOTES.get((source, native_id, key), ()):
         if v["outcome"].startswith("dropped") and v["method"] == "spelling_variant":
             II.add_alternative(info, v["wscid"], "spelling_variant", v["outcome"][9:], identity)
@@ -1080,6 +1094,7 @@ def main():
     print("  danceconvention names the scoresheet corrects (DECISIONS.md [141]): %d" % len(SHEET_NAMES), flush=True)
     NICKNAMES.update(load_nicknames())
     NAME_PARTS.update(build_wsdc_name_parts())
+    WSDC_NAMES.update(build_wsdc_display_names())
     CONFIRMED.update(load_confirmed())
     print("  scoring.dance follower-first contests put back in leader-first order: %d" % len(fixed), flush=True)
     ALIASES.update(aliases)
@@ -1156,7 +1171,7 @@ def main():
                 identity = alt_fallback(stated, raw_name, alt, aliases)
                 name_key = norm_name(raw_name) if raw_name else ""
                 wid = printed_pos[idx] if positional else printed.get(name_key)
-                seen = (wid, (native_id, name_key, wid) in contradicted)
+                seen = (wid, contradicted.get((native_id, name_key, wid)))  # the printed id, WSDC's dancer in its slot if contradicted
                 how = "explicit" if stated != base else "alt" if identity != stated else "alias"
                 taken, relation = printed_id_for_unresolved(identity, raw_name, *seen)
                 if taken:

@@ -12,20 +12,26 @@ page is where the hand-made errors were (Wild Wild Westie 2022's All-Stars final
 Here, per contest round:
   - a round with a cleanly parsed sheet is built FROM THE SHEET: one row per sheet
     line -- name, bib, callback (Y / A1.. / N), the judges' marks, and a place: a
-    final's from the sheet, a prelim/semi's 1 for anyone who advanced (on the next
-    round's sheet, by bib; else called back) and, for those cut, their rank by
-    judges' total after everyone who advanced, ties shared (the page's own way).
+    final's from the sheet; a prelim/semi's EVERY dancer's rank by the sheet's own
+    score -- its printed Sum (or vector norm), else the judges' marks totalled --
+    among all the round's dancers of that role, ties shared (1, 1, 3), callbacks
+    included (DECISIONS.md [164]; this replaced [51]'s 1 for everyone who advanced).
     Each sheet row is matched to the page's row for the same dancer -- by bib from a
     later round, then by name across scripts and spellings, then by a final's place,
     then hidden dancers in turn. A matched row keeps the PAGE's name ([124]; the
-    sheet's spelling, where it differs, in `sheet_competitors`), and the page's place
-    for anyone cut in a prelim/semi (the sheet prints no place for them); where the
-    page's callback or a final's place differs, the page's is kept beside it:
-    `page_callback`, `page_place`.
+    sheet's spelling, where it differs, in `sheet_competitors`); where the page's
+    callback or place differs, the page's is kept beside it: `page_callback`,
+    `page_place`.
   - dancers the page has in that round and the sheet doesn't are added from the
     page (a sheet that leaves out dancers with no marks, [124]; a sheet that
     lists fewer), marked as such in `origin`.
-  - a round without a parsed sheet is exactly what dc_clean.py makes of it.
+  - a round without a parsed sheet is what dc_clean.py makes of it -- the page's own
+    rows only.
+No row is generated: dc_clean.py carries a dancer who advanced back into the rounds
+they advanced out of (the page lists them only where they went out), and those rows
+only bridge a sheet line to the page's name; one no sheet line takes is dropped
+([164]: a round the page and the sheet both leave them out of may not have happened
+for them -- a role straight to the semi).
 Bibs link a dancer's rounds within one contest only -- they hold within a contest
 (4 of 33,602 dancers had two; 1 bib carried two names, a typo) but are not relied
 on across contests. A couple's single bib in a final is one partner's own.
@@ -41,7 +47,7 @@ from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dc_clean as dc  # noqa: E402
-from dc_clean import _key, _similar, _parts_alike, _sheet_role, _sums, is_redacted  # noqa: E402
+from dc_clean import _key, _similar, _parts_alike, _sheet_role, is_redacted  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 import catalog  # noqa: E402
@@ -55,10 +61,10 @@ PAGE_NONE = "on the round's scoresheet only; the page publishes no results for t
 UNPUBLISHED_ROUNDS = os.environ.get("DC_UNPUBLISHED_ROUNDS", "1") == "1"
 PAGE_LAST = "on the page only, tied for the round's last place; not on the round's scoresheet (registered, likely didn't dance)"
 PAGE_NO_MARKS = "on the page only; the round's scoresheet leaves out dancers with no marks ([124])"
-PAGE_CARRIED = "carried forward from the round they reached; not on this round's scoresheet ([51]/[65])"
 PAGE_NAMED = "name from the page; the scoresheet hides it"
 SHEET_NAMED = "name from the round's scoresheet; the page hides it"
 PARTNER_DIFFERS = "the page and the round's scoresheet name different partners (the page's shown; the sheet's in sheet_competitors)"
+NUM = re.compile(r"^\d+(?:\.\d+)?$")
 STATS = Counter()
 
 
@@ -73,6 +79,42 @@ def _callback(c):
 
 def _marks(c):
     return json.dumps(c["marks"], ensure_ascii=False) if c["marks"] else ""
+
+
+def _scores(sec, lines):
+    """({id(line): score}, basis, higher_is_better) for ranking a prelim/semi section
+    ([164]): its printed Sum -- or vector norm -- where it prints one for at least half
+    its lines (a line without one goes unranked), else each line's judges' marks
+    totalled. "10 = YES, 4.x = ALT, 0 = NO" sheets and raw 1-100 scores rank highest
+    first; "1 = YES, 2.x = ALT, 3 = NO" sheets (in any language) lowest first; a legend
+    that says neither goes by its marks (none above 3: lowest first)."""
+    legend = sec.get("score_legend") or ""
+    marks = [str(v or "").strip() for c in lines for v in (c["marks"] or {}).values()]
+    if re.search(r"(^|\D)10\s*=|1 to 100", legend):
+        higher = True
+    elif re.search(r"(^|\D)3\s*=", legend):
+        higher = False
+    else:
+        nums = [float(v) for v in marks if NUM.match(v)]
+        higher = not nums or max(nums) > 3
+    printed = {}
+    for c in lines:
+        m = re.match(r"^\d+(?:\.\d+)?", str(c.get("sum") or "").strip())
+        if m:
+            printed[id(c)] = float(m.group(0))
+    if lines and len(printed) * 2 >= len(lines):
+        return printed, ("score" if re.search(r"vector|вектор|norm", legend, re.I) else "sum"), higher
+    totals = {}
+    for c in lines:
+        vals = [str(v or "").strip() for v in (c["marks"] or {}).values()]
+        if vals and all(NUM.match(v) for v in vals):
+            totals[id(c)] = sum(float(v) for v in vals)
+    return totals, "marks", higher
+
+
+def _rank(value, values, higher):
+    """Standard competition rank ([44]): 1 + how many score strictly better."""
+    return 1 + sum(1 for v in values if (v > value if higher else v < value))
 
 
 def _alike(a, b):
@@ -100,6 +142,8 @@ def sheet_rows(rnd, idx, label, sections, next_bibs, old_round, template, bib_na
     Returns (rows, matched old ids)."""
     entries = []  # (row dict, sheet names)
     seen_bibs = set()
+    scored = {}  # role -> [(entry index, score)], a prelim/semi's lines ranked together per role ([164])
+    direction = {}  # role -> (higher_is_better, basis, the score of a dancer every judge marked NO)
     for si, sec in enumerate(sections):
         # a section whose every bib another section of the round already has is a
         # re-print of some of its lines -- a final's "Total Tie Break" table ([154])
@@ -134,11 +178,13 @@ def sheet_rows(rnd, idx, label, sections, next_bibs, old_round, template, bib_na
         # a bib printed twice in one round (a final's tie-break page repeats the tied
         # couples, without places): its first line only
         lines = [c for c in lines if (role, c["bib"]) not in seen_bibs and not seen_bibs.add((role, c["bib"]))]
-        sums = _sums(lines, sec, couples=couples)
         # advanced: on the next round's sheet (by bib) or called back -- a couple's single bib
         # in a final is one partner's own, so the bib alone misses the other
         advanced = [c for c in lines if c["result"] == "callback" or (next_bibs and c["bib"] in next_bibs)]
-        n_adv = len(advanced)
+        if idx:
+            scores, basis, higher = _scores(sec, lines)
+            no = dc._no_mark(sec)
+            direction.setdefault(role, (higher, basis, sum(float(v) for v in no.values()) if no and basis != "score" else None))
         for c in lines:
             place_range = None
             if idx == 0:
@@ -149,17 +195,21 @@ def sheet_rows(rnd, idx, label, sections, next_bibs, old_round, template, bib_na
                 tie = re.match(r"^(\d+)\s*-\s*(\d+)", (c.get("result_raw") or "").strip())
                 if tie:
                     place_range = "%s-%s" % tie.groups()
-            elif c in advanced:
-                place, callback = 1, "Y" if c["result"] != "alt" else _callback(c)
-            else:
-                v = sums.get(c["bib"])
-                place = (n_adv + 1 + sum(1 for x in sums.values() if x is not None and x > v)) if v is not None else None
-                callback = _callback(c)
+            else:  # ranked below, with the round's other lines of this role
+                place = None
+                callback = "Y" if c in advanced and c["result"] != "alt" else _callback(c)
             names = [c["leader_name"], c["follower_name"]] if couples else [c["name"]]
             row = dict(template, round=label, role=role, place=place, callback=callback, judge_marks=_marks(c),
                        bib=c["bib"], sheet_competitors="", page_place=None, page_callback=None,
-                       place_range=place_range)
+                       place_range=place_range, place_basis=None, _adv=bool(idx) and c in advanced)
+            if idx and id(c) in scores:
+                scored.setdefault(role, []).append((len(entries), scores[id(c)]))
+                row["place_basis"] = basis
             entries.append((row, names))
+    for role, items in scored.items():
+        values = [v for _, v in items]
+        for e, v in items:
+            entries[e][0]["place"] = _rank(v, values, direction[role][0])
 
     # match each sheet entry to the page's row for the same dancer, one-to-one, per role:
     # 0. its bib (or, from a couple final, its sheet name) was matched to a page dancer
@@ -170,12 +220,15 @@ def sheet_rows(rnd, idx, label, sections, next_bibs, old_round, template, bib_na
     # advanced alike: paired in turn (names hidden either way)
     match, used = {}, set()
     partner_differs = set()
-    adv = lambda row: row["callback"] in ("Y",) or (row["callback"] or "").startswith("A") and row["place"] == 1
+    # advanced: a sheet line by the sheet; a page row by its callback (dc_clean.py carries an
+    # advanced dancer back as Y, place 1)
+    adv = lambda row: row["_adv"] if "_adv" in row else (
+        row["callback"] in ("Y",) or (row["callback"] or "").startswith("A") and row["place"] == 1)
     for e, (row, names) in enumerate(entries):
         target = bib_names.get((row["role"], row["bib"]))
         if target is None and len(names) == 1:  # a couple final's partner: by the sheet name
             target = bib_names.get((row["role"], _key(names[0])))
-        if target is None:
+        if target is None or is_redacted(target):  # every hidden name is one placeholder: by name it's anyone
             continue
         for i, r in enumerate(old_round):
             if i not in used and r["role"] == row["role"] and _key(r["competitors"]) == _key(target):
@@ -304,10 +357,11 @@ def sheet_rows(rnd, idx, label, sections, next_bibs, old_round, template, bib_na
             else:
                 row["alt_competitors"] = r.get("alt_competitors")
             carried_page = (r.get("origin") or "").startswith("not on the page")
-            if idx and not adv(row) and not adv(r) and r["place"] is not None:
-                # cut in a prelim/semi: the sheet prints no place, only the page ranks them
-                row["place"] = r["place"]
-            elif r["place"] is not None and r["place"] != row["place"] and not (adv(r) and adv(row)):
+            if idx and row["place"] is None and not carried_page and r["place"] is not None:
+                row["place"] = r["place"]  # the sheet gives this line no score: the page's place
+            elif idx and not carried_page and r["place"] is not None and r["place"] != row["place"]:
+                row["page_place"] = r["place"]  # the page's own place, where the sheet's rank differs
+            elif not idx and r["place"] is not None and r["place"] != row["place"]:
                 row["page_place"] = r["place"]
             if idx and not carried_page and (r["callback"] or "") != (row["callback"] or ""):
                 row["page_callback"] = r["callback"]
@@ -327,21 +381,31 @@ def sheet_rows(rnd, idx, label, sections, next_bibs, old_round, template, bib_na
             row["sheet_competitors"] = row.get("sheet_competitors") or competitors
             competitors = " and ".join(_latin(n) for n in re.split(r"\s+and\s+", competitors))
         row["competitors"], row["origin"] = competitors, origin
+        row.pop("_adv", None)
         out.append(row)
         STATS["sheet rows"] += 1
-    return out, used
+        if row["place_basis"]:
+            STATS["prelim/semi rows ranked from the sheet's %s" % row["place_basis"]] += 1
+    # a page dancer the sheet leaves out for having no marks ([124]) ranks where every
+    # judge's NO puts them: role -> (higher_is_better, all-NO score, the role's scores)
+    ranking = {role: (direction[role][0], direction[role][2], [v for _, v in items])
+               for role, items in scored.items() if direction[role][2] is not None}
+    return out, used, ranking
 
 
 def process_contest(event_name, event_date, url, contest, rows_out, rej):
     old = []
     dc.process_contest(event_name, event_date, url, contest, old, rej)
     for r in old:
-        r.update(bib=None, sheet_competitors="", page_place=None, page_callback=None, place_range=None)
+        r.update(bib=None, sheet_competitors="", page_place=None, page_callback=None, place_range=None, place_basis=None)
+    generated = lambda r: (r.get("origin") or "").startswith("not on the page")  # carried forward ([51]): no source prints it
     cname = contest.get("contestName", "")
     div_type = contest.get("divisionType", "")
     rounds = [r for r in (contest.get("rounds") or []) if r.get("rankings")]
     if not old or not rounds or "switch" in cname.lower() or div_type in ("SWITCH_JNJ", "TEAM"):
-        rows_out.extend(old)
+        keep = [r for r in old if not generated(r)]
+        STATS["carried-forward rows not output (no source prints them, [164])"] += len(old) - len(keep)
+        rows_out.extend(keep)
         STATS["contests left to the page (switch / team / none)"] += 1
         return
     # the page's rows are labelled by the rounds it ranks; a round it publishes no
@@ -365,9 +429,9 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
         if published and page_label[id(rounds[idx])] != label:
             STATS["page rounds relabelled (a round the page doesn't publish counted)"] += 1
         if not published:
-            rows, used = sheet_rows(rounds[idx], idx, label, sheets[idx],
-                                    {c["bib"] for sec in sheets[idx - 1] for c in sec["competitors"]} if idx and sheets[idx - 1] else set(),
-                                    [], template, bib_names)
+            rows, used, _ = sheet_rows(rounds[idx], idx, label, sheets[idx],
+                                       {c["bib"] for sec in sheets[idx - 1] for c in sec["competitors"]} if idx and sheets[idx - 1] else set(),
+                                       [], template, bib_names)
             if idx == 0 and rows and all(r["place"] is None for r in rows):
                 STATS["unpublished finals whose sheet gives no places: skipped"] += 1
                 continue
@@ -378,12 +442,14 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
             STATS["rows from rounds the page doesn't publish"] += len(rows)
             continue
         if not sheets[idx]:
-            rows_out.extend(old_round)
+            keep = [r for r in old_round if not generated(r)]
+            STATS["carried-forward rows not output (no source prints them, [164])"] += len(old_round) - len(keep)
+            rows_out.extend(keep)
             STATS["rounds with no parsed sheet: page"] += 1
             continue
         next_bibs = ({c["bib"] for sec in sheets[idx - 1] for c in sec["competitors"]} if idx > 0 and sheets[idx - 1]
                      else set())
-        rows, used = sheet_rows(rounds[idx], idx, label, sheets[idx], next_bibs, old_round, template, bib_names)
+        rows, used, ranking = sheet_rows(rounds[idx], idx, label, sheets[idx], next_bibs, old_round, template, bib_names)
         if idx == 0 and rows and all(r["place"] is None for r in rows):
             # the page's final linked to a sheet that places no one -- a prelim's callback
             # sheet (Simply Adelaide 2024: the page's lone round is really a prelim): keep the page's
@@ -394,7 +460,9 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
         if old_round and not {r["role"] for r in rows} & {r["role"] for r in old_round}:
             # the page splits the round by role, the sheet scores couples (Pro-Am finals,
             # superfinals) or the other way round: no row pairs up, so keep the page's
-            rows_out.extend(old_round)
+            keep = [r for r in old_round if not generated(r)]
+            STATS["carried-forward rows not output (no source prints them, [164])"] += len(old_round) - len(keep)
+            rows_out.extend(keep)
             STATS["rounds the page and sheet group differently: page"] += 1
             continue
         rows_out.extend(rows)
@@ -405,14 +473,23 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
         for i, r in enumerate(old_round):  # on the page, not on the sheet: backfill
             if i in used:
                 continue
-            carried = (r.get("origin") or "").startswith("not on the page")
             from_sheet = "scoresheet" in (r.get("origin") or "")
             if from_sheet:
                 continue  # dc_clean.py's own sheet additions -- the sheet rows above cover them
+            if generated(r):  # carried forward, and no sheet line is them: no source prints this row
+                STATS["carried-forward rows not output (no source prints them, [164])"] += 1
+                continue
             omits = any(sec.get("omits_no_marks") for sec in sheets[idx])
-            origin = (PAGE_CARRIED if carried else PAGE_NO_MARKS if omits and r["callback"] == "N" else
+            origin = (PAGE_NO_MARKS if omits and r["callback"] == "N" else
                       PAGE_LAST if idx and r["callback"] == "N" and r["place"] == last.get(r["role"]) else PAGE_ONLY)
             r = dict(r, origin=origin)
+            if origin == PAGE_NO_MARKS and r["role"] in ranking:
+                # every judge's NO: ranked with the sheet's dancers ([164])
+                higher, none_score, values = ranking[r["role"]]
+                place = _rank(none_score, values, higher)
+                if r["place"] is not None and r["place"] != place:
+                    r["page_place"] = r["place"]
+                r.update(place=place, place_basis="marks")
             rows_out.append(r)
             STATS["page rows backfilled"] += 1
         STATS["rounds built from the sheet"] += 1

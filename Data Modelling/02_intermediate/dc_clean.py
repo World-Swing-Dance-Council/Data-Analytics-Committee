@@ -30,13 +30,11 @@ How rounds map to a field, verified by hand on a couple of events:
     one row per participant per round danced. A competitor's OWN
     elimination round gets their real overall standing rank as `place`
     (genuine site data). Every EARLIER round they also danced (i.e. they
-    advanced past it) gets `place=1` instead of that same standing rank
-    (DECISIONS.md [51], per Todd's direction) -- the raw data never gives
-    a real per-round rank for these rows, only "did they advance," so
-    reusing the eventual standing number implied precision this source
-    never actually has; everyone who advanced out of a given round is
-    equally the best that round could show for them, so they're all tied
-    for 1st in THAT round's row, not spread across their final placement.
+    advanced past it) is carried forward here with `place=1` (DECISIONS.md
+    [51]) -- but only to match that round's scoresheet lines to the page's
+    names: dc_clean_sheets.py ranks every scoresheet line by its own score
+    and doesn't output a carried row no sheet line takes, since no source
+    prints it ([164]).
 
 Every divisionType is captured, not just RANDOM_PARTNER (Jack & Jill) --
 per Todd's direction (DECISIONS.md [38]), this page's own OPEN_COUPLE

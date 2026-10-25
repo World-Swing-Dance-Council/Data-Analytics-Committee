@@ -34,10 +34,13 @@ tells which; identity `ambiguous:<name>`, the candidates its alternatives, [159]
 wsdc_record (WSDC's own placement: a WSDC-only row, or [134] a
 WSDC record merged into the page's row in the same final slot), printed_id
 (the id the page printed on this row), wsdc_placing (a contested name's row
-taking the one WSDC dancer in its final placing, [111]), hidden_finalist
+taking the one WSDC dancer in its final placing, [111]), same_competition (an
+earlier round's row of a name WSDC's record settles in that competition's final,
+[165]), hidden_finalist
 ([120]), loose_end ([129]), or the dancer_aliases method the row's name
 resolved by (scraped_id, placement_triangulation, name_match, supermajority,
-name_verified, loose_end, spelling_variant); unresolved / hidden_name when there's no wscid.
+name_verified, loose_end, spelling_variant, confirmed -- Todd confirmed the name
+is this dancer, [162]); unresolved / hidden_name when there's no wscid.
 
 `basis`: explicit_wsdc -- WSDC's own record of this result names this id
 (a WSDC-only row, or a scraped row that took its WSDC placement);
@@ -45,7 +48,8 @@ explicit_page -- the page printed this id on this row; inferred -- resolved
 from the name and other events; none -- no wscid.
 
 `reason` (alternatives): printed_id_differs, printed_id_contradicted
-(WSDC's placings at this event contradict the printed id, [96]),
+(WSDC's placings at this event contradict the printed id, [96]) -- their detail
+names whose id the page printed and why the row shows another or none ([163]),
 name_check_dropped (a vote [127]'s name check dropped -- detail says why),
 outvoted (a minority vote at this event), contested_name (one of a contested
 name's candidates, [109]), wsdc_record_same_slot (WSDC records someone else
@@ -101,6 +105,31 @@ def add_alternative(info, wscid, reason, detail="", identity=None):
     if any(x["reason"] == reason for x in alt["reasons"]):
         return
     alt["reasons"].append({"reason": reason, "detail": detail} if detail else {"reason": reason})
+
+
+def printed_id_note(printed, identity, names, holder=None, wsdc_confirms=False):
+    """The detail of a printed_id_contradicted / printed_id_differs alternative
+    ([163]): the id the page printed, whose it is, and why the row shows another
+    id or none. `names`: wscid -> WSDC's name for them; `holder`: the WSDC dancer
+    WSDC's record of the event places where the page has this one."""
+    def who(w):
+        return "%s (%s)" % (w, names[w]) if names.get(w) else "%s, which isn't in WSDC's registry," % w
+    page = "The page printed WSDC id %s" % who(printed)
+    if holder:
+        return ("%s for this dancer. WSDC's record of this event places %s here, and doesn't place %s here, "
+                "so the page's id is wrong." % (page, who(holder), printed)).replace(",,", ",").replace(",.", ".")
+    if wsdc_confirms:
+        text = "%s. WSDC's own record of this result names %s, which is used." % (page, who(identity))
+    elif not is_wscid(identity):
+        text = ("%s so the id wasn't used." % page if not names.get(printed) else
+                "%s, but the name on the page isn't that dancer's, so the id wasn't used." % page)
+    elif not names.get(printed):  # an id no one holds -- a typo, not a doubt
+        text = ("%s so it can't be this dancer's. The row uses %s, matched from this name across other events."
+                % (page, who(identity)))
+    else:
+        text = ("%s. The row uses %s, matched from this name across other events. "
+                "Nothing at this event settles which is right." % (page, who(identity)))
+    return text.replace(",,", ",").replace(",.", ".")
 
 
 def carry_alternatives(old, new_info, identity):

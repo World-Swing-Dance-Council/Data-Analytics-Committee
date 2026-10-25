@@ -949,7 +949,7 @@ def fix_sd_couple_order(rows, crosswalk=None, wsdc_slots=None):
 
 
 def contradicted_sd_ids(rows, crosswalk, wsdc_slots):
-    """{(native_id, name, printed wscid)}: scoring.dance printed ids that
+    """{(native_id, name, printed wscid): the WSDC dancer in that slot}: scoring.dance printed ids that
     WSDC's own placement record contradicts -- in some final at that event,
     the slot this name occupies is held by exactly one WSDC dancer, it's
     not the printed one, and WSDC doesn't place the printed id at that
@@ -959,7 +959,7 @@ def contradicted_sd_ids(rows, crosswalk, wsdc_slots):
     ids are right (136 of the first 177 "contradictions" were exactly
     that). The id is per registration, so one contradiction discredits it
     on every row of that name at that event."""
-    out = set()
+    out = {}
     for row in rows:
         native_id = sd_native_id(row.get("source_url", "") or "")
         wsdc_key = crosswalk.get(("scoringdance", native_id))
@@ -975,7 +975,7 @@ def contradicted_sd_ids(rows, crosswalk, wsdc_slots):
                            | slot_map.get((level, "follower", place), set()))
             if (printed.get(name) and wscids and len(wscids) == 1
                     and printed[name] not in either_role):
-                out.add((native_id, name, printed[name]))
+                out[(native_id, name, printed[name])] = next(iter(wscids))
     return out
 
 
@@ -1221,6 +1221,16 @@ def main():
                 "evidence": " | ".join(note for _, note in notes[:5])})
     print("loose-end votes (one unresolved name beside one unclaimed WSDC finalist): %d for %d names"
           % (len(loose), len({n for n, _, _, _ in loose})), flush=True)
+
+    # method 5: a name Todd confirmed is a dancer, where no evidence above named anyone --
+    # a changed surname too far from the registered one to match ([162])
+    n_confirmed = 0
+    for (name, w), decision in sorted(confirmed.items()):
+        if decision == "same person" and name not in votes and name in name_comps and w in dancers:
+            record(name, w, "confirmed", "confirmed the same person as %s" % (display_names.get(w) or w),
+                   ("confirmed", "confirmed"))
+            n_confirmed += 1
+    print("confirmed names with no other evidence: %d" % n_confirmed, flush=True)
 
     aliases_out, conflicts_out = [], []
     placements = catalog.load("wsdc_placements")

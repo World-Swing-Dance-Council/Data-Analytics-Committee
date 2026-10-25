@@ -92,7 +92,8 @@ DATASETS = {
         "sheet_competitors": STR,  # the scoresheet's name(s), where they differ from the page's ([149])
         "page_place": INT,         # the page's place, where the scoresheet's differs ([149])
         "page_callback": STR,      # the page's callback, where the scoresheet's differs ([149])
-        "place_range": STR}),      # a final's tie as the scoresheet prints it ("5-6"; place is 5) ([151])
+        "place_range": STR,        # a final's tie as the scoresheet prints it ("5-6"; place is 5) ([151])
+        "place_basis": STR}),      # a prelim/semi place ranked from the scoresheet: "sum" / "score" (vector norm) / "marks" ([164])
     "dc_event_editions": ("02_intermediate", "danceconvention", EDITIONS_BY_DATE),
     "dc_rejections": ("02_intermediate", "danceconvention", REJECTIONS),
 

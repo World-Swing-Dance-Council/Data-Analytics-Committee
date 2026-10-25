@@ -30,7 +30,7 @@ import catalog  # noqa: E402
 DEST = config.dest_dir("Analytical Datasets", "Competition Results")
 COPIED = ["schema.md", "Competition Results Examples.ipynb"]
 APP = "lookup app"  # its own folder, beside the data it reads
-APP_FILES = ["lookup_app.py", "requirements.txt", "Lookup App.md"]
+APP_FILES = ["lookup_app.py", "requirements.txt", "Lookup App.md", "wsdc_logo.png"]
 
 
 def main():

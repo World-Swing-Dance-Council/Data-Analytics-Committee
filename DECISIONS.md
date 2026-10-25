@@ -5504,3 +5504,93 @@ all checked against their pages: Finnfest's lowF final and prelim, and two of
 an event's routine finals (June 2025, May 2026) that listed the pro first --
 João Parada had been "following" Estelle Chardonnens, Clement Turpain
 "following" Anna Muench. Points and WSDC matches unchanged.
+
+**[162]** 2026-10-23 — **A scoring.dance "Choice" couple is oriented by its
+own partners; a name Todd confirms resolves even with no other evidence.**
+(1) Todd found SwingTime Denver 2024's Masters Choice with roles reversed --
+then saw the page's order is simply mixed: a master picks a partner and either
+may lead, so the page lists couples leader first for some, follower first for
+others. `sd_slots` now turns a couple in a division named "... Choice": a
+known Pro-Am pro takes the role they dance as one and their partner the other;
+with no one pro, both partners' strong WSDC role histories agreeing turn it
+(Robert Royston, no known pro, leading Adela Su). No evidence: the page's
+order, as before. Scoped to "Choice" divisions because known pros dance other
+roles legitimately elsewhere (Pro Lead/Am Follow, switch, Wild Wild). 44 rows
+at SwingTime Denver 2024 and 6 at D-Town Swing 2026 change; points and WSDC
+matches unchanged. (2) Todd: "gregory rollinscott" is Gregory Scott (3390). A
+`same person` line in `confirmed_name_changes.csv` only ever confirmed evidence
+the pipeline had (a vote, a spelling variant, a loose end), and a changed
+surname has none of it. `dancer_identity.py` method 5, `confirmed`: a confirmed
+name that nothing else resolved resolves to its id. 134 rows (gregory and greg
+rollinscott) become 3390.
+
+**[163]** 2026-10-24 — **A printed id's note says whose it is and why the row
+shows another.** Todd asked what was wrong with Pojui Huang at Boogie By the Bay
+2026: scoring.dance printed 19588 (Wyatt Bucci, a Novice since 2019) beside him,
+and WSDC records the Newcomer win as 29309, Pojui Huang's brand-new id. The
+pipeline had it right, but the alternative's detail said only "printed on this
+row". `identity_info.printed_id_note()` now writes it out: a contradicted id
+([96]) names WSDC's dancer in the slot ("WSDC's record of this event places
+29309 (Pojui Huang) here, and doesn't place 19588 here, so the page's id is
+wrong" -- `contradicted_sd_ids()` now returns that dancer); an id no one holds
+says so ("which isn't in WSDC's registry, so it can't be this dancer's");
+`merge_wsdc.py` rewrites a differing id's note where WSDC's own record of the
+result names the row's id; an unresolved row says the name isn't that dancer's;
+and only where nothing settles it does the note say "Nothing at this event
+settles which is right". Reason codes are unchanged. Todd: those settled cases
+need no dot in the lookup app -- only the last keeps one ("The page printed a
+different WSDC id: ..."), and an unregistered id no longer counts as "might be
+another WSDC dancer".
+
+**[164]** 2026-10-25 — **danceconvention prelims and semis are ranked from
+their scoresheet, callbacks included; no row is generated.** Replaces [51]'s
+`place=1` for everyone who advanced. Todd, looking at The After Party 2022:
+the scoresheet's Sum ranks its dancers far better, and he never liked the
+convention -- scoring.dance, worlddanceregistry and eepro already rank every
+non-final dancer from the page's scores ([43]/[44]/[60]), so danceconvention
+was the odd one out. `dc_clean_sheets.py` now ranks every line of a sheet-built
+prelim/semi among the round's dancers of its role (sections pooled), standard
+competition rank, ties shared: by the printed Sum on "10 = YES, 4.x = ALT,
+0 = NO; ranking by sum" sheets (highest first), the printed vector norm on
+"vector norm" sheets, else the judges' marks totalled ("1 = YES, 2.x = ALT,
+3 = NO" sheets, lowest first -- eepro's own scheme). A dancer a sheet leaves
+out for having no marks ([124]) ranks where every judge's NO puts them. The
+page's own place moves to `page_place` where it differs; `place_basis` (sum /
+score / marks) says what ranked it, and `place_source` reads "ranked from the
+scoresheet's Sum / score / marks". Before: for dancers cut, the page's place
+already matched the Sum rank 89% of the time; the change is mostly the ~11k
+callbacks, now 1..68 instead of all 1. And Todd, uneasy about generating rows:
+`dc_clean.py` still carries an advanced dancer back into the rounds they
+advanced out of (the page lists them only where they went out), but only to
+bridge a sheet line to the page's name -- a carried row no sheet line takes
+isn't output (988 rows: rounds with no scoresheet for that role, some of them
+a role that went straight to the semi -- Americano 2024's Intermediate
+leaders, Honey Fest 2023's Novice leaders). Every danceconvention row is now
+printed by the page or the scoresheet. Page-only rows stay (a sheet that omits
+no-mark dancers, "registered, likely didn't dance"), as printed. Found on the way: matching a
+sheet line to the page by the name its bib had in a later round picked any
+hidden page dancer for a hidden name ("******* *******" is one placeholder),
+leaving 140 hidden callbacks with the page place of someone hidden who went
+out -- that step now skips hidden names, which the hidden-dancer pairing
+(advanced alike, in turn) already covers.
+
+**[165]** 2026-10-25 — **An ambiguous finalist takes WSDC's finalist of exactly
+its name; its earlier rounds in that competition follow.** Todd: Go West
+Swingfest 2026's Novice J&J final has "james knight" 6th; two WSDC dancers are
+named James Knight, so the row was ambiguous ([159]), and WSDC records the
+finalist as 'F' -- 29339 James Knight. [134]'s same-slot merge pairs an 'F'
+record only when it has exactly one possible page row, and here two 'F' records
+(James Knight, Lanhowe Chen) sat beside two rows below WSDC's top places: none
+merged. Now, of several possible rows, a WSDC record takes the one AMBIGUOUS
+row of exactly its name, if no other record claims it, in any size of final:
+20 rows. And `spread_in_competition()`: a name WSDC's record settles in a final
+(wsdc_record, or [111]'s wsdc_placing for a contested name) is the same dancer
+in that competition's earlier rounds -- same event, source, division and role --
+so its AMBIGUOUS rows there take the final's id (method `same_competition`; one
+row per round of that name, one id from the final): 180 rows. Todd, after a
+first version also did this for n: names and for rows resolved to another
+registration of the name (85 merges, 379 rows): only ambiguous names -- the rest
+are as before (Lanhowe Chen's page rows keep 26828; WSDC's 29340 stays
+WSDC-only). Not spread to other competitions at the event (Go West's Novice
+Strictly james knight stays ambiguous). Points unchanged; WSDC-only rows
+134,754 -> 134,734.

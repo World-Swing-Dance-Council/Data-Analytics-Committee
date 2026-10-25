@@ -409,13 +409,15 @@ SAME_SLOT_MAX_F = 2  # 'F' records / unmatched page rows in one final, at most, 
 SAME_SLOT_MERGE_RELATIONS = ("same", "surname differs", "first name differs", "surname only", "hidden name")
 
 
-def same_slot_pairs(rows):
+def same_slot_pairs(rows, by_name=False):
     """[(WSDC record, [page rows that could be it])] for every WSDC-pointed
     final (edition, division, role) where WSDC records someone no scraped row
     took. "Could be it": a page row that didn't take a WSDC placement, at
     WSDC's place; for an 'F' record, below every place WSDC ranked -- and only
     when the final has at most SAME_SLOT_MAX_F such records and as many such
-    rows, so a big unmatched field isn't paired every way."""
+    rows, so a big unmatched field isn't paired every way. by_name: every row
+    below for an 'F' record however many there are -- merge_same_slot() then
+    takes only an ambiguous row of exactly WSDC's name ([165])."""
     finals = defaultdict(lambda: {"wsdc": [], "page": [], "ranked": []})
     for r in rows:
         if (r["round"] != "final" or r["role"] not in ("leader", "follower")
@@ -438,7 +440,7 @@ def same_slot_pairs(rows):
         for w in f["wsdc"]:
             if str(w["place"]).isdigit():
                 cands = [p for p in f["page"] if int(p["place"]) == int(w["place"])]
-            elif len(unranked) <= SAME_SLOT_MAX_F and len(below) <= SAME_SLOT_MAX_F:
+            elif by_name or (len(unranked) <= SAME_SLOT_MAX_F and len(below) <= SAME_SLOT_MAX_F):
                 cands = below
             else:
                 cands = []
@@ -463,7 +465,17 @@ def merge_same_slot(rows):
     if not NICKNAMES:
         NICKNAMES.update(load_nicknames())
     name_parts, confirmed = build_wsdc_name_parts(), load_confirmed()
-    pairs = same_slot_pairs(rows)
+
+    def exact(w, p):  # the page row is exactly WSDC's name for this dancer
+        return (w["identity"] in name_parts and not _hidden(p["raw_name"])
+                and name_relation(norm_name(p["raw_name"] or ""), *name_parts[w["identity"]]) == "same")
+    # each record's candidates: its one page row in the slot; else, of several (two 'F' records
+    # and two rows below, or a bigger field), the one AMBIGUOUS row ([159]) of exactly its name ([165])
+    slot = {id(w): cands for w, cands in same_slot_pairs(rows)}
+    pairs = []
+    for w, cands in same_slot_pairs(rows, by_name=True):
+        named = [p for p in cands if p["identity"].startswith("ambiguous:") and exact(w, p)]
+        pairs.append((w, slot[id(w)] if len(slot.get(id(w), ())) == 1 else named if len(named) == 1 else []))
     claims = Counter(id(p) for _, cands in pairs for p in cands)
     drop = set()
     for w, cands in pairs:
@@ -479,8 +491,10 @@ def merge_same_slot(rows):
                 or (sp and wp and II.is_wscid(sp) and sp != wp)):
             continue
         old_id, old_info = p["identity"], p["row_info"]["identity"]
-        info = II.new("wsdc_record", "explicit_wsdc", "WSDC's record in this final slot (%s, %s); names: %s"
-                      % (w["raw_name"], w["place"], relation))
+        by_name = len(slot.get(id(w), ())) != 1
+        info = II.new("wsdc_record", "explicit_wsdc", (
+            "WSDC's record of this final, the page's one row of exactly its name (%s, %s)" if by_name else
+            "WSDC's record in this final slot (%s, %s); names: %s") % ((w["raw_name"], w["place"]) + (() if by_name else (relation,))))
         if II.is_wscid(old_id):
             II.add_alternative(info, old_id, "page_resolved_id", "the page's name resolved to this id", w["identity"])
         II.carry_alternatives(old_info, info, w["identity"])
@@ -493,6 +507,43 @@ def merge_same_slot(rows):
         drop.add(id(w))
     rows[:] = [r for r in rows if id(r) not in drop]
     return len(drop)
+
+
+def spread_in_competition(rows):
+    """A name WSDC's record settles in a final (wsdc_record, [134]/[165]; wsdc_placing, [111])
+    is the same dancer in that competition's earlier rounds: its ambiguous rows ([159])
+    at the same event, source, division and role take the final's id ([165]; Todd: Go
+    West Swingfest 2026's james knight -- only ambiguous names). Only when the name has
+    one row in each round there and the final gives it one id. In place; returns how
+    many rows took an id."""
+    from dancer_identity import norm_name
+    key = lambda r: (r["event_edition_id"], r["source"], r["division"], r["role"], norm_name(r["raw_name"] or ""))
+    settled, seen = defaultdict(set), Counter()
+    for r in rows:
+        if not r["source"] or not r["division"] or _hidden(r["raw_name"]):
+            continue
+        seen[key(r) + (r["round"],)] += 1
+        info = r["row_info"].get("identity", {})
+        if r["round"] == "final" and II.is_wscid(r["identity"]) and info.get("basis") == "explicit_wsdc" \
+                and info.get("method") in ("wsdc_record", "wsdc_placing"):
+            settled[key(r)].add(r["identity"])
+    n = 0
+    for r in rows:
+        if not r["source"] or r["round"] == "final" or _hidden(r["raw_name"]):
+            continue
+        old = r["identity"]
+        if not old.startswith("ambiguous:"):
+            continue
+        k = key(r)
+        ids = settled.get(k)
+        if not ids or len(ids) != 1 or seen[k + (r["round"],)] != 1 or old in ids:
+            continue
+        w = next(iter(ids))
+        info = II.new("same_competition", "inferred", "the same name's final in this competition is WSDC's record of %s" % w)
+        II.carry_alternatives(r["row_info"]["identity"], info, w)
+        r["identity"], r["row_info"]["identity"] = w, info
+        n += 1
+    return n
 
 
 def same_slot_alternatives(rows):
@@ -813,8 +864,11 @@ def main():
           % n_hidden, flush=True)
     n_loose = merge_loose_ends(merged_out)
     n_merged_slot = merge_same_slot(merged_out)
-    print("  WSDC records merged into the page's row in the same final slot (DECISIONS.md [134]): %d"
+    print("  WSDC records merged into the page's row in the same final slot, or its ambiguous row of exactly its name (DECISIONS.md [134]/[165]): %d"
           % n_merged_slot, flush=True)
+    n_spread = spread_in_competition(merged_out)
+    print("  earlier-round ambiguous rows of a name WSDC settles in the final, given its id (DECISIONS.md [165]): %d"
+          % n_spread, flush=True)
     n_same_slot = same_slot_alternatives(merged_out)
     print("  rows given a same-slot alternative (WSDC record vs the page's row, DECISIONS.md [133]): %d"
           % n_same_slot, flush=True)
@@ -852,6 +906,12 @@ def main():
     n_wsdc_couples = wsdc_couple_keys(merged_out)
     print("  WSDC-only couples given a couple_key (DECISIONS.md [134]): %d" % n_wsdc_couples, flush=True)
     for r in merged_out:
+        info = r["row_info"].get("identity", {})
+        if info.get("basis") == "explicit_wsdc":  # a printed id WSDC's own record of this result overrules ([163])
+            for alt in info.get("alternatives", ()):
+                for x in alt["reasons"]:
+                    if x["reason"] == "printed_id_differs":
+                        x["detail"] = II.printed_id_note(alt["wscid"], r["identity"], wsdc_names, wsdc_confirms=True)
         r["row_info"] = II.dumps(r["row_info"])
     catalog.save("merged_results", [{k: r.get(k) for k in merged_columns} for r in merged_out])
 

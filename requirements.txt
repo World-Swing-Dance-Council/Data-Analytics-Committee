@@ -1,0 +1,9 @@
+# The pipeline and the lookup app (Python 3.11): pip install -r requirements.txt
+duckdb==1.5.5
+pyarrow==24.0.0
+pdfplumber==0.11.10        # danceconvention round scoresheet PDFs
+requests==2.31.0
+flask==3.1.3               # the lookup app
+markupsafe==2.1.3
+numbers-parser==4.19.0     # WSDC results forms (.numbers), scoring-software extraction only
+python-calamine==0.8.2     # WSDC results forms (.xlsx/.xls), scoring-software extraction only

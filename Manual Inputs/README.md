@@ -1,0 +1,13 @@
+# Manual Inputs
+
+Files the pipeline reads that people maintain by hand. They're versioned here
+with the code, so every change is reviewed and committed like code. Everything
+else the pipeline reads is scraped or generated into the data folder
+(`DATA_ROOT` in `config.py`).
+
+| File | Read by | What to edit |
+|---|---|---|
+| `confirmed_name_changes.csv` | `03_primary/crosswalks/dancer_identity.py`, `03_primary/merge/calculated_fields.py` | Decisions on whether a scraped name is a WSDC dancer: fill in `decision` with `same person` or `different people`, and a `note` saying who decided and why (DECISIONS.md [143]/[166]). `calculated_fields.py` appends new name/id pairs worth a decision with `decision` blank -- review the diff, decide, commit. A blank decision does nothing. |
+| `known_uuids.txt` | `01_raw/wdr_discover.py` | worlddanceregistry event UUIDs the automatic discovery can't find: one per line, with a `#` comment naming the event and where the UUID came from (DECISIONS.md [61]). |
+
+After editing, rerun the pipeline from the stage that reads the file.

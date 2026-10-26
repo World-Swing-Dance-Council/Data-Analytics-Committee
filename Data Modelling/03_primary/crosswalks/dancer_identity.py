@@ -109,13 +109,15 @@ SUPERMAJORITY_MIN_VOTES = 5
 
 # Name checks on printed-id and triangulation votes (DECISIONS.md [126]/[127]):
 # a vote only stands when the scraped name could be that WSDC dancer's name --
-# see name_relation(). Nicknames come from carltonnorthern/nicknames, cached in
-# the data folder (not the repo); confirmed decisions Todd makes about the rest
-# live in CONFIRMED_PATH, in the repo beside this file -- they're hand-made, so
-# they're versioned with the code ([166]); calculated_fields.py appends new pairs.
+# see name_relation(). Nicknames come from carltonnorthern/nicknames, refreshed
+# into the data folder at the start of every run (refresh_nicknames(), [166]);
+# confirmed decisions Todd makes about the rest live in CONFIRMED_PATH, in the
+# repo's "Manual Inputs" folder -- hand-made, so versioned with the code ([166]);
+# calculated_fields.py appends new pairs.
 NICKNAMES_URL = "https://raw.githubusercontent.com/carltonnorthern/nicknames/master/names.csv"
 NICKNAMES_PATH = os.path.join(config.dest_dir("01_raw", "reference"), "nicknames.csv")
-CONFIRMED_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "confirmed_name_changes.csv")
+MANUAL_INPUTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "Manual Inputs")
+CONFIRMED_PATH = os.path.normpath(os.path.join(MANUAL_INPUTS, "confirmed_name_changes.csv"))
 CONFIRMED_COLUMNS = ["scraped_name", "wscid", "wsdc_name", "decision", "note"]  # decision: "same person" / "different people"
 
 # Every WSDC-recognized division this project's four scraped sources ever
@@ -539,21 +541,35 @@ def name_matches(name, wsdc_name):
     return len(a) >= 2 and len(b) >= 2 and ((a[0] == b[0] and a[-1] == b[-1]) or (a[0] == b[-1] and a[-1] == b[0]))
 
 
+def refresh_nicknames():
+    """Download the nickname list afresh into the data folder ([166]): run at the start
+    of every dancer_identity.py run, and on first use when there's no copy yet. A failed
+    download keeps the copy there is; with none, nicknames don't match (said so)."""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(NICKNAMES_URL, timeout=30) as resp:
+            data = resp.read()
+        if not data.startswith(b"name1,") and b"," not in data[:200]:
+            raise ValueError("not the nickname list")
+        tmp = NICKNAMES_PATH + ".tmp"
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, NICKNAMES_PATH)
+        return True
+    except Exception as ex:
+        have = os.path.exists(NICKNAMES_PATH)
+        print("  nickname list not refreshed (%s) -- %s" % (
+            type(ex).__name__, "using the copy from the last run" if have else "nicknames won't match"), flush=True)
+        return False
+
+
 def load_nicknames():
     """first name -> every name it's a nickname of or has as a nickname
     ("betty" -> {"elizabeth", ...}, "elizabeth" -> {"betty", "beth", ...}).
     Downloaded once into the data folder; empty (no nickname matching) if that
     fails."""
-    if not os.path.exists(NICKNAMES_PATH):
-        import urllib.request
-        try:
-            with urllib.request.urlopen(NICKNAMES_URL, timeout=30) as resp:
-                data = resp.read()
-            with open(NICKNAMES_PATH, "wb") as f:
-                f.write(data)
-        except Exception as ex:
-            print("  nickname list unavailable (%s) -- nicknames won't match" % type(ex).__name__, flush=True)
-            return {}
+    if not os.path.exists(NICKNAMES_PATH) and not refresh_nicknames():
+        return {}
     groups = defaultdict(set)
     with open(NICKNAMES_PATH, encoding="utf-8") as f:
         next(f, None)
@@ -981,6 +997,8 @@ def contradicted_sd_ids(rows, crosswalk, wsdc_slots):
 
 
 def main():
+    print("refreshing the nickname list...", flush=True)
+    refresh_nicknames()
     print("building WSDC dancer list + placement slot index...", flush=True)
     dancers = build_wsdc_dancers()
     dancer_names = {v: k for k, v in dancers.items()}  # last-writer wins; fine for method 3 only

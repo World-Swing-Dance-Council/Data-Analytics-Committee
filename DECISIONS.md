@@ -5595,10 +5595,21 @@ WSDC-only). Not spread to other competitions at the event (Go West's Novice
 Strictly james knight stays ambiguous). Points unchanged; WSDC-only rows
 134,754 -> 134,734.
 
-**[166]** 2026-10-25 — **`confirmed_name_changes.csv` lives in the repo.** Todd:
-it needs to be versioned -- it's his hand-made identity decisions (same person /
-different people, [143]), not pipeline output, and it lived only in the data
-folder. Now `Data Modelling/03_primary/crosswalks/confirmed_name_changes.csv`,
-beside `dancer_identity.py` (`CONFIRMED_PATH`); `calculated_fields.py` still
-appends new name/id pairs to decide there, which now show up as a git diff to
-review and commit. The data folder's old copy is renamed "(moved to repo)".
+**[166]** 2026-10-25 — **Hand-maintained inputs live in the repo's `Manual
+Inputs/` folder; a fresh clone can set itself up.** Todd: `confirmed_name_changes.csv`
+needs to be versioned -- it's his hand-made identity decisions (same person /
+different people, [143]), and it lived only in the data folder -- and any file
+that needs manual updates belongs in one folder. `Manual Inputs/` (with a README)
+now holds `confirmed_name_changes.csv` (read by `dancer_identity.py`;
+`calculated_fields.py` appends new pairs to decide, now a git diff to review) and
+`known_uuids.txt` (worlddanceregistry events discovery can't find, [61]; was in
+`01_raw/`). The data folder's old copy is deleted. Asked what else would stop the
+pipeline running on another machine: `config.py` is gitignored with no template
+-- now `config.example.py` to copy -- and there was no package list -- now a
+top-level `requirements.txt`, pinned to the versions in use. The nickname list
+(carltonnorthern/nicknames, [126]) was downloaded once and never refreshed, and a
+failed first download silently turned nickname matching off: Todd wants it part
+of the pipeline, so `refresh_nicknames()` downloads it afresh at the start of
+every `dancer_identity.py` run (a failed download keeps the last copy, and says
+so). The raw scrape caches stay in the data folder (about 1.3 GB, rebuilt by the
+scrapers).

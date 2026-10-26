@@ -82,7 +82,8 @@ import sys
 import unicodedata
 from collections import Counter, defaultdict
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))  # the repo root: config.py
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))  # Data Modelling: catalog.py
 import config  # noqa: E402
 import catalog  # noqa: E402
 
@@ -112,11 +113,11 @@ SUPERMAJORITY_MIN_VOTES = 5
 # see name_relation(). Nicknames come from carltonnorthern/nicknames, refreshed
 # into the data folder at the start of every run (refresh_nicknames(), [166]);
 # confirmed decisions Todd makes about the rest live in CONFIRMED_PATH, in the
-# repo's "Manual Inputs" folder -- hand-made, so versioned with the code ([166]);
+# "Data Modelling/Manual Inputs" folder -- hand-made, so versioned with the code ([166]);
 # calculated_fields.py appends new pairs.
 NICKNAMES_URL = "https://raw.githubusercontent.com/carltonnorthern/nicknames/master/names.csv"
 NICKNAMES_PATH = os.path.join(config.dest_dir("01_raw", "reference"), "nicknames.csv")
-MANUAL_INPUTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "Manual Inputs")
+MANUAL_INPUTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "Manual Inputs")
 CONFIRMED_PATH = os.path.normpath(os.path.join(MANUAL_INPUTS, "confirmed_name_changes.csv"))
 CONFIRMED_COLUMNS = ["scraped_name", "wscid", "wsdc_name", "decision", "note"]  # decision: "same person" / "different people"
 

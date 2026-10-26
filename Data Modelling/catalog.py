@@ -40,7 +40,9 @@ import pyarrow.compute as pc
 import pyarrow.csv as pacsv
 import pyarrow.parquet as pq
 
-import config
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))  # config.py, at the repo root
+import config  # noqa: E402
 
 STR = pa.string()
 INT = pa.int64()

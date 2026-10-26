@@ -10,7 +10,7 @@ The source data used in this repo are either from a "1020 - Data Analytics Commi
 2. Copy `config.example.py` to `config.py` and set the two paths below. `config.py` is gitignored, so your paths stay unique to you.
 3. Run the pipeline stages in order (see "Pipeline stages"). The first run scrapes every source into `DATA_ROOT`, which takes hours; later runs reuse that cache.
 
-Hand-maintained inputs -- identity decisions, extra worlddanceregistry events -- live in the repo's **`Manual Inputs/`** folder (see its README), versioned with the code. Everything else is scraped or generated into `DATA_ROOT`; the nickname list (`carltonnorthern/nicknames`) is downloaded afresh at the start of each `dancer_identity.py` run.
+Hand-maintained inputs -- identity decisions, extra worlddanceregistry events -- live in **`Data Modelling/Manual Inputs/`** (see its README), versioned with the code. Everything else is scraped or generated into `DATA_ROOT`; the nickname list (`carltonnorthern/nicknames`) is downloaded afresh at the start of each `dancer_identity.py` run.
 
 # Required Configuration
 
@@ -61,7 +61,7 @@ Every stage's data quality output (rejections, unmatched lists, conflicts) is wr
 
 ## Data catalog and types
 
-Every dataset from `02_intermediate` onward is declared in **`catalog.py`**
+Every dataset from `02_intermediate` onward is declared in **`Data Modelling/catalog.py`**
 (repo root) — its location and the type of every column, one source of
 truth, in the spirit of Kedro's `catalog.yml` ([82]). Following Kedro's
 layer convention, `01_raw` holds source data exactly as fetched, values are
@@ -79,7 +79,7 @@ nothing downstream casts again:
 - `catalog.save()` validates every column against its declared type and
   fails the stage that produced a bad value; `catalog.load()` /
   `catalog.load_df()` read a dataset back typed. Column types are listed
-  in `schemas.md`.
+  in `Data Modelling/schemas.md`.
 - Needs `pyarrow` (`pip install pyarrow`).
 
 ## Data sources
@@ -153,7 +153,7 @@ disambiguation within it.
 ### World Dance Registry (scores.worlddanceregistry.com)
 - No sitemap, no search. Discovery unions four weak channels: Wayback
   Machine CDX, Common Crawl, grepping other sources' cached HTML for
-  stray links, and a manual escape-hatch file (`Manual Inputs/known_uuids.txt`).
+  stray links, and a manual escape-hatch file (`Data Modelling/Manual Inputs/known_uuids.txt`).
   Smallest source by far.
 - Prelim judge marks are point values (10 / 4.5 / 4.3 / 4.2 / 0), mapped
   to the Y/A1/A2/A3/N vocabulary the other sources use, for consistency —

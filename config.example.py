@@ -1,6 +1,10 @@
 """
-Copy this file to config.py (gitignored) and edit the two settings below to
-determine where data is read from and written to. See the readme.md for more
+1. Duplicate and rename this file to config.py
+
+2. Set the file to be gitignored (IMPORTANT: do not commit your config.py to the repo, it will contain
+local paths that are specific to your machine)
+
+3. Edit the two settings below to determine where data is read from and written to. See the readme.md for more
 details on how to set this up.
 """
 import os

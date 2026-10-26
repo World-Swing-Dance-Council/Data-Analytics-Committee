@@ -23,7 +23,8 @@ import shutil
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "..", ".."))
+sys.path.insert(0, os.path.join(HERE, "..", "..", ".."))  # the repo root: config.py
+sys.path.insert(0, os.path.join(HERE, "..", ".."))  # Data Modelling: catalog.py
 import config  # noqa: E402
 import catalog  # noqa: E402
 

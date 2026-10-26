@@ -98,7 +98,8 @@ def find_data(name, required=False):
             if os.path.exists(p):
                 return p
     try:  # inside the repo: the pipeline's outputs
-        sys.path.insert(0, os.path.join(HERE, "..", "..", "..", ".."))
+        sys.path.insert(0, os.path.join(HERE, "..", "..", "..", ".."))  # the repo root: config.py
+        sys.path.insert(0, os.path.join(HERE, "..", "..", ".."))  # Data Modelling: catalog.py
         import catalog
         if catalog.exists(name):
             return catalog.path(name)
@@ -1189,12 +1190,12 @@ COMPETITION_BODY = """
   </table>
   {% endif %}
   <details><summary>Full rows from results ({{ rnd.rows|length }})</summary>
+    <details class="nested"><summary>SQL</summary><pre>{{ rnd.sql }}</pre></details>
     <div class="wide"><table>
       <tr>{% for col in rnd.cols %}<th>{{ col }}</th>{% endfor %}</tr>
       {% for r in rnd.rows %}<tr>{% for v in r._full %}<td>{{ "" if v is none else v }}</td>{% endfor %}</tr>{% endfor %}
     </table></div>
   </details>
-  <details><summary>SQL</summary><pre>{{ rnd.sql }}</pre></details>
 {% endfor %}
 {% if wsdc %}
   <h3>WSDC's record: {{ wsdc_division }} final</h3>
@@ -1336,6 +1337,7 @@ LAYOUT = """
   .wide th { position: static; }
   details { margin-bottom: 14px; font-size: 13px; }
   details > summary { cursor: pointer; color: var(--muted); }
+  details.nested { margin: 8px 0 10px 14px; }  /* the SQL, inside "Full rows from results", above its table */
   details.section { font-size: 14px; }
   pre { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 12px; overflow-x: auto; font-size: 12px; }
 

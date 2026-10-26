@@ -6,9 +6,9 @@ them (DECISIONS.md [49], which split what used to be one file,
 Modelling/merge_sources.py, into these three; [72] later added
 calculated_fields.py as a fourth).
 
-Loaders read typed data through the catalog (catalog.py at the repo root,
-DECISIONS.md [82]) -- callers must have the repo root on sys.path, as every
-pipeline script already does for config.py.
+Loaders read typed data through the catalog (Data Modelling/catalog.py,
+DECISIONS.md [82]) -- callers must have Data Modelling on sys.path, as every
+pipeline script that reads the catalog already does.
 """
 import catalog
 

@@ -5612,4 +5612,15 @@ failed first download silently turned nickname matching off: Todd wants it part
 of the pipeline, so `refresh_nicknames()` downloads it afresh at the start of
 every `dancer_identity.py` run (a failed download keeps the last copy, and says
 so). The raw scrape caches stay in the data folder (about 1.3 GB, rebuilt by the
-scrapers).
+scrapers). Todd, after: the folder sits in `Data Modelling/Manual Inputs/`, with the
+code that reads it.
+
+**[167]** 2026-10-26 — **`catalog.py` and `schemas.md` live in `Data Modelling/`.**
+Todd: they belong with the pipeline they describe; the repo root keeps the
+project-level files (readme, `config.py`, `requirements.txt`, DECISIONS).
+Every script that reads the catalog now puts `Data Modelling/` on `sys.path`
+beside the repo root (still needed for `config.py`, which each person edits at
+setup and stays at the root); `catalog.py` adds the root itself for `config`;
+`readme.ipynb` and the Analysis notebooks add both. Checked: every pipeline
+script loads, the lookup app finds `results` through the catalog, and
+`readme.ipynb` runs end to end.

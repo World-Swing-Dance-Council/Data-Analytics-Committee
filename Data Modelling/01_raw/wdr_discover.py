@@ -20,7 +20,7 @@ channels, each of which finds a different subset of event UUIDs:
      cross-post results across platforms, so this greps the HTML already
      harvested by the eepro/danceconvention/scoringdance scrapers (under
      the shared data destination) for stray worlddanceregistry.com links.
-  4. known_uuids.txt (the repo's "Manual Inputs" folder -- not the
+  4. known_uuids.txt (the "Data Modelling/Manual Inputs" folder -- not the
      DATA-side 01_raw/worlddanceregistry/ raw cache) --
      a plain manual escape hatch. One UUID per line (# comments allowed).
      Paste in anything you find by hand that the automated channels missed.
@@ -52,7 +52,7 @@ UA = "data-analytics-committee-research/1.0 (contact: t2coulth@gmail.com)"
 BASE = "https://scores.worlddanceregistry.com"
 DEST = config.dest_dir("01_raw", "worlddanceregistry")
 EVENTS = os.path.join(DEST, "events.csv")
-KNOWN_UUIDS_FILE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
+KNOWN_UUIDS_FILE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
                                                  "Manual Inputs", "known_uuids.txt"))  # hand-maintained ([166])
 
 # WDR event UUIDs are version 1 with a shared node id -- the discriminator

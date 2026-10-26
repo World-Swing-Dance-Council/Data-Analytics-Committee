@@ -187,7 +187,7 @@ FLAG_RULES = [
      "regexp_extract(row_info, 'The page printed WSDC id (.*?)\\. The row uses', 1)"),
 ]
 CON.execute("""CREATE TABLE flagged AS
-    SELECT * EXCLUDE (_page_final, _page_cb, _in_next), list_filter([%s], x -> x IS NOT NULL) AS flags FROM (
+    SELECT * EXCLUDE (_page_final, _page_cb, _in_next), list_filter([%s], lambda x: x IS NOT NULL) AS flags FROM (
         SELECT r.*, COALESCE(round = 'final' AND wsdc_division IS NOT NULL AND bool_or(source IS NOT NULL AND raw_division IS NOT NULL)
                   OVER (PARTITION BY event_edition_id, wsdc_division, round), false) AS _page_final,  -- a final with a page
                json_extract_string(row_info, '$.result.page_callback') AS _page_cb,

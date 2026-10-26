@@ -1,5 +1,7 @@
 # Decisions
 
+Breadcrumbs left for the bots.
+
 Append-only log of choices made in this repo and why. Entries are never
 renumbered or deleted; superseding an old decision means writing a new
 entry that names the one it replaces.
@@ -5624,3 +5626,21 @@ setup and stays at the root); `catalog.py` adds the root itself for `config`;
 `readme.ipynb` and the Analysis notebooks add both. Checked: every pipeline
 script loads, the lookup app finds `results` through the catalog, and
 `readme.ipynb` runs end to end.
+
+**[168]** 2026-10-26 — **Near-miss aliases go to Todd's decision list; the
+lookup app finds a dancer by an alias.** Todd asked where `wsdc_aliases` is made
+and whether it's used before the app. `dancer_identity.py` writes it as a review
+table: the alias decisions themselves ([135]) already reach every row through
+`dancer_aliases`, and only the lookup app read the table ("Also competes as").
+Two uses added. (1) `calculated_fields.py`'s `append_alias_candidates()` adds the
+names the alias rule rejected, or that lost a tie-break, to
+`confirmed_name_changes.csv` for a decision -- on 2+ independent events, the bar
+[143] uses, skipping "not a WSDC id" (no dancer) and names Todd has decided.
+Most of the 233 near misses rest on one event (typos, couples listed the other
+way round); of the 8 that qualify, 3 were in the list already, and 5 are added:
+therese andersson / Therése Aurén, tina berggren / Tina Kronberg, ada luca / Ada
+Zeira, mariya kuricheva / Mariya Berezina -- likely surname changes, the
+"both names in one competition" shape Elena Afonasova had ([166]) -- and chris
+pugmire / Ani Fuller. (2) The lookup app's search also matches a dancer's
+aliases, exact and typo-tolerant, and says which: "WSDC 16633 · also competes
+as Elena Afonasova".

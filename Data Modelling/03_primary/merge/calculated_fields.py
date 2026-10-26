@@ -220,6 +220,9 @@ def main():
     n_new = append_name_candidates(review)
     print("  confirmed_name_changes.csv: %d new name/id pairs to decide appended (DECISIONS.md [143])" % n_new,
           flush=True)
+    n_alias = append_alias_candidates(results)
+    print("  confirmed_name_changes.csv: %d near-miss aliases to decide appended (DECISIONS.md [168])" % n_alias,
+          flush=True)
     print("  identity_review: %d rows whose row_info.identity names other ids, %d identities"
           % (len(review), len({r["identity"] for r in review})), flush=True)
 
@@ -298,6 +301,60 @@ def append_name_candidates(review):
                 "n_events": len(v["events"]), "rows": v["rows"],
                 "scraped_name_years": "%d-%d" % (min(v["years"]), max(v["years"])) if v["years"] else "",
                 "wsdc_name_years": "%d-%d" % tuple(wy) if wy else ""})
+    return len(new)
+
+
+ALIAS_SKIP = ("rejected: not a WSDC id", "rejected: confirmed different people")  # no dancer, or decided
+
+
+def append_alias_candidates(results):
+    """Adds to confirmed_name_changes.csv the near-miss aliases worth a decision
+    (DECISIONS.md [168]): names dancer_identity.py's alias rule ([135]) rejected or
+    that lost a tie-break -- wsdc_aliases -- on 2+ independent events, the same bar as
+    append_name_candidates(), unless there's no WSDC dancer to decide about or Todd
+    has decided. "Both names in one competition" is the usual reason: a surname
+    change listed both ways at one event (Elena Afonasova / Yelena Fedotova, [166]
+    -- or two people). Decision blank; lines already in the file are never changed.
+    Returns how many lines it added."""
+    import csv
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "crosswalks"))
+    from dancer_identity import CONFIRMED_PATH, CONFIRMED_COLUMNS, norm_name
+    if not catalog.exists("wsdc_aliases"):
+        return 0
+    have = set()
+    if os.path.exists(CONFIRMED_PATH):
+        with open(CONFIRMED_PATH, encoding="utf-8", newline="") as f:
+            have = {(norm_name(r.get("scraped_name") or ""), (r.get("wscid") or "").strip()) for r in csv.DictReader(f)}
+    rows = Counter(norm_name(r["competitor_name"] or "") for r in results if r.get("source"))
+    years = {}
+    for p in catalog.load("wsdc_placements"):
+        y = years.setdefault(p["wscid"], [p["event_date"].year, p["event_date"].year])
+        y[0], y[1] = min(y[0], p["event_date"].year), max(y[1], p["event_date"].year)
+    new = [a for a in catalog.load("wsdc_aliases")
+           if a["status"] != "alias" and not a["status"].startswith(ALIAS_SKIP) and (a["n_events"] or 0) >= 2
+           and (a["alias"], str(a["wscid"])) not in have]
+    if not new:
+        return 0
+    with open(CONFIRMED_PATH, encoding="utf-8", newline="") as f:
+        header = next(csv.reader(f), None) or CONFIRMED_COLUMNS
+    with open(CONFIRMED_PATH, "rb") as f:
+        f.seek(0, 2)
+        size = f.tell()
+        f.seek(max(size - 1, 0))
+        ends_with_newline = size == 0 or f.read(1) == b"\n"
+    today = datetime.date.today().isoformat()
+    with open(CONFIRMED_PATH, "a", encoding="utf-8", newline="") as f:
+        if not ends_with_newline:
+            f.write("\r\n")
+        w = csv.DictWriter(f, fieldnames=header, lineterminator="\r\n", extrasaction="ignore")
+        for a in sorted(new, key=lambda a: (-a["n_events"], a["alias"])):
+            w.writerow({
+                "scraped_name": a["alias"], "wscid": a["wscid"], "wsdc_name": a["wsdc_name"], "decision": "",
+                "note": "added by the pipeline %s: a near-miss alias (%s) -- %d events, %d WSDC-backed, %d with the id printed"
+                        % (today, a["status"], a["n_events"], a["n_wsdc_backed"] or 0, a["n_printed"] or 0),
+                "n_events": a["n_events"], "rows": rows.get(a["alias"], 0),
+                "scraped_name_years": "%s-%s" % (a["first_year"], a["last_year"]) if a["first_year"] else "",
+                "wsdc_name_years": "%d-%d" % tuple(years[str(a["wscid"])]) if str(a["wscid"]) in years else ""})
     return len(new)
 
 

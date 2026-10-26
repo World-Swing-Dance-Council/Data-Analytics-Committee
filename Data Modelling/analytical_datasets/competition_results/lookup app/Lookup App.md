@@ -55,7 +55,7 @@ Other options:
 |---|---|---|
 | `results.parquet` (or `results.csv`) | Yes | Everything |
 | `wsdc_dancers.parquet` | No | Searching every WSDC dancer by their registered name. Without it, names come from the results. |
-| `wsdc_aliases.csv` | No | The "Aliases" line on a dancer's page: other names a dancer competes under. |
+| `wsdc_aliases.csv` | No | Other names a dancer competes under: the "Also competes as" line on their page, and search by those names too. |
 | `wsdc_logo.png` | No | The WSDC logo at the top left of every page. |
 
 When a new export arrives, replace the files and restart the app.

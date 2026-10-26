@@ -372,6 +372,9 @@ for a in load("wsdc_aliases"):
     if a.get("status") == "alias":
         a["wscid"] = str(a["wscid"])
         WSDC_ALIASES.setdefault(a["wscid"], []).append(a)
+# search finds a dancer by an alias too -- a maiden or married name ([168])
+for _d in DANCERS:
+    _d["aliases"] = [a["alias"].lower() for a in WSDC_ALIASES.get(_d["id"], ()) if a["alias"].lower() != _d["name_lower"]]
 
 
 def _prefix_index(items):
@@ -379,15 +382,19 @@ def _prefix_index(items):
     names that share a word start with the query, not all ~48k."""
     idx = {}
     for x in items:
-        for w in x["name_lower"].split():
+        for w in {w for n in [x["name_lower"]] + x.get("aliases", []) for w in n.split()}:
             idx.setdefault(w[:2], []).append(x)
     return idx
 
 
+def _names(x):
+    return [x["name_lower"]] + x.get("aliases", [])
+
+
 def _exact(items, q):
-    """Every word of `q` in the name, in any order."""
+    """Every word of `q` in the name -- or in one alias -- in any order."""
     tokens = q.split()
-    return [x for x in items if all(t in x["name_lower"] for t in tokens)]
+    return [x for x in items if any(all(t in n for t in tokens) for n in _names(x))]
 
 
 def _fuzzy(index, q, limit):
@@ -396,11 +403,13 @@ def _fuzzy(index, q, limit):
     cands = {id(x): x for t in q.split() for x in index.get(t[:2], [])}
     scored = []
     for x in cands.values():
-        sm = difflib.SequenceMatcher(None, q, x["name_lower"])
-        if sm.real_quick_ratio() >= 0.6 and sm.quick_ratio() >= 0.6:
-            r = sm.ratio()
-            if r >= 0.6:
-                scored.append((r, x))
+        best = 0
+        for n in _names(x):
+            sm = difflib.SequenceMatcher(None, q, n)
+            if sm.real_quick_ratio() >= 0.6 and sm.quick_ratio() >= 0.6:
+                best = max(best, sm.ratio())
+        if best >= 0.6:
+            scored.append((best, x))
     scored.sort(key=lambda t: -t[0])
     return [x for _, x in scored[:limit]]
 
@@ -423,6 +432,17 @@ def search(q, limit=8):
     return [("event", e) for e in events[:limit]] + [("dancer", d) for d in dancers[:limit]]
 
 
+def dancer_detail(x, q):
+    """A dancer suggestion's detail, and the alias it matched when the query isn't in their name."""
+    tokens = q.strip().lower().split()
+    if tokens and not all(t in x["name_lower"] for t in tokens):
+        hit = next((n for n in x.get("aliases", []) if all(t in n for t in tokens)), None) or next(
+            (n for n in x.get("aliases", []) if difflib.SequenceMatcher(None, q.strip().lower(), n).ratio() >= 0.6), None)
+        if hit:
+            return "%s · also competes as %s" % (x["detail"], hit.title())
+    return x["detail"]
+
+
 @app.route("/api/search")
 def api_search():
     out = []
@@ -431,7 +451,7 @@ def api_search():
             out.append({"kind": "event", "label": x["name"], "detail": "%s · %s" % (x["date"], x["sources"]),
                         "url": url_for("event", id=x["id"])})
         else:
-            out.append({"kind": "dancer", "label": x["name"], "detail": x["detail"],
+            out.append({"kind": "dancer", "label": x["name"], "detail": dancer_detail(x, request.args.get("q", "")),
                         "url": url_for("dancer", id=x["id"])})
     return jsonify(out)
 

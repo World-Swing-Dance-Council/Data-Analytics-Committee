@@ -5644,3 +5644,13 @@ Zeira, mariya kuricheva / Mariya Berezina -- likely surname changes, the
 pugmire / Ani Fuller. (2) The lookup app's search also matches a dancer's
 aliases, exact and typo-tolerant, and says which: "WSDC 16633 · also competes
 as Elena Afonasova".
+
+**[169]** 2026-10-26 — **`export.py` uploads the Analytical Datasets to the
+shared Drive when `config.py` names it.** Todd: optionally, the pipeline should
+publish to the committee's Drive. After writing the export, `publish_to_drive()`
+makes `<WSDC_SHARED_DRIVE>/Analytical Datasets/Competition Results/` match it --
+copying new or changed files, removing ones the export no longer has (in that
+folder only) -- and Google Drive's sync carries it to the committee.
+`--no-drive` skips it; no shared Drive configured (or not found), nothing is
+uploaded. `WSDC_SHARED_DRIVE` was documented as read-only; `config.example.py`
+now says the export writes there too.

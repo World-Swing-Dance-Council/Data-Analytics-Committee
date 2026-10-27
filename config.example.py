@@ -17,7 +17,8 @@ DATA_ROOT = "~/Desktop/Data"
 
 # Local sync of the WSDC's own "1020 - Data Analytics Committe" shared
 # Google Drive folder. Leave as None if you don't have that Drive
-# shortcut set up. This is only used for reading source data, never writing to it.
+# shortcut set up. Source data is read from it, and export.py uploads the
+# Analytical Datasets to its "Analytical Datasets" folder (skip with --no-drive).
 # e.g. "~/Library/CloudStorage/GoogleDrive-you@example.com/.shortcut-targets-by-id/<id>/1020 - Data Analytics Committe"
 WSDC_SHARED_DRIVE = None
 
@@ -35,7 +36,7 @@ def dest_dir(*parts):
 
 def wsdc_shared_drive():
     """Path to the local sync of the WSDC's shared Drive folder, or None
-    if WSDC_SHARED_DRIVE above is left unset. Read-only source data --
-    unlike dest_dir(), this never creates the directory; it's expected to
-    already exist via Google Drive's own sync."""
+    if WSDC_SHARED_DRIVE above is left unset. Source data is read from it and
+    export.py publishes the Analytical Datasets to it; unlike dest_dir(), this
+    never creates the directory -- it's expected to exist via Google Drive's sync."""
     return os.path.expanduser(WSDC_SHARED_DRIVE) if WSDC_SHARED_DRIVE else None

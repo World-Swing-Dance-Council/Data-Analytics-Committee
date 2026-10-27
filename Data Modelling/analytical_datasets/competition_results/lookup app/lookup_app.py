@@ -1239,6 +1239,9 @@ LAYOUT = """
 <title>{{ (title ~ " · ") if title }}WSDC Lookup</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Josefin+Sans:wght@300&display=swap">
+<script>  /* the theme chosen with the header toggle, remembered in this browser; else the computer's */
+  try { var t = localStorage.getItem("lookupTheme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
 <style>
   :root {
     --bg: #f5f6f8; --surface: #ffffff; --surface-2: #f8f9fb; --text: #0f172a; --muted: #64748b;
@@ -1246,18 +1249,27 @@ LAYOUT = """
     --lead: #0f8f86; --follow: #e0705a; --switch: #8b5cf6;
     --warn: #b45309; --warn-soft: #fff6e8; --bad: #be123c; --bad-soft: #fff0f3;
     --shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 4px 16px rgba(15, 23, 42, .05);
-    --radius: 14px; --radius-sm: 8px; --logo-filter: none; --logo-ink: #000; --flag-warn: #e0a800; --flag-doubt: #d3d8e0;
+    --radius: 14px; --radius-sm: 8px; --logo-filter: none; --logo-ink: #000; --flag-bad: #c76b7c; --flag-warn: #d2ad55; --flag-doubt: #b3bac6;
     color-scheme: light;
   }
+  /* dark: the computer's setting unless the header toggle chose light; or the toggle's dark */
   @media (prefers-color-scheme: dark) {
-    :root {
+    :root:not([data-theme="light"]) {
       --bg: #0b0e14; --surface: #131722; --surface-2: #181d2a; --text: #e6e9f0; --muted: #8b93a7;
       --line: #232a38; --line-strong: #2e3647; --accent: #6ea8fe; --accent-soft: #1a2640;
-      --lead: #3cc9bb; --follow: #f3967f; --switch: #b197fc; --logo-filter: invert(1); --logo-ink: #fff; --flag-warn: #f5c542; --flag-doubt: #3d4556;
+      --lead: #3cc9bb; --follow: #f3967f; --switch: #b197fc; --logo-filter: invert(1); --logo-ink: #fff; --flag-bad: #d88d9a; --flag-warn: #d6bd78; --flag-doubt: #5f687a;
       --warn: #f2b155; --warn-soft: #2a2215; --bad: #fb7194; --bad-soft: #2b1820;
       --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 20px rgba(0, 0, 0, .25);
       color-scheme: dark;
     }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0b0e14; --surface: #131722; --surface-2: #181d2a; --text: #e6e9f0; --muted: #8b93a7;
+    --line: #232a38; --line-strong: #2e3647; --accent: #6ea8fe; --accent-soft: #1a2640;
+    --lead: #3cc9bb; --follow: #f3967f; --switch: #b197fc; --logo-filter: invert(1); --logo-ink: #fff; --flag-bad: #d88d9a; --flag-warn: #d6bd78; --flag-doubt: #5f687a;
+    --warn: #f2b155; --warn-soft: #2a2215; --bad: #fb7194; --bad-soft: #2b1820;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 20px rgba(0, 0, 0, .25);
+    color-scheme: dark;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text);
@@ -1274,6 +1286,12 @@ LAYOUT = """
     grid-template-columns: 1fr minmax(0, 560px) 1fr; gap: 20px; align-items: center; }  /* search dead centre */
   .brand { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 700; letter-spacing: -.01em; white-space: nowrap; }
   .brand:hover { text-decoration: none; }
+  .theme-toggle { justify-self: end; width: 36px; height: 36px; display: grid; place-items: center; padding: 0;
+                  border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface);
+                  color: var(--muted); cursor: pointer; }
+  .theme-toggle:hover { color: var(--text); border-color: color-mix(in srgb, var(--accent) 45%, var(--line-strong)); }
+  .theme-toggle .icon-sun, .theme-toggle.is-dark .icon-moon { display: none; }
+  .theme-toggle.is-dark .icon-sun { display: block; }
   /* the WSDC mark, and "Lookup" set to match its thin, wide-spaced capitals */
   .brand-logo { height: 30px; width: auto; display: block; filter: var(--logo-filter); }
   .brand-word { font-family: "Josefin Sans", "Futura", "Avenir Next", "Century Gothic", sans-serif; font-weight: 300;
@@ -1306,15 +1324,15 @@ LAYOUT = """
   .round-note { margin: 2px 0; font-size: 12.5px; }
   .warn { color: var(--bad); }
   .no-id { font-size: .9em; white-space: nowrap; }
-  .flag { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); margin: 0 6px; vertical-align: 0.1em; cursor: help;
-          box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 14%, transparent); }
+  .flag { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--flag-bad); margin: 0 6px; vertical-align: 0.1em; cursor: help;
+          box-shadow: 0 0 0 3px color-mix(in srgb, var(--flag-bad) 12%, transparent); }
   .tip { position: fixed; z-index: 50; max-width: 340px; padding: 9px 12px; border-radius: 9px; background: var(--surface);
          color: var(--text); border: 1px solid var(--line-strong); box-shadow: 0 8px 24px rgba(15, 23, 42, .14);
-         font-size: 13px; line-height: 1.45; white-space: pre-line; pointer-events: none; border-left: 3px solid var(--bad); }
+         font-size: 13px; line-height: 1.45; white-space: pre-line; pointer-events: none; border-left: 3px solid var(--flag-bad); }
   .tip.tip-doubt { border-left-color: var(--flag-doubt); }
   .tip.tip-warn { border-left-color: var(--flag-warn); }
   .flag:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .flag-warn { background: var(--flag-warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--flag-warn) 18%, transparent); }
+  .flag-warn { background: var(--flag-warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--flag-warn) 12%, transparent); }
   .flag-doubt { background: var(--flag-doubt); box-shadow: none; }  /* worth knowing, not serious: kept quiet */
   td.wrapcol .flag:first-child, td .flag:first-child { margin-left: 0; }
   h1 .flag { width: 9px; height: 9px; margin-left: 10px; vertical-align: 0.25em; }
@@ -1465,6 +1483,29 @@ LAYOUT = """
     <input type="text" id="q" name="q" placeholder="Search an event, a dancer or a WSDC id" {{ "autofocus" if not title }}>
     <div class="suggestions" id="suggestions"></div>
   </form>
+  <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Switch to dark mode" title="Switch to dark mode">
+    <svg class="icon-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></svg>
+    <svg class="icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+  </button>
+  <script>
+  (function () {  // light <-> dark; starts from the computer's setting until chosen
+    var btn = document.getElementById("theme-toggle"), root = document.documentElement;
+    var media = window.matchMedia("(prefers-color-scheme: dark)");
+    function current() { return root.dataset.theme || (media.matches ? "dark" : "light"); }
+    function label() {
+      var next = current() === "dark" ? "light" : "dark";
+      btn.setAttribute("aria-label", "Switch to " + next + " mode"); btn.title = "Switch to " + next + " mode";
+      btn.classList.toggle("is-dark", current() === "dark");
+    }
+    btn.addEventListener("click", function () {
+      root.dataset.theme = current() === "dark" ? "light" : "dark";
+      try { localStorage.setItem("lookupTheme", root.dataset.theme); } catch (e) {}
+      label();
+    });
+    media.addEventListener("change", label);
+    label();
+  })();
+  </script>
 </div></div>
 <main>
 <div class="crumbs" id="backbar" hidden><a href="#" id="back">&larr; Back</a></div>

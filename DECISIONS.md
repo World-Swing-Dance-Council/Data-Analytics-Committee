@@ -5654,3 +5654,19 @@ folder only) -- and Google Drive's sync carries it to the committee.
 `--no-drive` skips it; no shared Drive configured (or not found), nothing is
 uploaded. `WSDC_SHARED_DRIVE` was documented as read-only; `config.example.py`
 now says the export writes there too.
+
+**[170]** 2026-10-27 — **Todd's decisions on the one-to-one pairs; duplicate
+registrations go to the WSDC database admin.** Of the 149 blank decisions in
+`confirmed_name_changes.csv`, 56 are one name against one WSDC dancer. Claude
+suggested a decision for each from the names and years in the file (the data
+folder and the WSDC lookup weren't reachable), and Todd reviewed them: 37 same
+person (mostly surname changes and one-letter spellings; steve chen / Stevie Chen
+on Todd's call), 10 different people (chris pugmire / Ani Fuller and ani fuller /
+Chris Pugmire are a couple listed the other way round), 9 left blank (two Tony
+Nguyens, two Peter Jonssons and two Laura Thompsons, and pairs of real surnames:
+Lam/Lau, Cox/Fox, Wu/Ju). Each note starts "Todd 2026-10-27 (why)". The other 93
+blank rows are 46 names with 2-3 WSDC ids. The file can't link two ids as one
+dancer, so Todd left them blank. 31 look like one dancer registered more than
+once; Todd is asking the WSDC database admin to merge them (merge list: Claude
+Doc "WSDC duplicate registrations to merge"). Once merged, the next scrape sees
+one id and the names resolve. The other 15 are two dancers sharing a name.

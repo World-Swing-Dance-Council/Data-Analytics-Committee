@@ -2,7 +2,7 @@
 1. Make a copy of this file in the same folder, named config.py.
 
 2. Never commit config.py: it holds paths specific to your machine. It's already
-   listed in .gitignore, so git ignores it unless you force it.
+   listed in .gitignore, so git will ignore the file if it's named correctly.
 
 3. Edit the two settings below to choose where data is read from and written to.
    See readme.md for more on setting these up.

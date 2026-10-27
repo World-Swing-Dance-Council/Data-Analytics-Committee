@@ -1,11 +1,11 @@
 """
-1. Duplicate and rename this file to config.py
+1. Make a copy of this file in the same folder, named config.py.
 
-2. Set the file to be gitignored (IMPORTANT: do not commit your config.py to the repo, it will contain
-local paths that are specific to your machine)
+2. Never commit config.py: it holds paths specific to your machine. It's already
+   listed in .gitignore, so git ignores it unless you force it.
 
-3. Edit the two settings below to determine where data is read from and written to. See the readme.md for more
-details on how to set this up.
+3. Edit the two settings below to choose where data is read from and written to.
+   See readme.md for more on setting these up.
 """
 import os
 

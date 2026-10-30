@@ -282,9 +282,11 @@ def _place_words(p):
     return p
 
 
-def _why(text):
-    """A reason's detail as plain words."""
-    text = re.sub(r"the name is registered to (\d+)", lambda m: "this name is registered to " + _who(m.group(1)), text or "")
+def _why(text, identity=""):
+    """A reason's detail as plain words. "The name is registered to" the row's own id
+    says nothing on that row, so it's left out."""
+    text = re.sub(r"[;,] the name is registered to %s\b" % re.escape(identity), "", text or "") if identity else (text or "")
+    text = re.sub(r"the name is registered to (\d+)", lambda m: "this name is registered to " + _who(m.group(1)), text)
     return (text.replace("nothing alike", "the names have nothing in common")
                 .replace("first name differs", "the first names differ").replace("surname differs", "the surnames differ")
                 .replace("too little evidence", "there's too little evidence")
@@ -294,71 +296,95 @@ def _why(text):
                 .replace("; ", ", and "))
 
 
-def alternative_lines(identity, info):
-    """[(summary, line)] for a row's identity alternatives."""
-    out = []
+# the reasons a row might be another dancer, most telling first: the line's category
+ALT_ORDER = ["an unmatched WSDC finalist", "evidence dropped by the name check", "outvoted evidence",
+             "near-miss spelling", "an unmatched pair not merged", "shared name"]
+
+
+def alternative_lines(identity, info, printed=None):
+    """{other id: [(category, clause)]} for a row's identity alternatives -- every reason
+    the evidence gives for one dancer, so the tooltip names each dancer once -- and the
+    WSDC-only row's page rows that could be it, [line]. `printed`: the id the page printed
+    that has its own flag; a clause about it drops "the id the page printed pointed to them"."""
+    by_id, page_rows = OrderedDict(), []
     basis = info.get("basis")
     for alt in info.get("alternatives", ()):
         w = alt["wscid"]
         for x in alt.get("reasons", ()):
             reason, detail = x["reason"], x.get("detail") or ""
+            clause = None
             if reason == "contested_name":
                 if identity.startswith("ambiguous:") or basis == "explicit_wsdc":
                     continue
-                how = "" if detail == "a candidate for this name" else " %s point to them elsewhere." % EVIDENCE.get(detail, detail)
-                out.append(("shared name", "Another WSDC dancer has this name: %s.%s" % (_who(w), how)))
+                how = "" if detail == "a candidate for this name" else ", and %s point to them elsewhere" % (
+                    EVIDENCE.get(detail, detail).lower())
+                clause = ("shared name", "another WSDC dancer with this name%s" % how)
             elif reason == "spelling_variant":
-                out.append(("near-miss spelling", "One letter from %s's registered name. Not matched: %s."
-                            % (_who(w), _why(detail))))
+                clause = ("near-miss spelling", "one letter from their registered name, but not matched: %s" % _why(detail, identity))
             elif reason == "name_check_dropped":
                 if detail.startswith(("not a WSDC id", "confirmed different people")):
                     continue
                 m = re.match(r"^(.*) \((\w+)\)$", detail)
                 why, method = (m.group(1), m.group(2)) if m else (detail, "")
-                out.append(("evidence dropped by the name check", "%s pointed to %s, but %s."
-                            % (EVIDENCE.get(method, "Evidence"), _who(w), _why(why))))
+                if w == printed and method == "scraped_id":
+                    clause = ("evidence dropped by the name check", _why(why, identity))
+                else:
+                    clause = ("evidence dropped by the name check", "%s pointed to them, but %s"
+                              % (EVIDENCE.get(method, "evidence").lower(), _why(why, identity)))
             elif reason == "wsdc_record_same_slot":
                 m = re.match(r"^WSDC: .*, (\w+) (\S+)$", detail)
                 role, place = (m.group(1), m.group(2)) if m else ("", "")
-                out.append(("an unmatched WSDC finalist", "WSDC's record of this final has %s (%s, %s), unmatched to "
-                            "results. It could be this row."
-                            % (_who(w), role, "an unplaced finalist" if place == "F" else _place_words(place))))
+                clause = ("an unmatched WSDC finalist", "WSDC's record of this final has them (%s, %s), unmatched to "
+                          "results -- it could be this row"
+                          % (role, "an unplaced finalist" if place == "F" else _place_words(place)))
             elif reason == "scraped_row_same_slot":
                 m = re.match(r"^page: (.*), (\w+) (\S+)$", detail)
                 if m:
-                    out.append(("wsdc_only", "The page's '%s' (%s, %s) could be this record."
-                                % (m.group(1), m.group(2), _place_words(m.group(3)))))
+                    page_rows.append("The page's '%s' (%s, %s) could be this record."
+                                     % (m.group(1), m.group(2), _place_words(m.group(3))))
             elif reason == "loose_end_skipped":
                 if detail.startswith("confirmed different people"):
                     continue
                 why = re.sub(r" \([^)]*\)$", "", detail)
                 why = ("another dancer here could be WSDC's record" if why.startswith("a dancer here with a wscid")
-                       else _why(why))
-                out.append(("an unmatched pair not merged", "The final's other unmatched name is %s. Not paired: %s."
-                            % (_who(w), why)))
+                       else _why(why, identity))
+                clause = ("an unmatched pair not merged", "the final's other unmatched name, but not paired: %s" % why)
             elif reason == "outvoted":
-                out.append(("outvoted evidence", "%s pointed to %s, but most evidence points to %s."
-                            % (EVIDENCE.get(detail, detail), _who(w), _who(identity))))
-    return out
+                clause = ("outvoted evidence", "%s pointed to them, but most evidence points to %s"
+                          % (EVIDENCE.get(detail, detail).lower(), _who(identity)))
+            if clause and clause not in by_id.setdefault(w, []):
+                by_id[w].append(clause)
+    return OrderedDict((w, cs) for w, cs in by_id.items() if cs), page_rows
+
+
+def _sentence(clauses):
+    """Clauses about one dancer, joined by "; ", as one sentence's end."""
+    return "; ".join(c for _, c in clauses) + "."
 
 
 WSDC_ONLY_FLAG = next("bad|" + r[1] for r in FLAG_RULES if r[1].startswith("In WSDC's record"))
 _updates = []
+PRINTED_FLAG = re.compile(r"^(\w+)\|(The page printed a different WSDC id: (\d+)[^|]*)$")
 for rowid, ident, info, rnd, flags in CON.execute(
         "SELECT rowid, identity, row_info, round, flags FROM results WHERE row_info LIKE '%alternatives%'").fetchall():
-    lines = alternative_lines(ident or "", json.loads(info).get("identity", {}))
-    if not lines:
-        continue
     new = list(flags or [])
-    by_summary = OrderedDict()
-    for summary, line in lines:
-        by_summary.setdefault(summary, []).append(line)
-    for summary, ls in by_summary.items():
-        if summary == "wsdc_only":  # into the row's red dot: WSDC's record unmatched to results
-            if WSDC_ONLY_FLAG in new:
-                new[new.index(WSDC_ONLY_FLAG)] = "%s|%s.\n%s" % (WSDC_ONLY_FLAG, WSDC_ONLY_FLAG.split("|", 1)[1], "\n".join(ls))
+    printed = next((m for m in map(PRINTED_FLAG.match, new) if m), None)
+    by_id, page_rows = alternative_lines(ident or "", json.loads(info).get("identity", {}), printed and printed.group(3))
+    if not by_id and not page_rows:
+        continue
+    if page_rows and WSDC_ONLY_FLAG in new:  # into the row's red dot: WSDC's record unmatched to results
+        new[new.index(WSDC_ONLY_FLAG)] = "%s|%s.\n%s" % (WSDC_ONLY_FLAG, WSDC_ONLY_FLAG.split("|", 1)[1], "\n".join(page_rows))
+    groups = OrderedDict()  # category -> lines, one line per dancer
+    for w, clauses in by_id.items():
+        clauses = sorted(clauses, key=lambda c: ALT_ORDER.index(c[0]))
+        if printed and w == printed.group(3):  # the printed id's own flag says the rest about them, its name check first
+            clauses = sorted(clauses, key=lambda c: c[0] != "evidence dropped by the name check")
+            new[new.index(printed.group(0))] = "%s|%s|%s; %s" % (printed.group(1), printed.group(2), printed.group(2),
+                                                                 _sentence(clauses))
             continue
-        new.append("doubt|%s%s|%s" % (ANOTHER, summary, "\n".join(OrderedDict.fromkeys(ls))))
+        groups.setdefault(clauses[0][0], []).append("%s: %s" % (_who(w), _sentence(clauses)))
+    for category, ls in groups.items():
+        new.append("doubt|%s%s|%s" % (ANOTHER, category, "\n".join(ls)))
     if new != list(flags or []):
         _updates.append((new, rowid))
 if _updates:

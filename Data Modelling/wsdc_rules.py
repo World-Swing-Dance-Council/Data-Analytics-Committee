@@ -103,6 +103,8 @@ Usage:
     R.advancement_rule("NOV", datetime.date(2016, 6, 1))   # -> AdvancementRule(... required=15 ...)
     R.points_for(datetime.date(2019, 3, 1), tier=4, place=1)  # -> 15
     R.tier_for(datetime.date(2019, 3, 1), competitors=53)   # -> 4  (competitors in that role)
+    R.tier_from_winner(datetime.date(2019, 3, 1), points=15)  # -> 4  (the winner's points)
+    R.division_points(datetime.date(2019, 3, 1), 53, 12)     # -> 58 (all points that division pays)
 """
 import datetime
 from dataclasses import dataclass
@@ -336,6 +338,27 @@ def tier_for(on, competitors):
         if competitors >= lo and (hi is None or competitors <= hi):
             return tier
     return None
+
+
+
+def tier_from_winner(on, points):
+    """The tier a division was scored in, from its winner's points on date `on` (1st place
+    pays a different amount in each tier); None when that amount isn't in the table."""
+    p = points_period(on)
+    return {places[1]: tier for tier, places in p.tiers.items()}.get(points) if p else None
+
+
+def division_points(on, competitors, finalists):
+    """Total points a division hands out on date `on` under the table then in force: `competitors`
+    in one role (its tier) and a final of `finalists` in that role. Unplaced finalists earn the
+    period's flat `finalist` points where the table lists no place for them. Lets any table be
+    scored against real fields: division_points(...) / competitors is the points per entrant."""
+    p = points_period(on)
+    tier = tier_for(on, competitors)
+    if not p or tier is None:
+        return 0
+    flat = (p.finalist or {}).get(tier, 0)
+    return sum(p.tiers[tier].get(pl, flat if pl > 5 else 0) for pl in range(1, int(finalists) + 1))
 
 
 # ------------------------------------------------------------------ the readable summary

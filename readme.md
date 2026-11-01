@@ -55,7 +55,8 @@ paths below are relative to it.
 7. `03_primary/merge/normalize_sources.py` — normalize all 4 scraped sources into one common schema
 8. `03_primary/merge/merge_wsdc.py` — resolve cross-source conflicts, merge in WSDC as a 5th source
 9. `03_primary/merge/calculated_fields.py` — add `competition_bucket` and write the pipeline's final output, `results`
-10. `analytical_datasets/competition_results/export.py` — package `results` and the lookup app as the shareable Competition Results dataset, and upload it to the shared Drive
+10. `04_feature/level_spells.py` and `04_feature/division_fields.py` — tables for analysis: each dancer's time at each level (first point to moving up, or censored), from WSDC's records; and each scraped WSDC-pointed division's entrants, finalists and points. Both feed `Analysis/Division Progression.ipynb` ([171]/[173])
+11. `analytical_datasets/competition_results/export.py` — package `results` and the lookup app as the shareable Competition Results dataset, and upload it to the shared Drive
 
 Every stage's data quality output (rejections, unmatched lists, conflicts, review lists) is written to one folder, the data root's `Data Quality Checks/`, named with its provenance — e.g. `03_primary_merge_merge_conflicts.csv` ([DECISIONS.md](DECISIONS.md) [112]).
 
@@ -365,6 +366,8 @@ py 03_primary/crosswalks/dancer_identity.py
 py 03_primary/merge/normalize_sources.py
 py 03_primary/merge/merge_wsdc.py
 py 03_primary/merge/calculated_fields.py
+py 04_feature/level_spells.py
+py 04_feature/division_fields.py
 ```
 
 (`py` stands for your Python 3.11, e.g. `python3.11`.) After editing
@@ -392,6 +395,7 @@ makes the shared Drive's `Analytical Datasets/Competition Results/` match it
   non-trivial finding, bug fix and design decision, numbered and
   append-only, each with the live numbers that verified it at the time.
 - **`Data Modelling/schemas.md`** — every dataset's columns and what they mean.
+- **`Analysis/Division Progression.ipynb`** — is it harder to move up a level than it used to be? Findings first: per entry, Novice and Intermediate got harder as divisions grew into bigger tiers, which the points table pays less per entrant; Advanced got harder through the rule changes; neither is slower in calendar time. Built on `level_spells`, `division_fields` and `Data Modelling/wsdc_rules.py` ([171]-[173]).
 - **`Data Modelling/Manual Inputs/`** — the hand-maintained files and how to edit them.
 - **`config.py`** — set `DATA_ROOT`/`WSDC_SHARED_DRIVE` here to point at
   wherever scraped/derived data and the WSDC shared Drive sync live on

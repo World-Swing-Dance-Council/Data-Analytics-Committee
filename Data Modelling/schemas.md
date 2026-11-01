@@ -618,3 +618,52 @@ The pipeline's final, consumer-facing table (stage 3, `calculated_fields.py`; `[
 - **`wsdc_pointed_other`** — same as above, but for WSDC's other real, tracked-but-not-laddered divisions (Masters, Sophisticated, Invitational, Juniors, Professional, Teacher). Same treatment, same conflicts file.
 - **`wsdc_event_other`** — WSDC-matched event, but THIS competition has no WSDC placement evidence at all (Strictly, Routine, Pro-Am, Switch, ...). Scraped data only, no WSDC join attempted, never produces conflicts.
 - **`non_wsdc_event`** — the event itself never crosswalk-matched to a WSDC edition at all. Scraped data only, same as above.
+
+---
+
+## 04_feature/progression/ (`[171]`)
+
+Tables derived from the data above for analysis. Code: `Data Modelling/04_feature/`.
+
+### level_spells
+
+One row per dancer, role and point-ladder level (Newcomer → Champions): the dancer's time at that level. Built from WSDC's own records (`wsdc_placements`, West Coast Swing only), so it covers every dancer back to the 1990s, independent of scrape coverage; `results` only extends how long we watched a dancer. A dancer who only ever had 0-point records at a level gets no row there. Used by `Analysis/Division Progression.ipynb`.
+
+| Column | Type | Description |
+|---|---|---|
+| `wscid` | text | The dancer's WSDC id. |
+| `role` | text | `leader` or `follower` -- each role is its own ladder. |
+| `level` | text | WSDC's abbreviation: `NEW`, `NOV`, `INT`, `ADV`, `ALS`, `CHMP` (`wsdc_rules.LEVELS`). |
+| `first_point_date` | date | The spell's start: the dancer's first WSDC record with points at this level in this role (a month -- the 1st). |
+| `entered_from` | text | The highest level below with a record before the start; blank = their first level in this role. |
+| `came_down` | boolean | They already had a record ABOVE this level before the start (an All-Star moved back to Advanced, or a dancer who danced up and returned). Exclude from progression analysis. |
+| `advanced` | boolean | They have a record at any higher level on or after the start. |
+| `advanced_to` / `advanced_date` | text / date | That first higher record's level (skipping one counts) and month. Blank when not advanced. |
+| `censored_at` | date | Not advanced: the later of `last_seen_wsdc` and `last_seen_scraped` -- the last time we could have seen them move up. Blank when advanced. |
+| `months` | integer | Whole months from `first_point_date` to `advanced_date`, or to `censored_at`. 0 = the same month. |
+| `pointed_results` / `points` | integer | Records with points at the level, and their points, from the start up to and including the month they moved up (all of them, if not advanced). WSDC keeps a few duplicate records of one dancer at one edition; they count as recorded. |
+| `points_all_time` | integer | Every point at the level, including after moving up or back down. |
+| `last_result_date` | date | The last record at the level within the spell. |
+| `last_seen_wsdc` | date | The dancer's last WSDC record in this role, any division. |
+| `last_seen_scraped` | date | Their last scraped round in this role (prelims included, any division); blank if never scraped. |
+| `rule_period` / `rule_allowed` / `rule_required` / `rule_window_months` | text / integer | `wsdc_rules.advancement_rule(level, first_point_date)`: the rule in force when the spell started (blank: no cap known then). |
+| `rule_changed_during` | boolean | That rule ended before the spell did (moved up or censored). |
+| `data_end` | date | The latest WSDC record month: the data's horizon. |
+
+### division_fields (`[173]`)
+
+One row per WSDC-pointed leveled division (Newcomer → Champions) at an event edition, per role, that we scraped: how many entered, how many reached the final and earned points, and the points handed out. Built from `results`. A division needs at least one scraped round to be here; divisions WSDC records that we never scraped have no entrant count. Used by `Analysis/Division Progression.ipynb` (odds per entry).
+
+| Column | Type | Description |
+|---|---|---|
+| `event_edition_id` / `wsdc_event_id` / `event_edition_name` / `event_edition_date` | text / text / text / date | The edition, as in `results`. |
+| `wsdc_division` / `role` | text | The division (`Novice`, ...) and `leader` / `follower`. |
+| `scraped_rounds` | integer | Rounds of this division we scraped, in this role. |
+| `entrants` | integer | The largest scraped round's rows in the role (usually the prelim), or the final's (scraped and WSDC-only rows) if larger. |
+| `finalists` | integer | Rows in the final, scraped and WSDC-only. |
+| `pointed` / `points` | integer | Finalists WSDC recorded with points, and their total. |
+| `winner_points` | integer | WSDC's points for 1st place; blank where WSDC's winner isn't in `results`. |
+| `tier_wsdc` | integer | `wsdc_rules.tier_from_winner()`: the tier WSDC scored the division in, read from the winner's points. |
+| `tier_scraped` | integer | `wsdc_rules.tier_for(entrants)`: the tier our entrant count implies. Blank before 2009 (sizes unknown) or under Tier 1's minimum. |
+| `usable` | boolean | The two tiers agree, so our entrant count can be trusted. A division whose prelims we're missing looks smaller than its tier and fails. |
+| `table_points` | integer | `wsdc_rules.division_points(entrants, finalists)`: the total the table in force hands out for that size of division and final. Matches WSDC's actual total to within 1–2% a year. |

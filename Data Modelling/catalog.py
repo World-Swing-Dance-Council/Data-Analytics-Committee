@@ -9,6 +9,7 @@ Kedro's layer convention, as applied here:
   02_intermediate  cleaned AND TYPED: every value is cast to its proper type
                    here, once, by save() below. Nothing downstream casts again.
   03_primary       built from typed 02 data; also saved typed.
+  04_feature       tables derived from 03 for analysis (e.g. level_spells); also saved typed.
 
 Each dataset is written twice: <name>.parquet, the real, typed output every
 script reads, and <name>.csv, a plain-text copy for eyeballing only (lists
@@ -241,6 +242,45 @@ DATASETS = {
         "proam_side": STR,  # Pro-Am only: "amateur"/"pro", blank if unknown (DECISIONS.md [94])
         "judge_marks": STR, "source": STR, "source_url": STR,
         "result_from_wsdc": BOOL, "result_from_other_source": BOOL, "competition_bucket": STR}),
+
+    # ---- 04_feature: derived for analysis
+    # One row per dancer, role and point-ladder level: their time there, from the first pointed
+    # result to the first record at any higher level, or censored (04_feature/level_spells.py, [171])
+    "level_spells": ("04_feature", "progression", {
+        "wscid": STR, "role": STR, "level": STR,  # level: WSDC's abbreviation (NEW/NOV/INT/ADV/ALS/CHMP)
+        "first_point_date": DATE,     # the spell's start: the first record with points at the level
+        "entered_from": STR,          # the highest level below with a record before the start; blank = started here
+        "came_down": BOOL,            # had a record ABOVE the level before the start (moved back down)
+        "advanced": BOOL,
+        "advanced_to": STR,           # the level of the first record above, on or after the start
+        "advanced_date": DATE,
+        "censored_at": DATE,          # not advanced: the later of last_seen_wsdc and last_seen_scraped
+        "months": INT,                # first_point_date to advanced_date, or to censored_at
+        "pointed_results": INT,       # results with points at the level, up to the move up (same month included)
+        "points": INT,                # points at the level over the same span
+        "points_all_time": INT,       # every point at the level, including after moving up or back down
+        "last_result_date": DATE,     # the last record at the level within the span
+        "last_seen_wsdc": DATE,       # the dancer's last WSDC record in that role, any division
+        "last_seen_scraped": DATE,    # their last scraped round (prelims too) in that role; blank if none
+        "rule_period": STR, "rule_allowed": INT, "rule_required": INT, "rule_window_months": INT,
+                                      # wsdc_rules.advancement_rule() on first_point_date
+        "rule_changed_during": BOOL,  # that rule ended before the spell did
+        "data_end": DATE}),           # the latest WSDC record month: the data's horizon
+    # One row per scraped WSDC-pointed leveled division, per role: entrants, finalists and points
+    # (04_feature/division_fields.py, [173])
+    "division_fields": ("04_feature", "progression", {
+        "event_edition_id": STR, "wsdc_event_id": STR, "event_edition_name": STR, "event_edition_date": DATE,
+        "wsdc_division": STR, "role": STR,
+        "scraped_rounds": INT,        # rounds of this division we scraped, in this role
+        "entrants": INT,              # the largest scraped round's rows, or the final's if larger
+        "finalists": INT,             # rows in the final (scraped and WSDC-only)
+        "pointed": INT,               # finalists WSDC recorded with points
+        "points": INT,                # WSDC's points for the division, in this role
+        "winner_points": INT,         # WSDC's points for 1st place; blank if WSDC's winner isn't in results
+        "tier_wsdc": INT,             # wsdc_rules.tier_from_winner(): the tier WSDC scored it in
+        "tier_scraped": INT,          # wsdc_rules.tier_for(entrants): the tier our count implies
+        "usable": BOOL,               # the two tiers agree -- our entrant count is trustworthy
+        "table_points": INT}),        # wsdc_rules.division_points(entrants, finalists): the table's total
 }
 
 

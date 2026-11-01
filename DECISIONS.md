@@ -5670,3 +5670,106 @@ dancer, so Todd left them blank. 31 look like one dancer registered more than
 once; Todd is asking the WSDC database admin to merge them (merge list: Claude
 Doc "WSDC duplicate registrations to merge"). Once merged, the next scrape sees
 one id and the names resolve. The other 15 are two dancers sharing a name.
+
+**[171]** 2026-10-31 — **`04_feature` gets its first table, `level_spells`, and
+`Analysis/Division Progression.ipynb` asks whether moving up is harder than it
+used to be.** Todd's question: "is it harder now than in the past to advance
+through different divisions?" He chose survival curves, finals needed under each
+era's rules, and (later) odds per entry and field strength. He also chose to put
+the reusable per-dancer table in the Kedro feature layer reserved in [69].
+- **`Data Modelling/04_feature/level_spells.py`** (pipeline step 10, seconds)
+  writes `04_feature/progression/level_spells`: one row per dancer, role and
+  ladder level, from `wsdc_placements` only (complete back to the 1990s, so no
+  scrape-coverage bias).
+  - A spell starts at the first pointed record at the level.
+  - It ends at the first record at any higher level on or after that (skipping
+    one counts; that record forces the move under Chart 3).
+  - Otherwise it is censored at the later of the dancer's last WSDC record and
+    last scraped round in that role. Scraped rounds extend follow-up for 16,291
+    of the 28,816 censored spells.
+  - `came_down` marks 682 spells that started after a record above the level
+    (e.g. an All-Star back in Advanced).
+  - Result: 46,570 spells, 17,754 moved up.
+- **Points per final: WSDC records only finalists who earned points.** No WSDC
+  record in 2016-2025 has 0 points, while about half are 'F'. So the notebook
+  measures points and finals "per pointed result". This is also the survival
+  curves' time axis, which is free of scrape coverage and the pandemic. The
+  field-held-steady check (scraped division sizes scored under each era's table
+  with `wsdc_rules`) reproduces WSDC's actual points per pointed result to within
+  about 0.1 for 2023-26. Earlier years run 0.2-0.4 low: the scraped sample is
+  thin and leans towards small events.
+- **Findings** (as of the Oct 2026 data):
+  - Novice and Intermediate: dancers move up holding about the same points in
+    every era (median 19-22 Novice, 32-35 Intermediate), whatever the cap was.
+    Survival by pointed results is nearly identical from 2010 to 2026 (about 55%
+    of Novice starters up by their 5th pointed result).
+  - Points per pointed result rose from 2023 as divisions grew, so the same
+    points take fewer finals.
+  - Advanced is the exception: points at move-up went from about 50 to 61-65
+    since the 2021 starters, and 23-28% are up by their 12th pointed result,
+    against 37% in 2010-14.
+  - In active months (Apr 2020 - Jun 2021 removed), the 2018-19 starters are the
+    slowest at every level.
+  - Not yet measured: the odds of finaling per entry, and field strength.
+
+**[172]** 2026-10-31 — **Division Progression, section 4: the odds per entry.**
+This follows up [171]'s open question: bigger divisions pay more per final, but
+are finals harder to reach?
+- **Unit:** each WSDC-pointed leveled division per role from 2018, built from
+  `results`:
+  - entrants: the largest scraped round's count, or the final's if larger;
+  - finalists: rows in the final;
+  - points: WSDC's.
+- **Filter:** a division is used only when its scraped size falls in the tier
+  that WSDC's winner points imply. That holds for 4,566 of the 4,640 scraped
+  divisions (98%). The others look smaller than their tier, mostly because
+  prelims are missing. Divisions we never scraped (WSDC-only) can't be measured.
+  A fixed panel of recurring events (a usable division in both 2018-19 and
+  2024-26) checks for coverage drift.
+- **Findings** (2018-19 → 2024-26):
+  - Novice: entrants per role 43 → 64, reaching the final 31% → 21%, points per
+    entry 1.14 → 0.99 (panel 1.11 → 0.95).
+  - Intermediate: 1.20 → 1.13.
+  - Advanced and Newcomer: flat, at about 1.16 and 1.2.
+  - Within a tier, the odds barely moved; the drop comes from the shift into
+    bigger tiers.
+  - Entries needed to reach the typical points at move-up: Novice 18 → 22,
+    Intermediate 27-28 → 31, Advanced 44 → 55 (from the higher points held).
+  - Time to move up hasn't grown, while WSDC events rose from 146-153 (2018-19)
+    to 172 (2025): consistent with dancers entering more often, though entries
+    per dancer weren't measured, since they would be coverage-biased.
+
+**[173]** 2026-11-01 — **Division Progression restructured around its answer;
+the per-division table moves into `04_feature`.**
+- **What the analysis says:** the points table explains the per-entry drop of
+  [172] almost entirely. Scoring each division's real final under the table in
+  force reproduces WSDC's actual points per entry to within 0.01-0.02.
+  - A tier pays a fixed total, so points per entrant halve from a tier's
+    smallest size to its largest, and each bigger tier's best is lower (2025
+    table: Tier 3 1.75, Tier 4 1.45, Tier 5 1.15, Tier 6 0.86). Novice moved
+    into Tiers 4-5.
+  - The 2025 Tier 4 cut is worth about 0.01 points per entry.
+  - The 2018 table softened the effect: the 2009-17 table on 2024-26 Novice
+    fields gives 0.88.
+- **Todd's call: the notebook leads with the findings.**
+  - Headline 1: Novice and Intermediate are harder per entry because divisions
+    grew into bigger tiers that pay less per entrant.
+  - Headline 2: Advanced is harder because of the 2023-24 rules.
+  - Headline 3: neither is slower in calendar time.
+  - The main line is: points held at move-up, tier mix, survival by pointed
+    results, odds per entry, and the table decomposition. Active-month
+    survival, by-role rates, the fixed-panel check and data checks move to an
+    appendix.
+  - The old "finals needed" and "same fields under each era's table" sections
+    are cut; the decomposition answers both more directly.
+- **`Data Modelling/04_feature/division_fields.py`** (step 10, seconds) writes
+  `04_feature/progression/division_fields`. It has one row per scraped
+  WSDC-pointed leveled division and role, all years and levels: entrants,
+  finalists, pointed, points, tier from the winner's points against tier from
+  our count (`usable`), and `table_points`.
+  - 6,274 divisions, 6,141 usable; since 2018, 5,918 (5,820 usable).
+  - It's the base for field-strength work.
+- **`wsdc_rules.py` gains two helpers:**
+  - `tier_from_winner(on, points)`;
+  - `division_points(on, competitors, finalists)`, which scores any table
+    against real fields.

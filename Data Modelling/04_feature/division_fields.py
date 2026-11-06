@@ -14,7 +14,10 @@ records that we never scraped have no entrant count.
   usable       the scraped size falls in the tier WSDC's winner was paid for
                (wsdc_rules.tier_for vs tier_from_winner). A division whose prelims we're
                missing looks smaller than its tier, so this drops it; 98% of 2018+ divisions
-               pass. Tiers before 2009 have no known sizes, so nothing earlier is usable.
+               pass. Nothing before 2009 is usable: 2004-06 had one scale for every size, and
+               the 2007-08 table's tier changed too often in practice to check against.
+               (Until 2011 tiers counted couples, the smaller role; per-role entrants are a
+               close stand-in.)
 
 Usage: py division_fields.py
 """
@@ -66,7 +69,8 @@ def build():
         on = d["event_edition_date"]
         d["tier_wsdc"] = R.tier_from_winner(on, d["winner_points"]) if d["winner_points"] else None
         d["tier_scraped"] = R.tier_for(on, d["entrants"])
-        d["usable"] = d["tier_wsdc"] is not None and d["tier_wsdc"] == d["tier_scraped"]
+        d["usable"] = (on.year >= 2009 and d["tier_wsdc"] is not None
+                       and d["tier_wsdc"] == d["tier_scraped"])
         d["table_points"] = R.division_points(on, d["entrants"], d["finalists"])
         out.append(d)
     return out

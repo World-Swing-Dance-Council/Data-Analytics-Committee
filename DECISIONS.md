@@ -5773,3 +5773,141 @@ the per-division table moves into `04_feature`.**
   - `tier_from_winner(on, points)`;
   - `division_points(on, competitors, finalists)`, which scores any table
     against real fields.
+
+**[174]** 2026-11-01 — **Points system proposals: the same expected points per
+entrant whatever the division's size.** Todd asked for proposals that normalise
+points per entrant, and what his halving idea would do: 1 point for the top half,
++1 for each further halving.
+- **Method:** `Analysis/Points System Proposals.ipynb` ranks every entrant of the
+  2,999 usable 2024-26 divisions in `division_fields`.
+  - Finalists are ranked by place.
+  - Dancers out in an earlier round rank below the next round, by their place in
+    the round they left.
+  - Ranked rows equal entrants in 97% of divisions, and are within 2 in 99.9%.
+  - It then scores those divisions under seven systems: the 2025 table and A-F.
+- **The proposals:**
+  - A: scaled table, today's shape with a total of 1.15 x entrants.
+  - B: re-priced tiers, with each tier at 1.15 per entrant at its midpoint
+    (Tier 4 17/13/11/9/7, Tier 5 26/21/18/16/13, Tier 6 41/36/30/25/20).
+  - C: today's table plus 1 point for top-half non-finalists.
+  - D: Todd's halving, with the top half rounded up so small divisions aren't
+    short-changed.
+  - E: halving from the top quarter, 2 points each.
+  - F: halving from the top eighth, 4 points each.
+- **Findings:**
+  - Normalising means total points grow with the field. Paying only finalists
+    (A, B) then makes a big win worth 33-41 points, more than Novice's
+    required 30.
+  - The halving systems are flat at about 1.00 per entrant at every size, level
+    and role, with winners on about log2 of the field. But D moves points from
+    the top to the middle: Novice's top 2% earn 5.6 per entry instead of 15.8,
+    and the 30th-50th percentile earn 1.0 instead of almost nothing. A third of
+    today's top-10% Novice dancers leave the top 10%.
+  - E and F keep the fairness with less reordering (70% / 77% of the top 10%
+    kept).
+  - Paying non-finalists needs full results and a tie rule: 78% of non-final
+    dancers share their place, and a tie falls on a halving cut in 45% of
+    divisions.
+- **Suggested for discussion:** E if the committee will rank and pay
+  semi-finalists; B for a table-only change.
+
+**[175]** 2026-11-01 — **Points system proposals: points for the rounds a dancer
+reaches** (Todd's variant; `Points System Proposals.ipynb` section 7).
+- **The variant:** 1 point for each quarter or semi reached. Finalists then get
+  either halving points (G1) or today's tier table (G2). It needs only callback
+  lists, which sidesteps [174]'s prelim ties.
+- **Round structure grows with the field:**
+  - 87% of 5-19-entrant divisions go prelim → final;
+  - 94% of 40-79 run a semi;
+  - 64% of 130+ also run a quarter.
+  So round points partly offset today's big-division penalty.
+- **But a flat point per round pays for the rounds the organiser ran.** For
+  40-129-entrant divisions, G2 pays 1.39 per entry run prelim → final, 1.54
+  with a semi and 1.75 with a quarter too. A cut straight to the final earns
+  nothing. Callback shares range 0.20-0.96 of the round (median about half).
+- **G2** keeps today's top: 92% of today's top 10% of Novice dancers stay. But
+  it raises Novice points per entry from 0.98 to 1.52, so thresholds would have
+  to rise.
+- **G1** gives 0.94-1.24 per entry, and keeps 59% of today's top 10%.
+- **H, proposed as the fix:**
+  - Each callback, including into the final, is worth log2(round before ÷ round
+    reached), so a halving earns 1 point.
+  - Inside the final, finalists earn halving points.
+  - The result is flat at 0.90-0.98 per entrant across sizes and round
+    structures. It needs only callbacks and final placings, and rewards dancers
+    much like D (65% of today's top 10% kept).
+
+**[176]** 2026-11-06 — **Advanced 2018 – Jun 2023 is "allowed 45 / required 60
+within 36 months", not "required 45" from 2020.** Todd spotted that the
+"required 45 within 36 months, Jan 2020 – Jun 2023" row in `wsdc_rules.py`
+didn't fit the points dancers held when moving up.
+- **The cause:** the 45 came from a plain calendar 36-month window. WSDC froze
+  the window during the pandemic (Apr 2020 – Jun 2021), so 2018–20 points still
+  counted in 2022–23. With a window of 36 active months instead, 2018 to mid-2023
+  looks the same throughout:
+  - 1–4% of point-earning results came from dancers already holding 45+;
+  - 0–0.5% came from dancers holding 60+;
+  - the maximum held was 57–71.
+  A required 45 would have stopped the 45+ results.
+- **Move-ups:** dancers held a median 47–50 in the window when they moved up,
+  in every half-year from 2018H1 to 2023H2. That's just past 45, an "allowed"
+  most dancers use. The summary Todd relayed ("historically 45 points within 36
+  months") likely refers to this.
+- **The fix:** one row, `ADV` Jan 2018 – Jun 2023: allowed 45, required 60,
+  window 36 months. The rows for Jul–Dec 2023 (60, all points) and 2024 on
+  (60 / 90) are unchanged.
+- **Knock-on changes:**
+  - `level_spells` rerun (its rule columns come from the file).
+  - `Division Progression.ipynb` section 1 now groups points held at move-up by
+    the year of moving up, not the year of first point. The old grouping put
+    2021–22 starters, who mostly moved up in 2024+, under the earlier rule;
+    that's what made the chart look inconsistent.
+  - The notebook's findings were revised: Advanced dancers moved up at 48–50
+    points every year 2012–2023, then 63–64 from 2024. Entries needed: Novice
+    about 17 → 22–23; Advanced 41–44 → 52–56.
+
+**[177]** 2026-11-06 — **`wsdc_rules.py` now follows WSDC's own rule documents,
+2002–2026, saved in `Official Rule Documents/`** (from
+https://wsdc-analytics.github.io/rules_evolution_2025_en.html; a README there
+lists each one). Each rule cites its documents (`docs`); only two rows are still
+inferred: the Newcomer cap of 10 before July 2023, and "no guidance" for Advanced
+before 2007.
+- **Dates:** rule changes now fall on the documents' effective dates: 2015-02-01,
+  2018-01-03 and 2023-07-05. The data-inferred dates (Oct 2015, Jan 2024) are
+  gone.
+- **Pre-2015 rows:** the rows earlier read as "no cap" are recommendations or
+  minimum stays: Novice 20, Intermediate 25, and Advanced 40 to enter
+  All-Stars. They're marked `advisory`; nothing forced anyone up, and the data
+  agrees.
+- **Feb 2015 – Jan 2018:** hard caps applied. Novice was required to move at 15
+  and Intermediate at 30. Advanced dancers were allowed into All-Stars with 45
+  points within 3 years.
+- **Advanced from July 2023:** allowed 60 / required 90, with no time limit.
+  The 2024 step in the data comes from a grandfather clause: dancers who
+  qualified under the frozen window could move up until Dec 31 2023.
+- **All-Stars:** there was never a time limit, and the earlier `window_months=36`
+  was wrong.
+  - Before 2020 the move up was at each event's discretion.
+  - From 2020, events must allow All-Stars with 150 points.
+  - From July 2024, 150 / 225 applies where the event runs WSDC Champions.
+    Todd confirmed there's no time limit.
+- **Champions:** 1 / 10 from July 2024; before that, each event defined it.
+- **All-Star maintenance** (3 points in 36 months) ran Jan 2018 – Jul 2023, not
+  "before Jul 2023".
+- **Points tables:**
+  - **Tier 3 paid 1 point to 12th, not 10th, from 2018 to July 2023.** The
+    earlier table was wrong. With the fix, `division_points` matches WSDC's
+    actual yearly totals to within 0.3% for 2018–23, where it was 1–2% short
+    before.
+  - New periods: 2004 (finalists to 10th), 2015 (Tier 3 to 15th), and 2011
+    (tiers per role). Tier sizes for 2007–10 are counted in couples
+    (`size_unit`).
+- **Knock-on changes:**
+  - `level_spells` and `division_fields` were rerun. `usable` still starts in
+    2009.
+  - Both notebooks were rerun; points per entry moved by up to 0.02.
+  - `Division Progression.ipynb` text was updated: Novice history, the
+    Advanced 2023/2024 wording, sources, the All-Stars note (whose earlier
+    "130–220 from 2015" didn't match the chart), and the held-points chart,
+    which now shows recommended stays in grey.
+  - `Points System Proposals.ipynb` is unchanged; it uses the 2025 table.

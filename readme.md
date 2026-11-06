@@ -395,7 +395,8 @@ makes the shared Drive's `Analytical Datasets/Competition Results/` match it
   non-trivial finding, bug fix and design decision, numbered and
   append-only, each with the live numbers that verified it at the time.
 - **`Data Modelling/schemas.md`** — every dataset's columns and what they mean.
-- **`Analysis/Division Progression.ipynb`** — is it harder to move up a level than it used to be? Findings first: per entry, Novice and Intermediate got harder as divisions grew into bigger tiers, which the points table pays less per entrant; Advanced got harder through the rule changes; neither is slower in calendar time. Built on `level_spells`, `division_fields` and `Data Modelling/wsdc_rules.py` ([171]-[173]).
+- **`Analysis/Division Progression.ipynb`** — is it harder to move up a level than it used to be? Findings first: per entry, Novice and Intermediate got harder as divisions grew into bigger tiers, which the points table pays less per entrant; Advanced got harder through the rule changes; neither is slower in calendar time. Built on `level_spells`, `division_fields` and `Data Modelling/wsdc_rules.py` ([171]-[173]); the rules come from WSDC's own documents in `Official Rule Documents/` ([177]).
+- **`Analysis/Points System Proposals.ipynb`** — six ways to give every entrant the same expected points whatever the division's size (a re-priced table, a scaled table, and halving systems that pay into the field), scored on every ranked entrant in 2024–26 divisions ([174]).
 - **`Data Modelling/Manual Inputs/`** — the hand-maintained files and how to edit them.
 - **`config.py`** — set `DATA_ROOT`/`WSDC_SHARED_DRIVE` here to point at
   wherever scraped/derived data and the WSDC shared Drive sync live on

@@ -646,7 +646,7 @@ One row per dancer, role and point-ladder level (Newcomer → Champions): the da
 | `last_result_date` | date | The last record at the level within the spell. |
 | `last_seen_wsdc` | date | The dancer's last WSDC record in this role, any division. |
 | `last_seen_scraped` | date | Their last scraped round in this role (prelims included, any division); blank if never scraped. |
-| `rule_period` / `rule_allowed` / `rule_required` / `rule_window_months` | text / integer | `wsdc_rules.advancement_rule(level, first_point_date)`: the rule in force when the spell started (blank: no cap known then). |
+| `rule_period` / `rule_allowed` / `rule_required` / `rule_window_months` | text / integer | `wsdc_rules.advancement_rule(level, first_point_date)`: the rule in force when the spell started (blank: no rule then, or set by each event). Before 2015 `rule_allowed` was a recommended or minimum stay, not a cap (`wsdc_rules` `advisory`). |
 | `rule_changed_during` | boolean | That rule ended before the spell did (moved up or censored). |
 | `data_end` | date | The latest WSDC record month: the data's horizon. |
 
@@ -664,6 +664,6 @@ One row per WSDC-pointed leveled division (Newcomer → Champions) at an event e
 | `pointed` / `points` | integer | Finalists WSDC recorded with points, and their total. |
 | `winner_points` | integer | WSDC's points for 1st place; blank where WSDC's winner isn't in `results`. |
 | `tier_wsdc` | integer | `wsdc_rules.tier_from_winner()`: the tier WSDC scored the division in, read from the winner's points. |
-| `tier_scraped` | integer | `wsdc_rules.tier_for(entrants)`: the tier our entrant count implies. Blank before 2009 (sizes unknown) or under Tier 1's minimum. |
+| `tier_scraped` | integer | `wsdc_rules.tier_for(entrants)`: the tier our entrant count implies. Blank before 2007 (one scale for every size) or under Tier 1's minimum. Tiers counted couples (the smaller role) until 2011. |
 | `usable` | boolean | The two tiers agree, so our entrant count can be trusted. A division whose prelims we're missing looks smaller than its tier and fails. |
 | `table_points` | integer | `wsdc_rules.division_points(entrants, finalists)`: the total the table in force hands out for that size of division and final. Matches WSDC's actual total to within 1–2% a year. |

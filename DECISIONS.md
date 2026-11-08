@@ -5828,7 +5828,7 @@ reaches** (Todd's variant; `Points System Proposals.ipynb` section 7).
 - **G2** keeps today's top: 92% of today's top 10% of Novice dancers stay. But
   it raises Novice points per entry from 0.98 to 1.52, so thresholds would have
   to rise.
-- **G1** gives 0.94-1.24 per entry, and keeps 59% of today's top 10%.
+- **G1** gives 0.94-1.24 per entry, and keeps 58% of today's top 10%.
 - **H, proposed as the fix:**
   - Each callback, including into the final, is worth log2(round before ÷ round
     reached), so a halving earns 1 point.
@@ -5911,3 +5911,142 @@ before 2007.
     "130–220 from 2015" didn't match the chart), and the held-points chart,
     which now shows recommended stays in grey.
   - `Points System Proposals.ipynb` is unchanged; it uses the 2025 table.
+
+**[178]** 2026-11-06 — **New analysis: `Analysis/No-Point Rates.ipynb`.** The
+question: what share of competitors go a year without a point, and is that
+rising?
+- **Who counts as a dancer:** a WSDC id, or a name key (`n:`) for dancers
+  without one.
+  - Todd: WSDC issues an id only with a dancer's first point. Our merge puts
+    that id on the dancer's earlier rows too (7,200 pre-first-point Novice
+    rows in 2022–26 already carry one).
+  - So a name key has never earned a point. None of the 11,900 name-keyed
+    Novice rows has points.
+  - A first version counted id holders only. That left out exactly the
+    dancers who never point: Novice 2025 was 62% instead of 71%, and new
+    Novices with a point at 24 months 58% instead of 41%.
+  - Left out: redacted rows (they can't be told apart as dancers; at most +1–6
+    points) and ambiguous names.
+- **Definition:**
+  - The denominator is the dancers seen at a level in our scrapes that year.
+  - "No point" means WSDC's records show no point for them at that level, in
+    that role, that year, at any event.
+  - It's read from 2022 on, since scrape coverage before then is under a
+    third of events.
+  - Newcomer is left out: one point moves a dancer up since July 2023, so its
+    share is mostly a product of the rule.
+- **Like-for-like comparison with 2018–19:** dancers with the same number of
+  scraped entries, counting only points earned at those entries, so the
+  coverage of each period can't move it.
+- **Career version:**
+  - The cohort is Novice starters from 2022–24 (first scraped Novice entry,
+    no earlier record at Novice or above), followed for 24 months.
+  - An id threshold from the first version was dropped: it assumed ids are
+    issued when a dancer first competes.
+- **Result:**
+  - Novice no-point share: 60% (2022) → 71% (2025–26).
+  - Like for like, it rose at every number of entries.
+  - Of new Novices, 39–44% earned a point within two years, and only 20–22%
+    reached 16 Novice points (allowed to move up); 35–37% stopped without a
+    point, most after a single entry.
+- **New Novices extended back to 2015 (2026-11-06, Todd's request).**
+  - Windows are stretched over the pandemic pause, so every starter gets 24
+    active months.
+  - Each cohort's results are shown next to that year's scrape coverage.
+  - A thinning test (appendix C) shows what low coverage does. 2024's
+    events, cut to older coverage levels, give:
+    - at 55% of events: 75% of "starters" truly new; the point share reads
+      +3;
+    - at 14–30%: about half truly new; it reads +5 to +8.
+  - So the raw 2015–19 figures (37–48%) are inflated, and the 2022 → 2024
+    fall (44% → 39%) is mostly coverage. The finding is now "about 40%,
+    steady".
+  - "Reached 16 Novice points" is less sensitive: +2 at 55% coverage, +2 to
+    +5 at 14–30%. It isn't comparable for 2015–17 starters anyway: from Feb
+    2015 to Jan 2018 Novices had to move up at 15.
+- **A coverage-corrected estimate for each cohort (Todd's request).**
+  - **Method:** thin 2024's events to the cohort's coverage. The start year is
+    relative to 2024's coverage, and earlier years relative to 2023's. Use 5
+    random draws, and subtract the mean inflation from the raw share.
+  - **Inflation:** +5.6 for 2015 down to +1.4 for 2023 on "earned a point",
+    and +3.1 to +0.6 on "reached 16".
+  - **Corrected:**
+    - Earned a point: 38–42% for 2015–18, the same as 2022–24's 39–42%. 2019
+      is 33%, because its second year fell in the pandemic.
+    - Reached 16: about 14–15% for 2015–18, against 19–21% now. Neither is
+      clean: 2015–17 starters faced the 15-point cap, and for most 2018–19
+      starters, part of the second year fell in the thin 2021–22 restart.
+  - **Assumes** returning dancers did about as well relative to beginners then
+    as now. It corrects to 2024's coverage, not to complete data. "Still
+    trying" and "stopped" aren't corrected.
+  - The role split, timing chart and entries table stay on 2022–24.
+
+**[179]** 2026-11-06 — **The analysis notebooks are SQL-first.** Todd reads and
+debugs SQL more easily than pandas.
+- **The rule:** every table and chart in `No-Point Rates`, `Division Progression`
+  and `Points System Proposals` is one DuckDB query, formatted in Todd's style.
+  Python only draws the charts.
+- **`Data Modelling/rules_sql.py`** loads `wsdc_rules.py`'s rules as tables and
+  macros. Its `tier_for`, `tier_from_winner`, `points_for` and
+  `division_points` match the Python functions on 1,695 random cases.
+- **The Kaplan–Meier curves** are one SQL table (`km`), a running product over
+  whole steps. They are pixel-identical to the Python version.
+- **The outputs match the pre-SQL notebooks**, with two exceptions:
+  - Division Progression rounds exact halves to even (`round_even`), as pandas
+    did.
+  - Points System Proposals now breaks ties inside a prelim place by dancer id.
+    Before, the order was arbitrary, so the per-dancer figures could change
+    from run to run. Three values in the top-10% table moved by 0.01; G1 now
+    keeps 58% of today's top 10% (was 59%), and the findings and the artifact
+    page were updated.
+
+**[180]** 2026-11-06 — **No-Point Rates: the move-up line is 15, and a new
+section 4, "Points come in bigger lumps".**
+- **15, not 16 (Todd's request).** Every cohort now uses 15 Novice points. From
+  Feb 2015 to Jan 2018 Novices had to move up at 15, so the earlier 16 made
+  2015–17 look worse than they were.
+  - Corrected for coverage, 2015–16 starters reached 15 at 19–20%, the same as
+    2022–24's 20–21%.
+  - 2017–18 starters were at 15–16%, and 2019 at about 12% (pandemic).
+  - [178]'s "reached 16" figures are replaced by these.
+- **Why reaching 15 held up while no-point rose: points come in bigger lumps.**
+  - Pointed Novice results averaged 3.9–4.1 points from 2014 to 2022, and 5.0
+    in 2025–26. Results worth 10+ carry 65% of Novice points, up from 47–50%.
+  - Among Novices each year:
+    - no point: 54% → 71%;
+    - 1–14 points: 37% → 21%;
+    - 15+: steady at 7–10%.
+  - New Novices who score reach a median 15–16 points in two years, against
+    8–13.
+  - Bigger divisions pay the same few finalists more, so Novice is two-speed.
+- **Not yet tested:** whether the July 2023 Newcomer rule (one point forces the
+  move) sends stronger dancers into Novice sooner.
+
+**[181]** 2026-11-06 — **No-Point Rates section 3 now covers Intermediate and
+Advanced too (Todd's request).**
+- **The same method** at each level: a starter's first scraped entry at the
+  level, no earlier record at that level or above, 24 active months, and the
+  coverage correction per level.
+- **Lines** (in a `move_up_lines` table):
+  - Intermediate 30: forced 2015–17, allowed since 2018.
+  - Advanced 45: the All-Stars line until July 2023; 60 since.
+- **Results, corrected:**
+  - Intermediate: 72–80% of 2015–17 starters scored within two years,
+    against 60–66% for 2022–24. Reaching 30: 21–27% then, 24–25% now.
+  - Advanced: 73–91% then (24–56 starters a year, noisy), against 68–74%.
+    Reaching 45: 13–18% now.
+- **The correction is negative** at Intermediate and Advanced: there, the
+  returning dancers we can't tell from new ones had danced the level without
+  scoring.
+- **Unchanged:** section 4 and appendix C stay Novice-only.
+
+**[182]** 2026-11-08 — **Division Progression section 2 now shows all six levels
+(Todd's request).** All-Stars and Champions are added to the rates charts and
+tables, the by-tier table, "entries needed" (All-Stars only: Champions has no
+move-up) and section 2b's table comparison, through new `div_all` and `d2_all`
+views. `div` and `d2` keep the four lower levels, so the appendices and the
+Novice entrant chart are unchanged.
+- All-Stars didn't get harder per entry: 1.11 → 1.16 points per entry, and
+  about 35% of entrants earn points in every period.
+- Champions is too thin to read before 2024: 4 usable divisions in 2018–19 and
+  27 in 2022–23, against 178 in 2024–26.

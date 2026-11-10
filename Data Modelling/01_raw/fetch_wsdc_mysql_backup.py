@@ -14,18 +14,37 @@ writes, not the shared drive directly.
 Usage: py fetch_wsdc_mysql_backup.py
 """
 import os
+import re
 import shutil
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 import config  # noqa: E402
 
-SOURCE = os.path.join(config.wsdc_shared_drive(), "wsdc clone backup.sql")
 DEST_DIR = config.dest_dir("01_raw", "wsdc_mysql_backup")
 DEST = os.path.join(DEST_DIR, "wsdc_clone_backup.sql")
 
 
+def find_source():
+    """The shared drive's newest dump. Since Oct 2026 the dumps arrive dated,
+    "wsdcMMDDYY.sql" (e.g. wsdc110526.sql = 2026-11-05), rather than as one
+    "wsdc clone backup.sql"; take the latest date in the name, falling back
+    to the old fixed name if no dated dump is there."""
+    drive = config.wsdc_shared_drive()
+    dated = []
+    for name in os.listdir(drive):
+        m = re.fullmatch(r"wsdc(\d{2})(\d{2})(\d{2})\.sql", name)
+        if m:
+            mm, dd, yy = m.groups()
+            dated.append(((yy, mm, dd), name))
+    if dated:
+        return os.path.join(drive, max(dated)[1])
+    return os.path.join(drive, "wsdc clone backup.sql")
+
+
 def main():
+    SOURCE = find_source()
+    print("source: %s" % SOURCE)
     if os.path.exists(DEST) and os.path.getsize(DEST) == os.path.getsize(SOURCE):
         print("already up to date (%d bytes): %s" % (os.path.getsize(DEST), DEST))
         return

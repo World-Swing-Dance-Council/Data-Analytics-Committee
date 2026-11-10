@@ -6050,3 +6050,123 @@ Novice entrant chart are unchanged.
   about 35% of entrants earn points in every period.
 - Champions is too thin to read before 2024: 4 usable divisions in 2018–19 and
   27 in 2022–23, against 178 in 2024–26.
+
+**[183]** 2026-11-08 — **New notebook: Promotion Rates (Todd's request).** The
+share of competitors promoted each year, by division.
+- **Move-ups** are from WSDC's records only (`level_spells`: first record at a
+  higher division, not counting dancers who came back down).
+- **Competitors** are estimated, because WSDC lists only finalists. Dancers with
+  a point are known exactly. Dancers without one are scaled up from what we saw,
+  using a curve from thinning 2025 and 2026 that maps the capture rate of
+  pointed dancers to the capture rate of no-point dancers.
+- **The test:** thin 2026 to each earlier year's real capture rate, estimate
+  from 2025's curve, compare with the count we have, and repeat the other way
+  round. Within 10% in every run mimicking 2022–24, 98% mimicking 2019, 92%
+  mimicking 2018 (All-Stars 73%). Skewing the thinning to real event-size
+  coverage gave similar errors.
+- **Shown:** 2022–26 as the trend; 2018–19 hollow with a ±10% band for Novice,
+  Intermediate and Advanced; All-Stars from 2022.
+- **Results:** Novice 7.2–8.2% since 2022, flat, against about 8.9% in 2018–19.
+- **The limit:** real 2018–19 capture rates are lower than coverage alone would
+  predict, suggesting dancers entered fewer events then. The test can't detect
+  that.
+
+**[184]** 2026-11-08 — **Promotion Rates section 6: the Tier 3 bias (Todd's
+request).** Real results from 2022 on are rescored as if the other tiers paid on
+Tier 3's terms, using the per-tier figures Todd supplied (35% of entrants paid,
+1.24 points per entry).
+- **Scenarios:** Tiers 4–6 pay 35% of entrants (extra 1-point awards to the
+  next-ranked entrants); every award outside Tier 3 multiplied up to 1.24 per
+  entry; and both, scaled so the total reaches 1.24.
+- **Results:** the share of Novices with a point stays at about 44% with the bias
+  removed, against an actual fall from 36% to 29%. The share promoted rises by
+  at most 0.8 points at any level, with no change in trend.
+- **Limits:** only points from 2022 change, behaviour is held fixed, and extra
+  awards can only be given in scraped usable divisions (scaled up by their share
+  of each year's divisions).
+
+**[185]** 2026-11-08 — **New notebook: Competition Frequency (Todd's request).** Are
+dancers entering more often than they used to? Raw entries per dancer can't say,
+because they rise as scrape coverage does.
+- **Same events:** events scraped at a level in both an earlier year and 2025,
+  entries per dancer in each. 2019 against 2025: Novice 1.44 and 1.46,
+  Intermediate 1.84 and 1.81, Advanced 2.05 and 2.23, All-Stars 2.51 and 2.68.
+- **Same coverage:** real entries per dancer against 2025 thinned to that year's
+  coverage. 2019: Novice 1.04, Intermediate 1.08, Advanced 1.04, All-Stars 0.95.
+  2022–24 Novice: 0.92–0.94.
+- **Reading:** Novice and Intermediate are no more frequent than in 2019; 2022–24
+  sit below 2025, a post-pandemic recovery. All-Stars may have edged up; Advanced
+  is unclear.
+- **Limits:** the same-events test can't see added events; 2018–19 scrapes lean
+  towards larger events.
+
+**[186]** 2026-11-09 — **New notebook: Competitions Per Year (Todd's request).** How
+many WSDC events do competitors enter in a year? It uses 2025, the best-covered
+full year, for each division (roles separately) and across all divisions (each
+person once per event).
+- **Correction for unscraped events:** recalculate 2025 with a further 10% of
+  events randomly removed (20 draws), and extend a straight line through the two
+  points to full coverage. Removing 10% and 19%, then predicting the full data,
+  came within 1% at every division.
+- **Coverage must be matched against all `entries`,** not only those dated 2025:
+  editions named for January can be dated the previous December. Counting them
+  against the wrong year gave 87% coverage for Novice instead of 90%.
+- **Results (2025, corrected):** all divisions average 3.6, median 2; Newcomer
+  1.3, Novice 2.8, Intermediate 4.3, Advanced 6.2, All-Stars 7.5, Champions 5.5.
+- **Cross-check:** Promotion Rates' separate estimate gives Novice 2.9,
+  Intermediate 4.5, Advanced 6.1, All-Stars 7.5.
+
+**[187]** 2026-11-09 — **Competitions Per Year section 5: trends (Todd's request).**
+The section 1 correction only reaches from about 90% coverage to full coverage,
+so earlier years are compared with 2025 thinned to the same coverage (10 draws)
+and that gap is applied to 2025's corrected figure: a ratio for the average, a
+difference for the share entering one event.
+- **Shown:** 2022–25 as the trend; 2019 hollow with a ±10% judgement band. 2018
+  (14–20% coverage), 2020–21 and part-year 2026 are left out.
+- **Results:** average events 2022 → 2025: Novice 2.5 → 2.8, Intermediate 3.9 →
+  4.3, Advanced 4.6 → 6.2, All-Stars 5.3 → 7.5. Share entering one event: Novice
+  46% → 41%, Intermediate 31% → 22%, Advanced 30% → 15%, All-Stars 28% → 15%.
+  2019 is about the same as 2025.
+
+**[188]** 2026-11-09 — **New notebook: Entrants Per Division (Todd's request).**
+WSDC records every division's tier but not its entrant count, so scraped field
+sizes (usable divisions only) are averaged within each year, division, role and
+tier, then weighted by WSDC's count of divisions in each tier.
+- **Why:** scraped divisions lean towards larger events; a plain average
+  overstates field sizes (Novice 2019: 43.8 plain, 41.2 weighted).
+- **Possible range:** unscraped divisions at their tier's smallest and largest
+  size (Tier 6 taken as 130–180).
+- **Test:** 2025 and 2026 hidden down to each earlier year's event-size coverage.
+  Mean weighted error within 1.1 points; every run within 10%. With a further
+  lean towards larger divisions within a tier, the weighted figure runs high by
+  about 4%.
+- **Results (entrants per role):** Novice 41.2 (2019) to 61.2 (2025) and 64.4 in
+  2026 so far; Intermediate 27.5 to 34.8; Advanced 18.9 to 24.2; All-Stars 15.5
+  to 16.8; Champions about flat and thin.
+
+**[189]** 2026-11-09 — **New notebook: Division Advancement Times (Todd's request).**
+It rebuilds the insights from the dashboard of the same name in SQL from `results`
+and `advancement_rules`.
+- **Definition:** first event in a division to first event in the next (later than
+  it), each role counted separately, moves since January 2025.
+- **Check:** dancer counts, medians and quartiles match the dashboard's saved
+  figures exactly, on both the all-rounds and finals-only bases.
+- **"Competed again after eligible":** eligibility is tested at each event, under
+  the rule in force at that date. Testing it only at the first date a dancer
+  reached a mark would count dancers as eligible after a rule raised the mark.
+- **Difference from the dashboard:** All-Stars eligibility is 16 of 22 here and 8
+  of 12 there, because `wsdc_rules.py` was corrected in [177] (150 All-Star points
+  has no time limit). The dashboard predates that.
+- **Not carried over:** the dashboard's "Eligible to move" timing option and its
+  example-dancer lists, which aren't insights.
+
+**[190]** 2026-11-10 — **The WSDC MySQL backup now arrives as dated dumps.**
+The full run on 2026-11-10 stopped at `fetch_wsdc_mysql_backup.py`, because the
+shared drive no longer holds "wsdc clone backup.sql". It holds dated dumps named
+`wsdcMMDDYY.sql` instead (`wsdc101526.sql`, `wsdc110426.sql`, `wsdc110526.sql`).
+- **Change:** the fetch takes the dump with the latest date in its name. If there
+  are no dated dumps, it falls back to the old fixed name. The local copy keeps its
+  name, `wsdc_clone_backup.sql`, so `load_wsdc_clone_backup.py` is unchanged.
+- **Check:** `wsdc110526.sql` (2026-11-05) parsed cleanly: 32 tables, 29,000
+  dancers and 123,436 placements. The rest of the pipeline ran through to the
+  export.

@@ -6196,3 +6196,10 @@ overwritten the fuller copy on the shared Drive without noticing. Two changes:
   copy with Sea to Sky 2026 removed, one Scandinavian Open page removed and a fifth
   of WSDC's 2019 rows removed is flagged on all three: "24 of 24 pages", "1 of 28
   pages", and wsdc 2019 rows 8,440 to 6,780.
+
+**[192]** 2026-11-10 — **The shared scrape cache moves into "Analytical Datasets" (Todd's request).**
+`raw_cache.py` now keeps its zips in `<shared drive>/Analytical Datasets/Raw Cache/`,
+beside the Competition Results export, instead of a "Raw Cache" folder at the top of
+the shared drive ([191]). The existing folder was moved there, so nothing was rebuilt.
+`export.py`'s upload only syncs `Analytical Datasets/Competition Results/`, so its
+clean-up of files the export no longer has never reaches the cache.

@@ -7,7 +7,8 @@ less data than is already on the Drive. This keeps a copy of the cache on the
 shared drive, so a new setup starts from everything already fetched
 (DECISIONS.md [191]).
 
-One zip per source, at <shared drive>/Raw Cache/<source>.zip:
+One zip per source, at <shared drive>/Analytical Datasets/Raw Cache/<source>.zip
+(beside the Competition Results export, [192]):
 
   restore   add every file in the Drive's zips that is missing locally. A
             local file is never overwritten. Run it before the first scrape on
@@ -36,7 +37,7 @@ import config  # noqa: E402
 SOURCES = ["danceconvention", "danceconvention_scores", "eepro", "scoringdance",
            "worlddanceregistry", "wsdc_registry", "reference"]
 SKIP_NAMES = {".DS_Store"}
-DRIVE_FOLDER = "Raw Cache"
+DRIVE_FOLDER = os.path.join("Analytical Datasets", "Raw Cache")
 
 
 def local_dir(source):

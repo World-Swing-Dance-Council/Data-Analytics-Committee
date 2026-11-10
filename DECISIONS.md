@@ -6170,3 +6170,29 @@ shared drive no longer holds "wsdc clone backup.sql". It holds dated dumps named
 - **Check:** `wsdc110526.sql` (2026-11-05) parsed cleanly: 32 tables, 29,000
   dancers and 123,436 placements. The rest of the pipeline ran through to the
   export.
+
+**[191]** 2026-11-10 — **Guard the shared dataset against a less complete run (Todd's request).**
+Each scraper caches what it fetched and never fetches it again, so the cache holds
+results pages that are no longer online. A colleague who cloned the repo and ran the
+pipeline from an empty cache would get less data, and `export.py` would have
+overwritten the fuller copy on the shared Drive without noticing. Two changes:
+- **Shared scrape cache:** `01_raw/raw_cache.py` keeps one zip per scraped source in
+  the shared Drive's "Raw Cache" folder. `restore` adds the files missing locally and
+  never overwrites one; it is the new setup step before the first run. `backup`
+  merges local into the Drive copy, keeping the newer of each file, so the Drive copy
+  only grows. `export.py` runs `backup` every time. The WSDC backup and results forms
+  are left out, since they already come from the Drive.
+- **Completeness check before upload:** `export.py` compares the new `results` with
+  the Drive's `results.parquet`. It refuses to upload if the new export lacks any
+  scraped page (matched on `source_url`, so a page counts however its event is
+  keyed), any WSDC-only event edition, more than 1% (and 50 rows) of a source's rows
+  in a year, or more than 1% of distinct WSDC ids. Losses go to
+  `Data Quality Checks/analytical_datasets_competition_results_export_losses.csv`;
+  `--allow-shrink` uploads anyway. The cache backup runs first because it only adds,
+  so a refused upload still shares the cache.
+- **Manifest:** `export_manifest.json` in the export records the build time, git
+  commit and counts by source.
+- **Tested:** the current export against the Drive copy finds no losses (0.7 s). A
+  copy with Sea to Sky 2026 removed, one Scandinavian Open page removed and a fifth
+  of WSDC's 2019 rows removed is flagged on all three: "24 of 24 pages", "1 of 28
+  pages", and wsdc 2019 rows 8,440 to 6,780.

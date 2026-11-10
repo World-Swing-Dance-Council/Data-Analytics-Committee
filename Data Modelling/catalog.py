@@ -218,6 +218,16 @@ DATASETS = {
         "alternatives": STR,   # "<id>: <reason> (<detail>); ... | <id>: ..."
         "source": STR, "source_url": STR,
         "identity_rows": INT}),  # rows of this identity in the list -- sorted by it, most first
+    # export.py's completeness check ([191]): what the new export would lose against the
+    # copy already on the shared Drive. Written only when something would be lost.
+    "export_losses": ("analytical_datasets", "competition_results", {
+        "check": STR,          # missing_event | missing_pages | fewer_rows | fewer_wsdc_ids
+        "source": STR, "year": INT, "event_edition_id": STR, "event_edition_name": STR,
+        "event_edition_date": DATE,
+        "source_url": STR,     # the (first) missing page
+        "detail": STR,         # e.g. "2 of 7 pages"
+        "on_drive": INT,       # rows (or ids) in the Drive copy that are missing
+        "in_new_export": INT}),
     "merge_conflicts": ("03_primary", "merge", {
         "conflict_type": STR, "event_edition_id": STR, "wsdc_event_id": STR, "event_date": DATE,
         "raw_division": STR, "wsdc_division": STR, "role": STR, "place": INT, "identities": LIST,
@@ -297,6 +307,7 @@ REVIEW_DATASETS = {
     "eepro_rejections", "dc_rejections", "sd_rejections", "wdr_rejections", "wsdc_rejections",
     "scoring_software_unmatched", "event_crosswalk_unmatched", "dancer_aliases_conflicts",
     "merge_conflicts", "dc_score_failures", "identity_review", "wsdc_aliases",
+    "export_losses",
 }
 
 

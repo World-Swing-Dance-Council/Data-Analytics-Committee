@@ -16,7 +16,7 @@ just named. Numbered references like `[41]` point to that entry in
 
 **Data quality outputs live in one folder.** The review datasets -- every
 `*_rejections`, `dc_score_failures`, `scoring_software_unmatched`, `event_crosswalk_unmatched`,
-`dancer_aliases_conflicts`, `wsdc_aliases`, `merge_conflicts` and `identity_review` -- are written to the data root's `Data Quality Checks/` folder rather than
+`dancer_aliases_conflicts`, `wsdc_aliases`, `merge_conflicts`, `identity_review` and `export_losses` -- are written to the data root's `Data Quality Checks/` folder rather than
 beside their stage, named `<layer>_<folder>_<name>` to keep their
 provenance, e.g. `Data Quality Checks/03_primary_merge_merge_conflicts.csv`
 (`catalog.REVIEW_DATASETS`, DECISIONS.md `[112]`), as CSV only -- no
@@ -667,3 +667,20 @@ One row per WSDC-pointed leveled division (Newcomer → Champions) at an event e
 | `tier_scraped` | integer | `wsdc_rules.tier_for(entrants)`: the tier our entrant count implies. Blank before 2007 (one scale for every size) or under Tier 1's minimum. Tiers counted couples (the smaller role) until 2011. |
 | `usable` | boolean | The two tiers agree, so our entrant count can be trusted. A division whose prelims we're missing looks smaller than its tier and fails. |
 | `table_points` | integer | `wsdc_rules.division_points(entrants, finalists)`: the total the table in force hands out for that size of division and final. Matches WSDC's actual total to within 1–2% a year. |
+
+## analytical_datasets/competition_results/ (`[191]`)
+
+### export_losses
+
+Written by `export.py` to `Data Quality Checks/analytical_datasets_competition_results_export_losses.csv`, only when the new export would lose something the shared Drive's copy of `results` has (the file is removed when the check passes). While it lists anything, the upload is refused, unless run with `--allow-shrink`.
+
+| Column | Type | Description |
+|---|---|---|
+| `check` | text | `missing_event` (every page of a scraped event, or a WSDC-only edition, is gone), `missing_pages` (some of an event's pages are gone), `fewer_rows` (a source's rows in a year fell by more than 1% and 50 rows), `fewer_wsdc_ids` (distinct WSDC ids fell by more than 1%). |
+| `source` | text | The source, `wsdc` for WSDC-only rows. |
+| `year` | integer | `fewer_rows` only: the year of `event_edition_date`. |
+| `event_edition_id` / `event_edition_name` / `event_edition_date` | text / text / date | The event, as in the Drive's copy. |
+| `source_url` | text | The (first) missing page. |
+| `detail` | text | e.g. `2 of 7 pages`. |
+| `on_drive` | integer | Rows (or, for `fewer_wsdc_ids`, ids) in the Drive's copy that the new export lacks; for `fewer_rows`, the Drive copy's rows. |
+| `in_new_export` | integer | The new export's count (0 for missing pages and events). |

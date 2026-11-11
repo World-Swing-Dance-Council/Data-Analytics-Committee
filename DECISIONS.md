@@ -6203,3 +6203,43 @@ beside the Competition Results export, instead of a "Raw Cache" folder at the to
 the shared drive ([191]). The existing folder was moved there, so nothing was rebuilt.
 `export.py`'s upload only syncs `Analytical Datasets/Competition Results/`, so its
 clean-up of files the export no longer has never reaches the cache.
+
+**[193]** 2026-11-10 — **New dataset: competitor_counts, estimated unique competitors per year (Todd's request).**
+One standard estimate of how many people compete, so analyses stop re-deriving it.
+`04_feature/competitor_counts.py` writes `04_feature/participation/competitor_counts` and
+`competitor_count_tests`.
+- **Scope (Todd's calls):** ladder Jack & Jill divisions only (Newcomer to Champions),
+  calendar years. Slices: overall, by role, by division (both roles), and by division and
+  role. Slices overlap, so rows don't add up.
+- **Method:** the capture-curve estimator from Promotion Rates ([183]), applied to each
+  slice separately, since unique counts can't be summed from parts. Pointed dancers
+  come from WSDC and are complete. The no-point dancers seen are scaled up by curves
+  from 2025 and 2026 thinned to 5–100% of their events, and the estimate averages the
+  two.
+- **New: extended to full coverage.** Without this, the curves stop at 2025–26's own
+  coverage (90% of events), so every estimate counted what a 2025-sized scrape would
+  see, not everyone. Each curve is extended to 100% along the line through its 90% and
+  100% points, as Competitions Per Year's `to_full_coverage` does ([186]). The same line
+  drawn from the 80% and 90% points predicts the observed year within 1% for every
+  slice except Champions in 2025 (2–5%). This adds about 400 dancers (3%) to 2025's
+  overall figure.
+- **Only rows that pass (Todd's rule, the current year included):** at least 90% of 40
+  hide-the-data runs within 10%. No row for 16 slice-years:
+  - 2018: Advanced followers, all followers, All-Stars (all three slices), Champions
+    (all three), Newcomer (both, followers).
+  - 2019: All-Stars followers and Champions (all three).
+  - 2022 and 2023: Champions leaders.
+  - Not estimated at all: years before 2018, and 2020–21, whose pandemic attendance is
+    unlike the calibration years.
+- **Uncertainty:** `low`/`high` is the 10th–90th percentile of the test errors at that
+  year's capture rate, floored at `pointed + seen_unpointed`. `quality` is high, medium
+  or low by the share of the slice's pointed dancers we saw.
+- **Checks:** wholes against their parts. Four small breaches in 2018–19, all within the
+  ranges, are recorded in `competitor_count_tests`, not corrected. For example, 2019
+  leaders plus followers come to 9,630 against 9,721 overall.
+- **Results (overall):** 9,736 in 2018 (low), 9,721 in 2019 (medium), 6,899 in 2022,
+  9,391 in 2023, 11,607 in 2024, 14,029 in 2025, and 14,418 in 2026 to 1 November.
+  2026 already exceeds 2025: WSDC has recorded more pointed dancers in 2026 so far (5,922)
+  than in all of 2025 (5,889).
+- **Not handled:** the test can't detect attendance habits that differ from 2025–26.
+  Name-keyed dancers with spelling variants count twice, a small upward bias.

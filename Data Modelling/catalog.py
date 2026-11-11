@@ -291,6 +291,35 @@ DATASETS = {
         "tier_scraped": INT,          # wsdc_rules.tier_for(entrants): the tier our count implies
         "usable": BOOL,               # the two tiers agree -- our entrant count is trustworthy
         "table_points": INT}),        # wsdc_rules.division_points(entrants, finalists): the table's total
+    # Estimated unique competitors per year in the ladder divisions: overall, by role, by division, and
+    # by division and role (04_feature/competitor_counts.py, [193]). Slices overlap, so rows don't add up.
+    "competitor_counts": ("04_feature", "participation", {
+        "year": INT,
+        "breakdown": STR,             # overall | role | division | division_role
+        "division": STR,              # Newcomer ... Champions, or "All divisions"
+        "role": STR,                  # leader | follower, or "both" (overall and division rows)
+        "pointed": INT,               # dancers WSDC recorded with a point in the slice: complete, the floor
+        "seen": INT,                  # dancers our scrapes saw in the slice
+        "seen_pointed": INT,
+        "seen_unpointed": INT,
+        "capture_rate": FLOAT,        # seen_pointed / pointed
+        "event_coverage": FLOAT,      # share of WSDC's event editions with the division we scraped
+        "estimate": INT,              # estimated unique competitors (a row exists only when the test passed)
+        "low": INT, "high": INT,      # the test errors' 10th-90th percentile range, floored at pointed + seen_unpointed
+        "quality": STR,               # high | medium | low: the share of the slice's pointed dancers we saw
+        "test_runs": INT,             # hide-the-data test runs at this year's capture rate
+        "test_within_10pct": FLOAT,   # share of them within 10%: published when >= 0.9
+        "partial_year": BOOL,         # the current year, still under way
+        "data_to": DATE,              # the year's last WSDC event date
+        "method_version": STR,
+        "built_on": DATE}),
+    "competitor_count_tests": ("04_feature", "participation", {
+        "check": STR,                 # holdout | full_coverage | consistency
+        "division": STR, "role": STR, "year": INT,
+        "runs": INT,
+        "within_10pct": FLOAT,
+        "mean_error_pct": FLOAT, "p10_error_pct": FLOAT, "p90_error_pct": FLOAT, "worst_error_pct": FLOAT,
+        "passed": BOOL}),
 }
 
 

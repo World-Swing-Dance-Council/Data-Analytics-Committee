@@ -684,3 +684,30 @@ Written by `export.py` to `Data Quality Checks/analytical_datasets_competition_r
 | `detail` | text | e.g. `2 of 7 pages`. |
 | `on_drive` | integer | Rows (or, for `fewer_wsdc_ids`, ids) in the Drive's copy that the new export lacks; for `fewer_rows`, the Drive copy's rows. |
 | `in_new_export` | integer | The new export's count (0 for missing pages and events). |
+
+## 04_feature/participation/ (`[193]`)
+
+### competitor_counts
+
+Written by `04_feature/competitor_counts.py`: the estimated number of unique competitors in WSDC's ladder Jack & Jill divisions (Newcomer to Champions) each calendar year. Slices overlap -- a dancer who leads and follows counts once overall and once in each role, and a dancer in two divisions counts in both -- so **rows don't add up**: the role rows sum to more than the overall row, and so on. Estimate = WSDC's pointed dancers (complete) + the no-point dancers our scrapes saw, scaled up by how many a scrape at that year's coverage sees (curves from thinning 2025 and 2026, extended to full coverage). A row exists only when the estimate passed the hide-the-data test (90% of 40 runs within 10%); years before 2018 and 2020–21 are not estimated. The current year is a part year (`partial_year`).
+
+| Column | Type | Description |
+|---|---|---|
+| `year` | integer | Calendar year. |
+| `breakdown` | text | `overall`, `role`, `division` or `division_role`. |
+| `division` | text | `Newcomer` … `Champions`, or `All divisions`. |
+| `role` | text | `leader`, `follower`, or `both`. |
+| `pointed` | integer | Dancers WSDC recorded with a point in the slice that year. Complete; the floor. |
+| `seen` / `seen_pointed` / `seen_unpointed` | integer | Dancers our scrapes saw in the slice, with and without a point in it that year. |
+| `capture_rate` | float | `seen_pointed / pointed`. |
+| `event_coverage` | float | Share of WSDC's event editions with the division (any ladder division, for `All divisions`) we scraped. |
+| `estimate` | integer | Estimated unique competitors. |
+| `low` / `high` | integer | The 10th–90th percentile range of the test errors at that year's capture rate, never below `pointed + seen_unpointed`. |
+| `quality` | text | `high` (we saw 80%+ of the slice's pointed dancers), `medium` (50–80%), `low` (under 50%). |
+| `test_runs` / `test_within_10pct` | integer / float | The test runs for this slice and year, and the share within 10%. |
+| `partial_year` / `data_to` | boolean / date | The current year, still under way, and the year's last WSDC event date. |
+| `method_version` / `built_on` | text / date | Which method and when. |
+
+### competitor_count_tests
+
+Every test behind `competitor_counts`, passed or not: `holdout` (the hide-the-data test per slice and year: `within_10pct`, error percentiles, `passed`), `full_coverage` (the line that extends the curves to full coverage, predicting each calibration year from its 80% and 90% thinnings; `mean_error_pct`), and `consistency` (a whole is at least as large as each part and no larger than their sum; `mean_error_pct` is how far the parts' sum is above the whole, negative when below).

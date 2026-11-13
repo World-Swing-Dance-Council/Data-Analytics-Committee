@@ -627,7 +627,7 @@ Tables derived from the data above for analysis. Code: `Data Modelling/04_featur
 
 ### level_spells
 
-One row per dancer, role and point-ladder level (Newcomer → Champions): the dancer's time at that level. Built from WSDC's own records (`wsdc_placements`, West Coast Swing only), so it covers every dancer back to the 1990s, independent of scrape coverage; `results` only extends how long we watched a dancer. A dancer who only ever had 0-point records at a level gets no row there. Used by `Analysis/Division Progression.ipynb`.
+One row per dancer, role and point-ladder level (Newcomer → Champions): the dancer's time at that level. Built from WSDC's own records (`wsdc_placements`, West Coast Swing only), so it covers every dancer back to the 1990s, independent of scrape coverage; `results` only extends how long we watched a dancer. A dancer who only ever had 0-point records at a level gets no row there. Used by `Analysis/Todd's Scratch/Division Progression.ipynb`.
 
 | Column | Type | Description |
 |---|---|---|
@@ -652,7 +652,7 @@ One row per dancer, role and point-ladder level (Newcomer → Champions): the da
 
 ### division_fields (`[173]`)
 
-One row per WSDC-pointed leveled division (Newcomer → Champions) at an event edition, per role, that we scraped: how many entered, how many reached the final and earned points, and the points handed out. Built from `results`. A division needs at least one scraped round to be here; divisions WSDC records that we never scraped have no entrant count. Used by `Analysis/Division Progression.ipynb` (odds per entry).
+One row per WSDC-pointed leveled division (Newcomer → Champions) at an event edition, per role, that we scraped: how many entered, how many reached the final and earned points, and the points handed out. Built from `results`. A division needs at least one scraped round to be here; divisions WSDC records that we never scraped have no entrant count. Used by `Analysis/Todd's Scratch/Division Progression.ipynb` (odds per entry).
 
 | Column | Type | Description |
 |---|---|---|

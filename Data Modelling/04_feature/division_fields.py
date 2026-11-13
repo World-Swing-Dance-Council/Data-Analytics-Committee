@@ -1,7 +1,7 @@
 """04_feature: division_fields -- one row per WSDC-pointed leveled division (Newcomer ->
 Champions) at an event edition, per role, that we scraped: how many dancers entered, how
 many reached the final, how many earned points, and the points handed out. Built for the
-odds-per-entry analysis in Analysis/Division Progression.ipynb (DECISIONS.md [172]/[173]),
+odds-per-entry analysis in Analysis/Todd's Scratch/Division Progression.ipynb (DECISIONS.md [172]/[173]),
 and as the base for field-strength work.
 
 Reads `results`. A division needs at least one scraped round to be here -- divisions WSDC

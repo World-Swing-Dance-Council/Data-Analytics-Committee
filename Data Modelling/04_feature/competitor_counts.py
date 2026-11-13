@@ -4,7 +4,7 @@ division, and by division and role (DECISIONS.md [193]). Slices overlap: a dance
 once overall but once in each role, and a dancer in two divisions counts in both, so the role
 and division rows add up to more than the overall row.
 
-Method (the one tested in Analysis/Promotion Rates.ipynb, [183]), for each slice and year:
+Method (the one tested in Analysis/Todd's Scratch/Promotion Rates.ipynb, [183]), for each slice and year:
 
   estimate = pointed + seen_unpointed / unpointed capture rate
 

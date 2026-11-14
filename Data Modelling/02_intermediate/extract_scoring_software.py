@@ -11,6 +11,10 @@ merged_results.csv's own wsdc_event_id column), and writes:
                                   row per confidently-matched file (per
                                   Todd's own request, exactly these two
                                   columns)
+  results_form_officials.csv      the chief judge, scoreperson and judging
+                                  panel of every matched form, whether or
+                                  not it names its scoring software
+                                  (DECISIONS.md [200])
   scoring_software_unmatched.csv  filename, extracted event name,
                                   extracted scoring_software, reason --
                                   every file that couldn't be confidently
@@ -64,6 +68,49 @@ NAME_LABELS = ("event name:", "event name")
 # Info Summary) -- 64 forms were "no label found" until this was added
 # (DECISIONS.md [99]).
 SOFTWARE_LABELS = ("scoring software:", "scoring software", "scoring system:", "scoring system")
+
+CHIEF_JUDGE_LABELS = ("chief judge:", "chief judge")
+SCOREPERSON_LABELS = ("scoreperson:", "scoreperson", "score person:", "score person", "scorekeeper:", "scorekeeper")
+# A judge cell: "👑 Charles Brown (38 rounds)" (the crown marks the chief judge, on forms written by
+# scoring software) or just "Kylie Davey" on hand-filled forms ([200])
+JUDGE_CELL = re.compile(r"^(?P<crown>\W*\U0001F451\W*)?(?P<name>[^()\d]+?)\s*(?:\((?P<rounds>\d+)\s*rounds?\))?$")
+
+
+def form_officials(rows):
+    """(chief judge, scoreperson, [(judge, rounds or None), ...]) from a form's Info Summary. The
+    judges sit under the "Judges" heading, in the columns left of "Competitions / Divisions Offered",
+    one per cell, down to the form's closing lines; most judged rounds first where counts exist."""
+    clean = lambda v: re.sub(r"\s+", " ", re.sub(r"[\u200b-\u200d\ufeff]", "", v)).strip() if v else v
+    chief = clean(find_label_value(rows, CHIEF_JUDGE_LABELS))
+    scoreperson = clean(find_label_value(rows, SCOREPERSON_LABELS))
+    judges, start = [], None
+    for i, row in enumerate(rows):
+        cells = [str(c).strip() if c is not None else "" for c in row]
+        if start is None:
+            j = next((k for k, c in enumerate(cells) if c.lower() == "judges"), None)
+            if j is not None:
+                k = next((k for k, c in enumerate(cells) if k > j and c.lower().startswith("competitions")),
+                         len(cells))
+                start = (i, j, k)
+            continue
+        if any(c.lower().startswith(("thank you", "wsdc j&j scores", "send this")) for c in cells):
+            break
+        for c in cells[start[1]:start[2]]:
+            c = re.sub(r"\s+-\s+.*$", "", re.sub(r"[\u200b-\u200d\ufeff]", "", c)).strip()  # "Name - CJ for ..."
+            if not c or c.startswith("(") or len(c) > 45 or "," in c:
+                continue
+            m = JUDGE_CELL.match(c)
+            if m and len(m.group("name").split()) >= 2:
+                name = re.sub(r"\s+", " ", m.group("name")).strip()
+                judges.append((name, int(m.group("rounds")) if m.group("rounds") else None, bool(m.group("crown"))))
+    if not chief:
+        crowned = [n for n, _, crown in judges if crown]
+        chief = crowned[0] if crowned else None
+    judges.sort(key=lambda j: -(j[1] or 0))  # stable: forms without counts keep their order
+    return (chief if chief and chief.lower() not in ("n/a", "none", "-") else None,
+            scoreperson if scoreperson and scoreperson.lower() not in ("n/a", "none", "-") else None,
+            [(n, r) for n, r, _ in judges])
+
 
 # Below this ratio, or too close to the runner-up, a name match isn't
 # trusted -- left unmatched rather than guessed (see match_event()).
@@ -407,7 +454,7 @@ def main():
                 files.append((year, os.path.join(full, fn), fn))
     print("found %d spreadsheets across %d year folders" % (len(files), len(set(y for y, _, _ in files))), flush=True)
 
-    matched, unmatched = [], []
+    matched, unmatched, officials = [], [], []
     for year, path, fn in files:
         rows = read_info_sheet(path)
         if rows is None:
@@ -420,19 +467,17 @@ def main():
         software_from = "label" if scoring_software else None
         if not scoring_software:
             scoring_software, software_from = software_from_completed_by(rows)
+        no_software = None
         if not scoring_software:
-            reason = ("'Scoring Software:'/'Scoring System:' left blank" if has_label(rows, SOFTWARE_LABELS)
-                      else "no 'Scoring Software:'/'Scoring System:' label found")
-            unmatched.append({"filename": fn, "event_name": event_name, "scoring_software": "",
-                               "reason": reason})
-            continue
+            no_software = ("'Scoring Software:'/'Scoring System:' left blank" if has_label(rows, SOFTWARE_LABELS)
+                           else "no 'Scoring Software:'/'Scoring System:' label found")
         ids = finalist_ids(path)
         by_ids, share, runner = match_by_ids(ids, year, rosters)
         if by_ids:
             event_id, event_date, matched_by = by_ids[0], by_ids[1], "finalist ids"
         elif not event_name:  # only the name fallback needs it
-            unmatched.append({"filename": fn, "event_name": "", "scoring_software": scoring_software,
-                               "reason": "no 'Event Name:' label found, finalist ids inconclusive"})
+            unmatched.append({"filename": fn, "event_name": "", "scoring_software": scoring_software or "",
+                               "reason": no_software or "no 'Event Name:' label found, finalist ids inconclusive"})
             continue
         else:
             edition, ratio, reason = match_event(event_name, year, editions_by_year)
@@ -440,10 +485,20 @@ def main():
                 if ids:
                     reason = "finalist ids inconclusive (%d ids, best %.2f, runner-up %.2f); name: %s" % (
                         len(ids), share, runner, reason)
-                unmatched.append({"filename": fn, "event_name": event_name, "scoring_software": scoring_software,
-                                   "reason": reason})
+                unmatched.append({"filename": fn, "event_name": event_name, "scoring_software": scoring_software or "",
+                                   "reason": no_software or reason})
                 continue
             event_id, event_date, matched_by = edition["event_id"], edition["event_date"], "event name"
+        chief, scoreperson, judges = form_officials(rows)
+        officials.append({"filename": fn, "_mtime": os.path.getmtime(path),
+                          "wsdc_event_id": event_id, "wsdc_event_date": event_date,
+                          "chief_judge": chief, "scoreperson": scoreperson,
+                          "judges": [n for n, _ in judges],
+                          "judge_rounds": [None if r is None else str(r) for _, r in judges]})
+        if no_software:
+            unmatched.append({"filename": fn, "event_name": event_name, "scoring_software": "",
+                               "reason": no_software})
+            continue
         matched.append({"filename": fn, "_mtime": os.path.getmtime(path),
                         "wsdc_event_id": event_id, "wsdc_event_date": event_date, "matched_by": matched_by,
                         "scoring_software": scoring_software,
@@ -465,6 +520,16 @@ def main():
                                "reason": "superseded by a later form for the same edition: %s" % keep["filename"]})
     matched = [{k: v for k, v in m.items() if k != "_mtime"} for m in latest.values()]
     catalog.save("scoring_software", matched)
+    latest = {}
+    for o in officials:  # the same one-form-per-edition rule
+        key = (o["wsdc_event_id"], o["wsdc_event_date"])
+        if key not in latest or o["_mtime"] > latest[key]["_mtime"]:
+            latest[key] = o
+    officials = [{k: v for k, v in o.items() if k != "_mtime"} for o in latest.values()]
+    catalog.save("results_form_officials", officials)
+    print("officials: %d editions; chief judge %d, scoreperson %d, judges listed %d (with round counts %d)" % (
+        len(officials), sum(1 for o in officials if o["chief_judge"]), sum(1 for o in officials if o["scoreperson"]),
+        sum(1 for o in officials if o["judges"]), sum(1 for o in officials if any(o["judge_rounds"]))), flush=True)
     catalog.save("scoring_software_unmatched", unmatched)
 
     print("matched: %d, unmatched: %d" % (len(matched), len(unmatched)), flush=True)

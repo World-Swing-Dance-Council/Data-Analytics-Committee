@@ -12,8 +12,8 @@ wsdc_placements, and writes `results` -- the pipeline's final,
 consumer-facing table (DECISIONS.md [83], formerly `competitions`): every
 merged_results row, with columns renamed and reordered for readers
 (RESULTS_COLUMNS below; `division` is dropped once it has decided the
-bucket -- `wsdc_division` carries it), `event_edition_date` filled with the
-event's actual start date wherever a scraped source has one, and
+bucket -- `wsdc_division` carries it), `event_edition_name` and
+`event_edition_date` taken from event_editions (DECISIONS.md [194]), and
 competition_bucket, one of:
 
   wsdc_pointed_leveled  WSDC-matched event, WSDC has a confirmed
@@ -73,16 +73,12 @@ import identity_info as II  # noqa: E402
 
 OUT = catalog.path("results")
 
-# Scraped sources' own event lists that carry an event start date (worlddanceregistry has none).
-DATED_EDITIONS = {"eepro": "eepro_event_editions", "danceconvention": "dc_event_editions",
-                  "scoringdance": "sd_event_editions"}
-
 # results column -> merged_results column it comes from (DECISIONS.md [83]); results' own order.
 # `division` is used above for competition_bucket and dropped here -- wsdc_division carries it.
 RESULTS_COLUMNS = {
     "event_edition_id": "event_edition_id",
     "wsdc_event_id": "wsdc_event_id",
-    "event_edition_date": None,  # computed -- see edition_start_dates()
+    "event_edition_date": None,  # from event_editions ([194])
     "event_edition_name": "event",
     "raw_division": "raw_division",
     "wsdc_division": "wsdc_division",
@@ -108,45 +104,12 @@ RESULTS_COLUMNS = {
 }
 
 
-def edition_start_dates():
-    """event_edition_id -> the event's actual start date, from whichever scraped source covers it
-    (earliest, if more than one). A WSDC-matched edition is found through the event crosswalk (or its
-    second-chance matches, `event_crosswalk_rescued`, DECISIONS.md [91]); an
-    unmatched one is keyed "<source>:<native id>", same as normalize_sources.py builds it."""
-    scraped = {}
-    for source, dataset in DATED_EDITIONS.items():
-        for e in catalog.load(dataset):
-            if e["event_date"]:
-                scraped[(source, e["native_event_id"])] = e["event_date"]
-    matched = {(m["source"], m["native_event_id"]):
-               "wsdc:%s:%s" % (m["matched_wsdc_event_id"], m["matched_wsdc_event_date"].strftime("%B %Y"))
-               for m in catalog.load("event_crosswalk") + catalog.load("event_crosswalk_rescued")}
-    dates = {}
-    for (source, native_id), d in scraped.items():
-        edition = matched.get((source, native_id), "%s:%s" % (source, native_id))
-        dates[edition] = min(d, dates.get(edition, d))
-    return dates
-
-
-def edition_names(rows):
-    """event_edition_id -> one name for every row of that edition (DECISIONS.md [114]): the
-    name most of its SCRAPED rows carry (ties: alphabetical), else WSDC's own name. Rows used to
-    keep their own source's name, so one edition could read "BTP- 2019" on its prelims pages,
-    "BTP - 2019" on its finals pages and WSDC's "Boston Tea Party" on WSDC-only rows -- and a query
-    grouping by name split the event in pieces."""
-    scraped, wsdc = {}, {}
-    for r in rows:
-        if not r["event"]:
-            continue
-        if r["source"]:
-            c = scraped.setdefault(r["event_edition_id"], {})
-            c[r["event"]] = c.get(r["event"], 0) + 1
-        else:
-            wsdc.setdefault(r["event_edition_id"], r["event"])
-    names = {e: min(c, key=lambda n: (-c[n], n)) for e, c in scraped.items()}
-    for e, n in wsdc.items():
-        names.setdefault(e, n)
-    return names
+def edition_names_and_dates():
+    """event_edition_id -> (name, start date), from event_editions (DECISIONS.md [194]): WSDC's own
+    name for the edition (status notes removed), else the name most of its scraped rows carry; the
+    start date from WSDC's backup, else a scraped page, else the 1st of WSDC's month. Replaces
+    [114]'s majority-of-scraped-rows name and [83]'s scraped-else-WSDC-month date."""
+    return {e["event_edition_id"]: (e["event_edition_name"], e["start_date"]) for e in catalog.load("event_editions")}
 
 
 def final_field_sizes(rows):
@@ -193,8 +156,11 @@ def main():
     print("  " + ", ".join("%s: %d" % (k, counts[k]) for k in
           ("wsdc_pointed_leveled", "wsdc_pointed_other", "wsdc_event_other", "non_wsdc_event")), flush=True)
 
-    starts = edition_start_dates()
-    names = edition_names(merged_rows)
+    editions = edition_names_and_dates()
+    missing = {r["event_edition_id"] for r in merged_rows} - set(editions)
+    if missing:
+        raise SystemExit("event_editions lacks %d of results' editions (e.g. %s) -- run "
+                         "03_primary/editions/event_editions.py first" % (len(missing), sorted(missing)[0]))
     sizes = final_field_sizes(merged_rows)
     results = []
     for r in merged_rows:
@@ -205,15 +171,14 @@ def main():
             info.setdefault("result", {}).update(
                 total_competitors_wsdc=sizes[(r["event_edition_id"], r["wsdc_division"], r["role"])])
             row["row_info"] = II.dumps(info)
-        row["event_edition_name"] = names.get(r["event_edition_id"], r["event"])
-        row["event_edition_date"] = starts.get(r["event_edition_id"]) or r["wsdc_event_date"]
+        name, start = editions[r["event_edition_id"]]
+        row["event_edition_name"] = name or r["event"]
+        row["event_edition_date"] = start
         results.append(row)
     print("  finals where WSDC records more finalists than the page lists (noted in row_info): %d" % len(sizes),
           flush=True)
-    dated = sum(1 for r in merged_rows if r["event_edition_id"] in starts)
-    print("  event_edition_date: %d rows from a scraped start date, %d from WSDC's month, %d blank"
-          % (dated, sum(1 for r in results if r["event_edition_date"]) - dated,
-             sum(1 for r in results if not r["event_edition_date"])), flush=True)
+    print("  event_edition_name/_date from event_editions; %d rows without a date"
+          % sum(1 for r in results if not r["event_edition_date"]), flush=True)
     catalog.save("results", results)
     review = identity_review(results)
     catalog.save("identity_review", review)

@@ -33,14 +33,18 @@ true), so nothing is double-counted.
 | `results.parquet` | The dataset, with proper column types (dates, integers, booleans). |
 | `results.csv` | The same data as plain text. Missing values are blank, dates are `YYYY-MM-DD`. |
 
+Two sibling folders go with this one: **Event Editions** (one row per event edition -- dates,
+location, venue, officials -- joined to `results` on `event_edition_id`) and **Lookup App** (a
+local web app for browsing these results).
+
 ## Columns
 
 | Column | Type | Description |
 |---|---|---|
 | `event_edition_id` | text | Unique identifier for each time an event ran. `wsdc:<id>:<Month YYYY>` when matched to WSDC's registry (e.g. `wsdc:96:June 2024`), otherwise `<source>:<platform's own id>`. Count distinct values to count events. |
 | `wsdc_event_id` | text | WSDC's id for the event (the same across years). Blank for an event not matched to WSDC. |
-| `event_edition_date` | date | The event's start date where a scraped source has it; otherwise the 1st of the month WSDC files the event under. |
-| `event_edition_name` | text | The event's name, the same on every row of an edition: the name most of its scraped rows use, or WSDC's name for an edition with no scraped rows. This often changes per wsdc_event_id for each editiion. |
+| `event_edition_date` | date | The edition's start date, from the Event Editions dataset's `start_date`: WSDC's own dates where it has them (most editions since about 2014), else a scraped page's, else the 1st of the month WSDC files the event under. Events over New Year start in December, the year before the month WSDC files them under. |
+| `event_edition_name` | text | The event's name that year, the same on every row of an edition: WSDC's name for the edition, else the name most of its scraped rows use. Events that rename keep their old name on old editions (River City Swing to 2023, Jax Westie Fest from 2024); use the Event Editions dataset's `event_series_name` to group across renames. |
 | `raw_division` | text | The division exactly as the source page names it (e.g. "Jack & Jill Leader Novice Prelims"). Blank on rows from the WSDC only. |
 | `wsdc_division` | text | WSDC's division name — `Newcomer`, `Novice`, `Intermediate`, `Advanced`, `All-Stars`, `Champions`, `Masters`, `Sophisticated`, `Juniors`, `Invitational`, `Professional`, `Teacher` — when the competition is one WSDC recognizes. Blank for Strictly, Pro-Am, routines, other dance styles and so on. |
 | `round` | text | `prelim`, `quarter`, `semi` or `final`. |

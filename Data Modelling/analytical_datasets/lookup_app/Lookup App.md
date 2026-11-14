@@ -12,7 +12,7 @@ It runs on your own computer, and only you can reach it.
 
 ## Setup (once)
 
-You need Python 3.9 or newer. In a terminal, from this folder (`lookup app`, inside the Competition Results folder):
+You need Python 3.9 or newer. In a terminal, from this folder (`Lookup App`, beside the Competition Results folder it reads its results from):
 
 ```
 pip install -r requirements.txt

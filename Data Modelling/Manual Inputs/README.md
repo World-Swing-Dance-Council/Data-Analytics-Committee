@@ -8,6 +8,7 @@ else the pipeline reads is scraped or generated into the data folder
 | File | Read by | What to edit |
 |---|---|---|
 | `confirmed_name_changes.csv` | `03_primary/crosswalks/dancer_identity.py`, `03_primary/merge/calculated_fields.py` | Decisions on whether a scraped name is a WSDC dancer: fill in `decision` with `same person` or `different people`, and a `note` saying who decided and why (DECISIONS.md [143]/[166]). `calculated_fields.py` appends new name/id pairs worth a decision with `decision` blank -- ids a row's evidence names ([143]) and near-miss aliases the alias rule rejected ([168]) -- review the diff, decide, commit. A blank decision does nothing. |
+| `event_series.csv` | `03_primary/editions/event_editions.py` | WSDC event ids that are the same event as another id (legacy, duplicate or renamed ids): `wsdc_event_id`, the `event_series_id` it belongs to, and a `note` on why. Started from Denis Balakin's `MERGE_EVENT_ID_MAP` in wsdc-data-pipeline (commit be79bd5); some are judgement calls (Paris Swing Classic with Paris Westie Fest, Global Grand Prix across its move to Paris) (DECISIONS.md [194]). |
 | `known_uuids.txt` | `01_raw/wdr_discover.py` | worlddanceregistry event UUIDs the automatic discovery can't find: one per line, with a `#` comment naming the event and where the UUID came from (DECISIONS.md [61]). |
 
 After editing, rerun the pipeline from the stage that reads the file.

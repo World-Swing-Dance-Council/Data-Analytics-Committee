@@ -50,14 +50,15 @@ paths below are relative to it.
 1. `01_raw/<source>_scrape.py` — raw pages/JSON (and danceconvention's round scoresheet PDFs), cached to the data root's `01_raw/<source>/`
 2. `02_intermediate/<source>_clean.py` — data root's `01_raw/<source>/` → `02_intermediate/<source>/` (`<source>_results`, `<source>_event_editions`)
 3. `01_raw/fetch_wsdc_results_forms.py` and `01_raw/fetch_wsdc_mysql_backup.py` — sync the WSDC shared drive's files to the data root's `01_raw/wsdc_results_forms/` and `01_raw/wsdc_mysql_backup/` (incremental — only new/changed files are copied)
-4. `02_intermediate/extract_scoring_software.py` and `02_intermediate/load_wsdc_clone_backup.py` — process the local `01_raw/` copy, write to the data root's `02_intermediate/wsdc_results_forms/` and `02_intermediate/wsdc_mysql_backup/`
+4. `02_intermediate/extract_scoring_software.py` (scoring software, and each form's chief judge, scoreperson and judging panel, [200]) and `02_intermediate/load_wsdc_clone_backup.py` — process the local `01_raw/` copy, write to the data root's `02_intermediate/wsdc_results_forms/` and `02_intermediate/wsdc_mysql_backup/`
 5. `03_primary/crosswalks/event_crosswalk.py` — match scraped events to WSDC editions
 6. `03_primary/crosswalks/dancer_identity.py` — resolve scraped names to WSDC dancer ids
 7. `03_primary/merge/normalize_sources.py` — normalize all 4 scraped sources into one common schema
 8. `03_primary/merge/merge_wsdc.py` — resolve cross-source conflicts, merge in WSDC as a 5th source
-9. `03_primary/merge/calculated_fields.py` — add `competition_bucket` and write the pipeline's final output, `results`
-10. `04_feature/level_spells.py` and `04_feature/division_fields.py` — tables for analysis: each dancer's time at each level (first point to moving up, or censored), from WSDC's records; and each scraped WSDC-pointed division's entrants, finalists and points. Both feed `Analysis/Todd's Scratch/Division Progression.ipynb` ([171]/[173]); and `04_feature/competitor_counts.py` — the estimated number of unique competitors in the ladder divisions each year: overall, by role, by division, and by division and role, each with a range and a quality grade, written only for years whose estimate passes a hide-the-data test ([193])
-11. `analytical_datasets/competition_results/export.py` — package `results` and the lookup app as the shareable Competition Results dataset, and upload it to the shared Drive. Before uploading it backs up the scrape cache to the Drive (`01_raw/raw_cache.py backup`), then checks the new results against the copy already there: if any page, event, year's rows or WSDC ids would be lost, it doesn't upload and lists the losses in `Data Quality Checks/` (`--allow-shrink` uploads anyway, when a loss is intended). `export_manifest.json` records when and from which commit each export was built ([191])
+9. `03_primary/editions/event_editions.py` — one row per event edition (every WSDC registry edition, every unmatched scraped edition, and WSDC's scheduled, cancelled and result-less editions from its MySQL backup), with dates, location, series and status ([194])
+10. `03_primary/merge/calculated_fields.py` — add `competition_bucket`, take each edition's name and date from `event_editions`, and write the pipeline's final output, `results`
+11. `04_feature/level_spells.py` and `04_feature/division_fields.py` — tables for analysis: each dancer's time at each level (first point to moving up, or censored), from WSDC's records; and each scraped WSDC-pointed division's entrants, finalists and points. Both feed `Analysis/Todd's Scratch/Division Progression.ipynb` ([171]/[173]); and `04_feature/competitor_counts.py` — the estimated number of unique competitors in the ladder divisions each year: overall, by role, by division, and by division and role, each with a range and a quality grade, written only for years whose estimate passes a hide-the-data test ([193])
+12. `analytical_datasets/export.py` — package the shareable datasets -- Competition Results (`results`), Event Editions (`event_editions`) and the Lookup App, three sibling folders ([204]) -- and upload them to the shared Drive. Before uploading it backs up the scrape cache to the Drive (`01_raw/raw_cache.py backup`), then checks the new results against the copy already there: if any page, event, year's rows or WSDC ids would be lost, it doesn't upload and lists the losses in `Data Quality Checks/` (`--allow-shrink` uploads anyway, when a loss is intended). `export_manifest.json` records when and from which commit each export was built ([191])
 
 Every stage's data quality output (rejections, unmatched lists, conflicts, review lists) is written to one folder, the data root's `Data Quality Checks/`, named with its provenance — e.g. `03_primary_merge_merge_conflicts.csv` ([DECISIONS.md](DECISIONS.md) [112]).
 
@@ -377,16 +378,21 @@ py 04_feature/division_fields.py
 ## Sharing the results
 
 ```
-py analytical_datasets/competition_results/export.py      # --no-drive to skip the upload
+py analytical_datasets/export.py      # --no-drive to skip the upload
 ```
 
-writes the **Competition Results** dataset to the data root's
-`Analytical Datasets/Competition Results/` -- `results.parquet` / `.csv`,
-its `schema.md`, an examples notebook, and the **lookup app** (`lookup app/`,
-a small local web app for browsing events, dancers and competitions round by
-round; see its `Lookup App.md`) -- and, when `WSDC_SHARED_DRIVE` is set,
-makes the shared Drive's `Analytical Datasets/Competition Results/` match it
-([169]). The folder is self-contained: it needs no repo or `config.py`.
+writes three sibling folders under the data root's `Analytical Datasets/` ([204]):
+- **Competition Results** -- `results.parquet` / `.csv`, its `schema.md` and an examples
+  notebook (from `analytical_datasets/competition_results/`);
+- **Event Editions** -- `event_editions.parquet` / `.csv`, its `schema.md` and an examples
+  notebook (from `analytical_datasets/event_editions/`);
+- **Lookup App** -- a small local web app for browsing events, dancers and competitions round by
+  round (from `analytical_datasets/lookup_app/`; see its `Lookup App.md`). It reads the results
+  from the Competition Results folder beside it.
+
+When `WSDC_SHARED_DRIVE` is set, it makes each of those three folders on the shared Drive's
+`Analytical Datasets/` match ([169]), leaving anything else there (Raw Cache) alone. The folders
+are self-contained: they need no repo or `config.py`.
 
 ## Where else to look
 
@@ -396,7 +402,7 @@ makes the shared Drive's `Analytical Datasets/Competition Results/` match it
   non-trivial finding, bug fix and design decision, numbered and
   append-only, each with the live numbers that verified it at the time.
 - **`Data Modelling/schemas.md`** — every dataset's columns and what they mean.
-- **Analysis notebooks are SQL-first**: every table and chart is one DuckDB query; Python only draws. `Data Modelling/rules_sql.py` loads `wsdc_rules.py`'s rules into DuckDB as tables (`points_table`, `tier_sizes`, `advancement_rules`, ...) and macros (`tier_for`, `tier_from_winner`, `points_for`, `division_points`) so rule lookups can be joined in SQL ([179]).
+- **Analysis notebooks are SQL-first**: every table and chart is one DuckDB query; Python only draws. `Analysis/rules_sql.py` loads `wsdc_rules.py`'s rules into DuckDB as tables (`points_table`, `tier_sizes`, `advancement_rules`, ...) and macros (`tier_for`, `tier_from_winner`, `points_for`, `division_points`) so rule lookups can be joined in SQL ([179]).
 - **`Analysis/Todd's Scratch/Competitions Per Year.ipynb`** — how many WSDC events do competitors enter in a year? In 2025 the median person entered 2 and the average about 3.6, rising from about 1.3 events per Newcomer to 7.5 per All-Star. Counts are corrected for the events we didn't scrape, and the correction is tested ([186]).
 - **`Analysis/Todd's Scratch/Division Advancement Times.ipynb`** — how long does it take to move up? Reproduces the Division Advancement Times dashboard from `results`. For moves since January 2025 the median is 1y 6m from Novice, 1y 8m from Intermediate and 2y 6m from Advanced, stable for a decade apart from the pandemic ([189]).
 - **`Analysis/Todd's Scratch/Entrants Per Division.ipynb`** — how have field sizes changed? Scraped field sizes are weighted by WSDC's count of divisions in each tier, and the weighting is tested. Novice grew from about 41 entrants per role in 2019 to 61 in 2025; Intermediate and Advanced have levelled off since 2024; All-Stars has barely moved ([188]).

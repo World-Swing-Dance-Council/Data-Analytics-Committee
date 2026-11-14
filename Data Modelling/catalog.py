@@ -162,6 +162,11 @@ DATASETS = {
         "scoring_software": STR,      # one name per system (DECISIONS.md [100])
         "scoring_software_raw": STR,  # exactly as the form wrote it
         "scoring_software_from": STR}),  # "label", or "form completed by" (DECISIONS.md [101])
+    "results_form_officials": ("02_intermediate", "wsdc_results_forms", {  # one row per WSDC edition ([200])
+        "filename": STR, "wsdc_event_id": STR, "wsdc_event_date": DATE,
+        "chief_judge": STR, "scoreperson": STR,
+        "judges": LIST,               # the judging panel, most rounds judged first where the form counts them
+        "judge_rounds": LIST}),       # rounds each of `judges` judged (same order); blank where not given
     "scoring_software_unmatched": ("02_intermediate", "wsdc_results_forms", {
         "filename": STR, "event_name": STR, "scoring_software": STR, "reason": STR}),
 
@@ -233,6 +238,47 @@ DATASETS = {
         "raw_division": STR, "wsdc_division": STR, "role": STR, "place": INT, "identities": LIST,
         "sources": LIST, "raw_names": LIST, "wsdc_id": STR, "competitor_name": STR, "wsdc_place": INT,
         "other_place": INT, "other_source": STR, "other_source_url": STR}),
+    # ---- 03_primary: editions
+    # One row per time an event ran or is scheduled to (03_primary/editions/event_editions.py, [194]).
+    # Every results row's event_edition_id is here; results takes its name and date from it.
+    "event_editions": ("03_primary", "editions", {
+        "event_edition_id": STR,      # as in results: wsdc:<event_id>:<Month YYYY>, else <source>:<native id>
+        "wsdc_event_id": STR,         # WSDC's event id, as WSDC gives it; blank for events outside WSDC
+        "event_series_id": STR,       # one id across an event's legacy/duplicate WSDC ids (Manual Inputs/event_series.csv)
+        "wsdc_competitionevent_ids": LIST,  # the edition's row(s) in WSDC's MySQL backup (competitionevents.id)
+        "source_event_ids": LIST,     # scraped pages of this edition: "<source>:<native id>"
+        "event_edition_name": STR,    # the edition's own name, status notes like "(Unconfirmed)" removed
+        "event_series_name": STR,     # the series' name at its latest edition, the same on every edition
+        "wsdc_event_name": STR,       # WSDC's name for the edition, untouched
+        "start_date": DATE, "end_date": DATE,
+        "date_source": STR,           # wsdc_backup | scraped_page | wsdc_month
+        "date_precision": STR,        # day | month (start_date is then the 1st, end_date blank)
+        "city": STR, "region": STR, "country": STR,  # region: state/province; US states as 2-letter codes
+        "latitude": FLOAT, "longitude": FLOAT,
+        "coordinates_source": STR,    # wsdc_backup (checked against geonames) | geonames; blank if none
+        "coordinates_precision": STR, # venue (WSDC's point for the edition's own venue) | city; blank if none
+        "location_raw": STR,          # WSDC's location text, untouched (the registry's is the event's CURRENT location)
+        "location_source": STR,       # wsdc_backup | nearest_edition | event_current
+        "metro": STR,                 # the city grouped with neighbours within 40 km, named after the busiest ([202])
+        "venue_name": STR,            # where it was held, from the edition's own backup row (about 2016 on)
+        "venue_address": STR, "venue_type": STR,  # venue_type: Hotel | Conference Center | Studio | Other
+        "venue_url": STR,
+        "accommodation_hotel": STR,   # the hotel dancers stay at, where WSDC records one (2024 on)
+        "edition_status": STR,        # occurred | scheduled | unconfirmed | cancelled | hiatus | no_results
+        "registry_status": STR,       # registry | trial | non_registry | member_activity | not_wsdc; blank if unknown
+        "cancelled_covid": BOOL,
+        "has_wsdc_results": BOOL,     # WSDC published placements for it
+        "scraped_sources": LIST,      # platforms with results for it
+        "scoring_software": STR,      # from the WSDC results form ([100])
+        "url": STR,
+        "chief_judge": STR, "scoreperson": STR,  # from the WSDC results form, 2023 on ([200])
+        "judges": LIST,               # the judging panel on the form, most rounds judged first where counted
+        "judge_rounds": LIST,         # rounds each of `judges` judged (same order); blank where not given
+        "row_info": STR}),            # JSON: how dates, names and ids were settled ([194])
+    "event_editions_review": ("03_primary", "editions", {  # review list ([194])
+        "check": STR, "event_edition_id": STR, "event_edition_name": STR, "start_date": DATE,
+        "detail": STR}),
+
     # The pipeline's final, consumer-facing table (DECISIONS.md [83]): merged_results with
     # competition_bucket added, columns renamed and reordered for readers, `division` dropped.
     "results": ("03_primary", "merge", {
@@ -336,7 +382,7 @@ REVIEW_DATASETS = {
     "eepro_rejections", "dc_rejections", "sd_rejections", "wdr_rejections", "wsdc_rejections",
     "scoring_software_unmatched", "event_crosswalk_unmatched", "dancer_aliases_conflicts",
     "merge_conflicts", "dc_score_failures", "identity_review", "wsdc_aliases",
-    "export_losses",
+    "export_losses", "event_editions_review",
 }
 
 

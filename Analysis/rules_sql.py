@@ -18,10 +18,16 @@ Macros, mirroring wsdc_rules.py's functions (d is a DATE):
     points_for(d, tier, place)     points for that place (NULL: nothing)
     division_points(d, competitors, finalists)
                                    total points the division hands out under the table in force
+
+Lives in Analysis/ beside the notebooks that use it; wsdc_rules.py stays in Data Modelling/, where the
+pipeline uses it too.
 """
 import datetime
+import os
+import sys
 
-import wsdc_rules as R
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "Data Modelling"))  # wsdc_rules.py
+import wsdc_rules as R  # noqa: E402
 
 FAR_PAST, FAR_FUTURE = datetime.date(1900, 1, 1), datetime.date(9999, 12, 31)
 

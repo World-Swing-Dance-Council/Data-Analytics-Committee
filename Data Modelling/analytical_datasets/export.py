@@ -1,24 +1,30 @@
-"""Export the Competition Results analytical dataset for sharing with other analysts.
+"""Export the analytical datasets for sharing with other analysts.
 
-Writes, to <data root>/Analytical Datasets/Competition Results/:
-  results.parquet                         the pipeline's final `results` table, typed
-  results.csv                             the same, as plain text for spreadsheets
-  schema.md                               analyst-facing documentation (this folder)
-  Competition Results Examples.ipynb      example SQL queries and charts (this folder)
-  lookup app/                             the lookup app (this folder's "lookup app/"), run from it:
-                                            pip install -r requirements.txt; python lookup_app.py
-    + wsdc_dancers.parquet, wsdc_aliases.csv  WSDC's registered names and known aliases, for the app
+Writes three sibling folders under <data root>/Analytical Datasets/:
+  Competition Results/
+    results.parquet / results.csv           the pipeline's final `results` table (typed / plain text)
+    schema.md, Competition Results Examples.ipynb      from competition_results/ (this folder)
+    export_manifest.json                    when and from which commit, with counts
+  Event Editions/                           DECISIONS.md [194], [204]
+    event_editions.parquet / .csv           one row per event edition
+    schema.md, Event Editions Examples.ipynb           from event_editions/ (this folder)
+    export_manifest.json
+  Lookup App/                               the lookup app (lookup_app/ here), run from it:
+                                              pip install -r requirements.txt; python lookup_app.py
+    + wsdc_dancers.parquet, wsdc_aliases.csv  WSDC's registered names and known aliases, for the app;
+                                              it reads results from ../Competition Results
 
 The data stays out of the repo (it lives only under the configured data
 root, like every other pipeline output); schema.md and the example notebook
 are versioned here and copied alongside it. The exported folder is
 self-contained -- the notebook reads results.parquet from its own folder and
 needs no repo, config.py or catalog.py. Re-run after the pipeline whenever
-the shared copy should be refreshed. DECISIONS.md [84].
+the shared copy should be refreshed. DECISIONS.md [84]; the three-folder layout, [204].
 
 When config.py sets WSDC_SHARED_DRIVE, the export is also uploaded there, to
-<shared drive>/Analytical Datasets/Competition Results/ ([169]): that folder is
-made to match the export (files the export no longer has are removed from it),
+<shared drive>/Analytical Datasets/<folder>/ for each of the three ([169]): each folder is
+made to match the export (files the export no longer has are removed from it; nothing
+else under Analytical Datasets, such as Raw Cache, is touched),
 and Google Drive's own sync carries it to the committee. --no-drive skips it.
 
 Before uploading, the new results are checked against the copy already on the
@@ -54,17 +60,20 @@ import sys
 import duckdb
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "..", ".."))  # the repo root: config.py
-sys.path.insert(0, os.path.join(HERE, "..", ".."))  # Data Modelling: catalog.py
-sys.path.insert(0, os.path.join(HERE, "..", "..", "01_raw"))  # raw_cache.py
+sys.path.insert(0, os.path.join(HERE, "..", ".."))  # the repo root: config.py
+sys.path.insert(0, os.path.join(HERE, ".."))  # Data Modelling: catalog.py
+sys.path.insert(0, os.path.join(HERE, "..", "01_raw"))  # raw_cache.py
 import config  # noqa: E402
 import catalog  # noqa: E402
 import raw_cache  # noqa: E402
 
+FOLDERS = ["Competition Results", "Event Editions", "Lookup App"]  # under Analytical Datasets/
 DEST = config.dest_dir("Analytical Datasets", "Competition Results")
-COPIED = ["schema.md", "Competition Results Examples.ipynb"]
-APP = "lookup app"  # its own folder, beside the data it reads
-APP_FILES = ["lookup_app.py", "requirements.txt", "Lookup App.md", "wsdc_logo.png"]
+EE_DEST = config.dest_dir("Analytical Datasets", "Event Editions")
+APP_DEST = config.dest_dir("Analytical Datasets", "Lookup App")
+CR_DOCS = ["schema.md", "Competition Results Examples.ipynb"]       # from competition_results/
+EE_DOCS = ["schema.md", "Event Editions Examples.ipynb"]            # from event_editions/
+APP_FILES = ["lookup_app.py", "requirements.txt", "Lookup App.md", "wsdc_logo.png"]  # from lookup_app/
 
 
 ROW_DROP_SHARE = 0.01   # a source-year may lose up to 1% of its rows ...
@@ -251,8 +260,28 @@ def git_commit():
         return None
 
 
+def write_ee_manifest():
+    """Event Editions' export_manifest.json: when and from which commit, and its row counts."""
+    con = duckdb.connect()
+    con.execute("create view e as select * from read_parquet(%s)"
+                % sql_text(os.path.join(EE_DEST, "event_editions.parquet")))
+    rows, wsdc, occurred, first, last = con.execute("""
+        select
+            count(*),
+            count(*) filter (where wsdc_event_id is not null),
+            count(*) filter (where edition_status = 'occurred'),
+            min(start_date)::varchar,
+            max(start_date)::varchar
+        from e
+    """).fetchone()
+    manifest = {"built_at": datetime.datetime.now().isoformat(timespec="seconds"), "git_commit": git_commit(),
+                "rows": rows, "wsdc_editions": wsdc, "occurred": occurred, "first_date": first, "last_date": last}
+    with open(os.path.join(EE_DEST, "export_manifest.json"), "w") as f:
+        json.dump(manifest, f, indent=2)
+
+
 def write_manifest(results_path):
-    """export_manifest.json: when and from which commit the export was built, and its counts."""
+    """Competition Results' export_manifest.json: when and from which commit, and its counts."""
     con = duckdb.connect()
     con.execute("create view r as select * from read_parquet(%s)" % sql_text(results_path))
     by_source = con.execute("""
@@ -287,37 +316,40 @@ def write_manifest(results_path):
 
 
 def publish_to_drive():
-    """Make <shared drive>/Analytical Datasets/Competition Results match the export
-    ([169]): copy what's new or changed, remove what the export no longer has (in that
-    folder only). Returns the folder, or None when no shared Drive is configured."""
+    """Make each of <shared drive>/Analytical Datasets/<folder> match the export ([169], [204]):
+    copy what's new or changed, remove what the export no longer has -- inside those folders only,
+    so Raw Cache and anything else beside them is left alone. Returns the Analytical Datasets
+    folder, or None when no shared Drive is configured."""
     drive = config.wsdc_shared_drive()
     if not drive:
         return None
     if not os.path.isdir(drive):
         print("  shared Drive not found at %s -- not uploaded (is Google Drive running?)" % drive)
         return None
-    target = os.path.join(drive, "Analytical Datasets", "Competition Results")
-    copied = removed = 0
-    for root, dirs, names in os.walk(DEST):
-        out = os.path.join(target, os.path.relpath(root, DEST))
-        os.makedirs(out, exist_ok=True)
-        for name in names:
-            if name == ".DS_Store":
-                continue
-            src, dst = os.path.join(root, name), os.path.join(out, name)
-            if not os.path.exists(dst) or not filecmp.cmp(src, dst, shallow=False):
-                shutil.copyfile(src, dst)
-                copied += 1
-    for root, dirs, names in os.walk(target, topdown=False):
-        rel = os.path.relpath(root, target)
-        for name in names:
-            if name != ".DS_Store" and not os.path.exists(os.path.join(DEST, rel, name)):
-                os.remove(os.path.join(root, name))
-                removed += 1
-        if rel != "." and not os.path.isdir(os.path.join(DEST, rel)) and not os.listdir(root):
-            os.rmdir(root)
-    print("uploaded to the shared Drive: %d file(s) copied, %d removed -> %s" % (copied, removed, target))
-    return target
+    base = os.path.join(drive, "Analytical Datasets")
+    for folder in FOLDERS:
+        src_dir, target = config.dest_dir("Analytical Datasets", folder), os.path.join(base, folder)
+        copied = removed = 0
+        for root, dirs, names in os.walk(src_dir):
+            out = os.path.join(target, os.path.relpath(root, src_dir))
+            os.makedirs(out, exist_ok=True)
+            for name in names:
+                if name == ".DS_Store":
+                    continue
+                src, dst = os.path.join(root, name), os.path.join(out, name)
+                if not os.path.exists(dst) or not filecmp.cmp(src, dst, shallow=False):
+                    shutil.copyfile(src, dst)
+                    copied += 1
+        for root, dirs, names in os.walk(target, topdown=False):
+            rel = os.path.relpath(root, target)
+            for name in names:
+                if name != ".DS_Store" and not os.path.exists(os.path.join(src_dir, rel, name)):
+                    os.remove(os.path.join(root, name))
+                    removed += 1
+            if rel != "." and not os.path.isdir(os.path.join(src_dir, rel)) and not os.listdir(root):
+                os.rmdir(root)
+        print("uploaded %s to the shared Drive: %d file(s) copied, %d removed" % (folder, copied, removed))
+    return base
 
 
 def main():
@@ -328,28 +360,44 @@ def main():
     args = ap.parse_args()
     if not catalog.exists("results"):
         raise SystemExit("no results dataset yet -- run the pipeline through calculated_fields.py first")
+    if not catalog.exists("event_editions"):
+        raise SystemExit("no event_editions dataset yet -- run 03_primary/editions/event_editions.py first")
+
+    # Competition Results
     shutil.copyfile(catalog.path("results"), os.path.join(DEST, "results.parquet"))
     shutil.copyfile(catalog.path("results", "csv"), os.path.join(DEST, "results.csv"))
-    for name in COPIED:
-        shutil.copyfile(os.path.join(HERE, name), os.path.join(DEST, name))
-    app = os.path.join(DEST, APP)
-    os.makedirs(app, exist_ok=True)
-    for name in APP_FILES:
-        shutil.copyfile(os.path.join(HERE, APP, name), os.path.join(app, name))
-    # the lookup app's optional inputs: WSDC's registered names, and other names dancers go by
-    shutil.copyfile(catalog.path("wsdc_dancers"), os.path.join(app, "wsdc_dancers.parquet"))
-    if catalog.exists("wsdc_aliases"):
-        shutil.copyfile(catalog.path("wsdc_aliases"), os.path.join(app, "wsdc_aliases.csv"))
-    # earlier exports put the app's files beside the data
-    for name in APP_FILES + ["wsdc_dancers.parquet", "wsdc_aliases.csv"]:
+    for name in CR_DOCS:
+        shutil.copyfile(os.path.join(HERE, "competition_results", name), os.path.join(DEST, name))
+    # earlier exports kept event editions and the app inside this folder ([203]; before [204])
+    for name in ["event_editions.parquet", "event_editions.csv"] + APP_FILES + ["wsdc_dancers.parquet",
+                                                                                 "wsdc_aliases.csv"]:
         if os.path.exists(os.path.join(DEST, name)):
             os.remove(os.path.join(DEST, name))
+    if os.path.isdir(os.path.join(DEST, "lookup app")):
+        shutil.rmtree(os.path.join(DEST, "lookup app"))
     write_manifest(os.path.join(DEST, "results.parquet"))
-    for root, _, names in os.walk(DEST):
-        for name in sorted(names):
-            p = os.path.join(root, name)
-            print("  %-50s %8.1f MB" % (os.path.relpath(p, DEST), os.path.getsize(p) / 1e6))
-    print("wrote %s" % DEST)
+
+    # Event Editions
+    shutil.copyfile(catalog.path("event_editions"), os.path.join(EE_DEST, "event_editions.parquet"))
+    shutil.copyfile(catalog.path("event_editions", "csv"), os.path.join(EE_DEST, "event_editions.csv"))
+    for name in EE_DOCS:
+        shutil.copyfile(os.path.join(HERE, "event_editions", name), os.path.join(EE_DEST, name))
+    write_ee_manifest()
+
+    # Lookup App, with its optional inputs: WSDC's registered names, and other names dancers go by
+    for name in APP_FILES:
+        shutil.copyfile(os.path.join(HERE, "lookup_app", name), os.path.join(APP_DEST, name))
+    shutil.copyfile(catalog.path("wsdc_dancers"), os.path.join(APP_DEST, "wsdc_dancers.parquet"))
+    if catalog.exists("wsdc_aliases"):
+        shutil.copyfile(catalog.path("wsdc_aliases"), os.path.join(APP_DEST, "wsdc_aliases.csv"))
+
+    base = config.dest_dir("Analytical Datasets")
+    for folder in FOLDERS:
+        for root, _, names in os.walk(os.path.join(base, folder)):
+            for name in sorted(names):
+                p = os.path.join(root, name)
+                print("  %-60s %8.1f MB" % (os.path.relpath(p, base), os.path.getsize(p) / 1e6))
+    print("wrote %s" % ", ".join(os.path.join(base, f) for f in FOLDERS))
     if args.no_drive or not config.wsdc_shared_drive():
         return
     # the cache backup only ever adds to the Drive copy, so it runs even if the upload is refused

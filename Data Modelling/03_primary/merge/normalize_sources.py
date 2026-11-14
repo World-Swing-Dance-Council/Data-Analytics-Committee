@@ -76,6 +76,7 @@ placement records for rows with no scraped partner at all.
 
 Usage: py normalize_sources.py
 """
+import datetime
 import json
 import os
 import re
@@ -91,7 +92,7 @@ import catalog  # noqa: E402
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "crosswalks"))
 from dancer_identity import (  # noqa: E402
     level_for, drop_censored, extract_role, split_couple, norm_name, is_redacted, NATIVE_ID_FN)
-from event_crosswalk import HIGH_CONFIDENCE_RECALL  # noqa: E402
+from event_crosswalk import HIGH_CONFIDENCE_RECALL, date_window_ok  # noqa: E402
 from dancer_identity import (  # noqa: E402
     NICKNAMES, load_nicknames, load_confirmed, build_wsdc_name_parts, name_relation,
     fix_sd_couple_order, eepro_round, contradicted_sd_ids, build_wsdc_slot_index, sd_division_root,
@@ -548,8 +549,10 @@ def rescue_unmatched_events(rows):
         year = int(str(u["scraped_date"])[:4]) if u and u["scraped_date"] else None
         if year is None:
             continue
+        full_date = (datetime.date.fromisoformat(u["scraped_date"])
+                     if len(str(u["scraped_date"])) == 10 else None)  # else just a year
         scored = [(len(ids & roster) / float(len(roster)), key) for key, roster in rosters.items()
-                  if roster and abs(key[1].year - year) <= 1]
+                  if roster and abs(key[1].year - year) <= 1 and date_window_ok(full_date, key[1])]
         if not scored:
             continue
         recall, key = max(scored)

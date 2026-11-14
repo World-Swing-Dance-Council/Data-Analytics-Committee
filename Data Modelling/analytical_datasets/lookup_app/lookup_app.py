@@ -29,13 +29,15 @@ Data -- the Competition Results export (export.py) holds all of it:
   wsdc_dancers.parquet / .csv        optional: WSDC's registered names, so
                                      search finds every WSDC dancer by name
   wsdc_aliases.csv                   optional: other names a dancer goes by
-Looked for in --data (default: this file's folder, the folder above it -- the
-Competition Results folder -- then the current folder);
+Looked for in --data (default: this file's folder -- WSDC names and aliases --,
+then the sibling Competition Results folder -- results -- (the app is its own
+"Lookup App" folder beside it, DECISIONS.md [204]), the folder above, then the
+current folder);
 --results points at the results file directly. Run inside the repo with no
 data alongside, it reads the pipeline's own outputs (catalog.py).
 
 Usage:
-  python lookup_app.py                          # data here or in the folder above
+  python lookup_app.py                          # data here or in ../Competition Results
   python lookup_app.py --data "/path/to/Competition Results"
   python lookup_app.py --results /path/to/results.parquet
   options: --port 8050 (a free one if taken), --no-browser, --debug
@@ -89,17 +91,19 @@ def find_data(name, required=False):
         if not os.path.exists(ARGS.results):
             raise SystemExit("no file at %s" % ARGS.results)
         return ARGS.results
-    # the app sits in "lookup app/" inside the Competition Results folder: its own
-    # folder (WSDC names, aliases), then the dataset's (results)
-    folders = [ARGS.data] if ARGS.data else [HERE, os.path.dirname(HERE), os.getcwd()]
+    # the app is its own "Lookup App" folder beside "Competition Results" ([204]): its own folder
+    # (WSDC names, aliases), then the sibling dataset folder (results); the folder above and the
+    # current folder for older layouts
+    folders = [ARGS.data] if ARGS.data else [HERE, os.path.join(os.path.dirname(HERE), "Competition Results"),
+                                             os.path.dirname(HERE), os.getcwd()]
     for folder in folders:
         for ext in ("parquet", "csv"):
             p = os.path.join(folder, "%s.%s" % (name, ext))
             if os.path.exists(p):
                 return p
     try:  # inside the repo: the pipeline's outputs
-        sys.path.insert(0, os.path.join(HERE, "..", "..", "..", ".."))  # the repo root: config.py
-        sys.path.insert(0, os.path.join(HERE, "..", "..", ".."))  # Data Modelling: catalog.py
+        sys.path.insert(0, os.path.join(HERE, "..", "..", ".."))  # the repo root: config.py
+        sys.path.insert(0, os.path.join(HERE, "..", ".."))  # Data Modelling: catalog.py
         import catalog
         if catalog.exists(name):
             return catalog.path(name)

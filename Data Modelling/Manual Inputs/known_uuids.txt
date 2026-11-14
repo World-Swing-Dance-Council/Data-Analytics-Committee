@@ -1,7 +1,7 @@
-# one WDR event UUID per line, '#' comments allowed
-1bfd3bb1-4262-11f0-9a29-0aa72bbce9ea  # Swing In Bloom 2026 -- found by hand, todd
+# World Dance Registry does not provide an index of events, so each event needs to be found independently.
 
-# From wcs_elo's data/raw_combined.csv (its World Dance Registry urls), 2026-10-15 -- DECISIONS.md [86]
+# one WDR event UUID per line, '#' comments allowed
+1bfd3bb1-4262-11f0-9a29-0aa72bbce9ea  # Swing In Bloom 2026
 c674b260-054b-11ec-9917-0aa72bbce9ea  # Trilogy Swing 2018 (2018-09-15)
 c674b808-054b-11ec-9917-0aa72bbce9ea  # Trilogy Swing 2019 (2019-09-15)
 cf351b51-69ae-11ec-9917-0aa72bbce9ea  # Floorplay Swing Vacation 2022 (2022-01-15)

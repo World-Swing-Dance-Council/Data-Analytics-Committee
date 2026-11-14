@@ -366,6 +366,19 @@ One row per WSDC event edition confidently matched to a results-form file.
 | `scoring_software_raw` | text | That field exactly as the form wrote it (blank when the value came from "Form Completed by:"). |
 | `scoring_software_from` | text | `label` (the form's software field), or `form completed by` — the field was blank or missing, and the form's "Form Completed by:" row names a scoring system or uses its support email — or `form completed by: person`, signed by someone confirmed to run one system (Mark Slater → Step Right Solutions) (`[101]`). |
 
+### results_form_officials (`[200]`)
+
+One row per WSDC edition with a matched results form (the latest form, as `scoring_software`), whether or not the form names its scoring software. Names are as the form gives them.
+
+| Column | Type | Description |
+|---|---|---|
+| `filename` | text | The form. |
+| `wsdc_event_id` / `wsdc_event_date` | text / date | The matched WSDC edition. |
+| `chief_judge` | text | The "Chief Judge:" field; else the judge marked 👑 in the panel (forms written by scoring software). |
+| `scoreperson` | text | The "Scoreperson:" field ("Score person", "Scorekeeper"). |
+| `judges` | list of text | The judging panel: the names under the form's "Judges" heading, left of "Competitions / Divisions Offered". Most rounds judged first where the form counts them, else the form's order. The form holds at most 42 names (two columns of 21), so bigger panels are cut off there. |
+| `judge_rounds` | list of text | Rounds each of `judges` judged, in the same order ("Charles Brown (38 rounds)"); blank where the form doesn't say (hand-filled forms, about 60%). |
+
 ### scoring_software_unmatched
 
 One row per results-form file that couldn't be confidently resolved to a single `wsdc_event_id` — logged, not guessed.
@@ -500,6 +513,62 @@ One row per scraped name where different evidence pointed at genuinely different
 
 ---
 
+## 03_primary/editions/ (`[194]`)
+
+### event_editions
+
+One row per time an event ran or is scheduled to (`03_primary/editions/event_editions.py`, run after `merge_wsdc.py` and before `calculated_fields.py`). Every `results` row's `event_edition_id` has a row here. The editions are every WSDC registry edition, every scraped edition never matched to WSDC, and every edition in WSDC's MySQL backup (`competitionevents`) with no registry results yet: future, cancelled, on hiatus, or without results.
+
+Registry editions are matched to backup editions by shared dancers: a backup edition of the same WSDC event that holds at least 80% of the registry edition's dancers (or 80% of its own), dated within a month of it. Anything left is matched by date (the registry month is the backup's start or end month). WSDC's registry dates an event that crosses a month boundary by the month it **ends**, so a backup-only edition's id uses its end month.
+
+| Column | Type | Description |
+|---|---|---|
+| `event_edition_id` | text | As in `results`: `wsdc:<event_id>:<Month YYYY>`, else `<source>:<native id>`. |
+| `wsdc_event_id` | text | WSDC's event id, as WSDC gives it. Blank for events outside WSDC. |
+| `event_series_id` | text | One id for an event across WSDC's legacy and duplicate ids (`Manual Inputs/event_series.csv`); `wsdc_event_id` when the file doesn't list it; the edition id for events outside WSDC. Group by it to follow an event over the years. |
+| `wsdc_competitionevent_ids` | list of text | The edition's row(s) in the backup's `competitionevents`. More than one where WSDC's backup has duplicate rows; `row_info.backup.primary_row` names the one used. |
+| `source_event_ids` | list of text | Scraped pages of this edition, `<source>:<native id>`, from the crosswalk. |
+| `event_edition_name` | text | The edition's own name: WSDC's name for the edition (registry, else backup) with status notes ("(Cancelled due to Covid-19)", "(Unconfirmed)", "(On Hiatus)", …) removed, else the name most of its scraped rows carry. WSDC names each edition separately, so renamed events read correctly over time (River City Swing to 2023, Jax Westie Fest from 2024). |
+| `event_series_name` | text | The name at the series' latest edition that ran, the same on every edition of the series. |
+| `wsdc_event_name` | text | WSDC's name for the edition, untouched. |
+| `start_date` / `end_date` | date | The backup's dates where they're day dates and check out (start on or before end, at most 14 days, and the registry month is the start or end month); a mistyped year is corrected when a one-year shift makes them check out (`row_info.dates.backup`). Else the earliest scraped start date (no `end_date`), else the 1st of WSDC's month. |
+| `date_source` | text | `wsdc_backup`, `scraped_page` or `wsdc_month`. |
+| `date_precision` | text | `day` or `month`. Backup rows before about 2014 hold only the 1st of the month. |
+| `city` / `region` / `country` | text | Where the edition was held. `region` is the state or province (US states as 2-letter codes). |
+| `latitude` / `longitude` | decimal | Where the edition was held, as far as known: see `coordinates_source`. Blank when nothing reliable exists (no city, a city geonames lacks, or several same-name cities with none near the event's other editions). |
+| `coordinates_source` (`[196]`/`[199]`) | text | `wsdc_backup`: the backup's point (the edition's own or, for `nearest_edition`, that edition's), believed because it's within 50 km of a city of that name and country in the backup's `geonames_cities`, or of another believed edition of the same event (a neighbourhood geonames lacks). `geonames`: that city's geonames point, used where the backup has none or a wrong one. A US city is looked up inside its state (geonames has no state column, so states' bounding boxes stand in), a misspelt name is matched to the closest city name in that state, and "Ft."/"St."/"Mt.", "Washington Dc" and "A/B" names are tried spelled out or split. When candidates remain in different places, the one within 300 km of the event's other editions is used. A state or another country given as the city ("Michigan, MI", "Sweden") gets no point. |
+| `coordinates_precision` (`[198]`) | text | `venue`: the point is the edition's own venue -- the edition's own backup row, which WSDC geocodes from the venue address, on a row that records a venue. `city`: any other point (a geonames city, another year's edition, or a backup row with no venue recorded, which is usually the city centre). Blank when there are no coordinates. |
+| `location_raw` | text | WSDC's location text, untouched. The registry gives one location per event, its **current** one, on every past edition. |
+| `location_source` | text | `wsdc_backup` (the backup's own row, 2018 on; a row naming a country but no city, or only a postcode, is ignored, and "United States" on a row whose own text names another country is replaced by it); `nearest_edition` (the nearest edition of the same series and name that the backup locates, `row_info.location.nearest_edition`); `event_current` (only the event's current location was available: the registry's text, parsed). Blank for events outside WSDC. |
+| `metro` (`[202]`) | text | The city grouped with its neighbours, for counting events per city. Each city (with region and country) is the mean of its editions' points; cities with the most editions come first, and each becomes a metro centre unless it's within 40 km of a centre already made in the same country, which it then joins. The metro is named after the city its editions' registry text names most when that city is in the metro (Newton, Waltham and Framingham editions say "Boston, MA"), else its centre; spelled as most editions write it, first part of "A/B". A city without coordinates is its own metro. 509 cities form 215 metros. |
+| `venue_name` (`[197]`) | text | Where the edition was held (the backup's `hotel`), as the organiser typed it: names aren't normalised ("Brookstreet" / "Brookstreet hotel"). From the edition's own backup row only, never another year's; filled from about 2016 (about a third of 2016-19, 90% of 2020-23, 97% from 2024). Placeholders ("TBD", "TBC", "N/A") are blank. |
+| `venue_address` | text | The venue's street address (the backup's `address`). |
+| `venue_type` | text | `Hotel`, `Conference Center`, `Studio` or `Other` (the backup's `hotel_type`, recorded from 2024). |
+| `venue_url` | text | The venue's website (the backup's `hotel_url`). |
+| `accommodation_hotel` | text | The hotel dancers stay at, where WSDC records one (the backup's `sleeping_hotel_name`, 2024 on); often the venue itself. |
+| `edition_status` | text | `occurred` (WSDC or scraped results exist), else from the backup: `cancelled`, `hiatus`, `scheduled` / `unconfirmed` (the month hasn't passed), or `no_results` (it has, and nothing was published). |
+| `registry_status` | text | The backup's event type for the edition: `registry`, `trial`, `non_registry`, `member_activity`; `not_wsdc` for events outside WSDC. Blank where the backup doesn't say (most editions before 2018). |
+| `cancelled_covid` | boolean | The backup's flag. |
+| `has_wsdc_results` | boolean | WSDC published placements for the edition. |
+| `scraped_sources` | list of text | Platforms with results for the edition. |
+| `scoring_software` | text | From the WSDC results form (`scoring_software`). |
+| `url` | text | The backup's URL for the edition, else the registry's. |
+| `chief_judge` / `scoreperson` (`[200]`) | text | From the edition's WSDC results form (`results_form_officials`), 2023 on. |
+| `judges` / `judge_rounds` (`[200]`) | list of text | The judging panel and rounds each judged, from the same form; see `results_form_officials`. Empty where there's no form or it lists no judges. |
+| `row_info` | text | JSON: `backup` (rows matched, `matched_by` dancers / date / duplicate row / backup only), `dates` (a corrected or unusable backup date; a scraped start date that disagrees), `name` (status notes removed), `location` (nearest edition, a replaced country), `id_history` (ids this edition had in earlier runs, e.g. a scheduled event that moved month, or a scraped id replaced once WSDC published), `wsdc_edition` (a scraped edition's WSDC edition, when WSDC has no results for it, `[201]`). |
+
+### event_editions_review
+
+Written to `Data Quality Checks/`. One row per thing to look at: `backup_dates_corrected`, `backup_dates_unusable`, `scraped_date_differs` (the scraped page's start is more than 3 days outside the backup's dates; also catches crosswalk matches to the wrong year), `scraped_without_wsdc_results` (a scraped edition joined to its WSDC backup edition, `[201]`), `backup_duplicate_rows`, `backup_coordinates_wrong` (a backup point far from its city, or from the event's other editions where geonames lacks the city; dropped and refilled from geonames where possible), `backup_row_without_date` (left out), `registry_edition_unmatched`, `id_changed`, `results_edition_missing`.
+
+| Column | Type | Description |
+|---|---|---|
+| `check` | text | Which check. |
+| `event_edition_id` / `event_edition_name` / `start_date` | text / text / date | The edition. |
+| `detail` | text | What was found. |
+
+---
+
 ## 03_primary/merge/
 
 Three stages of the merge pipeline (`[49]`/`[72]` — split out of what used to be one file, `Modelling/merge_sources.py`). `constants.py` in this folder holds the small set of things genuinely shared between them (the WSDC division-set constants, and loader helpers) — it writes no CSV of its own.
@@ -585,14 +654,14 @@ Cases dropped from `merged_results.csv` rather than guessed: two sources disagre
 
 ### results
 
-The pipeline's final, consumer-facing table (stage 3, `calculated_fields.py`; `[72]`, renamed from `competitions` in `[83]`). One row per competitor per round, every `merged_results` row, with columns renamed and reordered for readers, `division` dropped once it has decided `competition_bucket` (`wsdc_division` carries the division), and `event_edition_date` filled with the event's actual start date.
+The pipeline's final, consumer-facing table (stage 3, `calculated_fields.py`; `[72]`, renamed from `competitions` in `[83]`). One row per competitor per round, every `merged_results` row, with columns renamed and reordered for readers, `division` dropped once it has decided `competition_bucket` (`wsdc_division` carries the division), and `event_edition_name` / `event_edition_date` taken from `event_editions` (`[194]`).
 
 | Column | Type | Description |
 |---|---|---|
 | `event_edition_id` | text | One time an event ran: `wsdc:<id>:<Month YYYY>` when matched to a WSDC edition, else `<source>:<native id>`. |
 | `wsdc_event_id` | text | The matched WSDC event's id; blank for an event never matched to WSDC. |
-| `event_edition_date` (`[83]`) | date | The event's actual **start** date wherever a scraped source has one -- danceconvention and scoring.dance from their own pages, eepro from its per-year listing pages -- shared by every row of the edition, WSDC-only rows included. Otherwise (WSDC-only editions, worlddanceregistry) the 1st of WSDC's event month. Blank only when neither exists -- a worlddanceregistry event not matched to WSDC (currently Bama Jamma 2024). |
-| `event_edition_name` | text | One name per edition, on every row of it: the name most of its scraped rows carry (ties: alphabetical), else WSDC's own name (`[114]`). Each row's own source name is still `event` in `merged_results`. |
+| `event_edition_date` (`[83]`/`[194]`) | date | The edition's start date, from `event_editions.start_date`: WSDC's backup where it has day dates, else the scraped page's, else the 1st of WSDC's month. Events crossing New Year start in December, so their date falls in the year before WSDC's month. Blank only for an edition with neither (currently Bama Jamma 2024, worlddanceregistry). |
+| `event_edition_name` (`[114]`/`[194]`) | text | One name per edition, on every row of it, from `event_editions.event_edition_name`: WSDC's own name for that edition (status notes like "(Unconfirmed)" removed), else the name most of its scraped rows carry. Each row's own source name is still `event` in `merged_results`. |
 | `raw_division` | text | The untouched division text from the source page; blank on WSDC-only rows. |
 | `wsdc_division` (`[63]`) | text | WSDC's own division name (`"Novice"`, `"All-Stars"`, ...) when the division is one WSDC recognizes, else blank. |
 | `round` | text | `prelim`, `quarter`, `semi` or `final` (`[77]`/`[80]`). |

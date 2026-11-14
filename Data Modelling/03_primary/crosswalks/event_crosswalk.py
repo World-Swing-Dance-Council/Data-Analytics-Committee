@@ -53,10 +53,13 @@ Steps:
   1. Build the WSDC roster per (event_id, event_date) edition from
      wsdc_placements.csv + wsdc_dancers.csv.
   2. For each scraped instance, take every WSDC edition within year +/-1 of
-     the scraped instance's own year as a candidate. Month-level date
-     precision is deliberately NOT used to narrow further -- eepro and WDR
-     never give us a month at all, and roster recall is discriminating
-     enough to pick the right edition among a year's worth of candidates.
+     the scraped instance's own year as a candidate. Where the source gives
+     a full date (danceconvention, scoring.dance, eepro's listing pages),
+     only editions WSDC dates in that month or the next are candidates
+     (DECISIONS.md [195]): without it, a scraped event whose WSDC results
+     aren't published yet matched the previous year's edition on its
+     returning field. worlddanceregistry gives only a year, so it keeps the
+     year window.
      KNOWN LIMITATION: a franchise that ran two editions in the same
      calendar year (wcs_elo found this happens for New Year events) could
      be ambiguous here; not handled in this version.
@@ -141,6 +144,23 @@ GENERIC_WORDS = {"the", "a", "and", "of", "at", "in", "swing", "dance",
                  "championships", "classic", "festival", "fest",
                  "convention", "weekend", "jack", "jill", "world", "worlds"}
 
+# A scraped instance with a full date may only match a WSDC edition dated its own month or the next
+# (WSDC dates an event by the month it ENDS). Found necessary, not assumed: scoring.dance's Mountain
+# Magic 2026 page (5 Nov 2026) matched WSDC's November 2025 edition at id recall 0.53, because WSDC
+# had no 2026 results yet -- a returning field clears the floor against last year. Every other match
+# with a full date sits in that window (DECISIONS.md [195]).
+DATE_WINDOW_MONTHS = (0, 1)
+
+
+def date_window_ok(scraped_date, wsdc_month):
+    """True when a scraped full date allows this WSDC edition month, or there's no full date to check
+    (worlddanceregistry gives only a year)."""
+    if scraped_date is None or not hasattr(scraped_date, "month"):
+        return True
+    months = (wsdc_month.year - scraped_date.year) * 12 + wsdc_month.month - scraped_date.month
+    return DATE_WINDOW_MONTHS[0] <= months <= DATE_WINDOW_MONTHS[1]
+
+
 # source -> its catalog dataset of event editions
 PLATFORMS = {
     "eepro": "eepro_event_editions",
@@ -211,6 +231,8 @@ def match_instance(row, rosters, wsdc_editions):
     year = extract_year(row, date_field, "event_year")
     candidates = ([e for e in wsdc_editions if e[3] is None or abs(e[3] - year) <= 1]
                   if year is not None else wsdc_editions)
+    if date_field and row.get(date_field):  # a full date: its own month or the next only ([195])
+        candidates = [e for e in candidates if date_window_ok(row[date_field], e[1])]
 
     scraped_names = set()
     for comp in row.get("competitor_names") or []:
@@ -358,8 +380,9 @@ def main():
                     n_wsdc_roster=m["n_wsdc_roster"]))
             else:
                 unmatched.append(dict(base,
-                    reason="no WSDC edition within year+/-1 cleared recall >= %.2f"
-                           % RECALL_FLOOR))
+                    reason=("no WSDC edition in the scraped month or the next cleared recall >= %.2f"
+                            if row.get("event_date") else
+                            "no WSDC edition within year+/-1 cleared recall >= %.2f") % RECALL_FLOOR))
 
     matched, displaced = one_to_one(matched)
     unmatched.extend(displaced)

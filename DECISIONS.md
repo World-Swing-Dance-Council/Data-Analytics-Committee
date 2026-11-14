@@ -6243,3 +6243,254 @@ One standard estimate of how many people compete, so analyses stop re-deriving i
   than in all of 2025 (5,889).
 - **Not handled:** the test can't detect attendance habits that differ from 2025–26.
   Name-keyed dancers with spelling variants count twice, a small upward bias.
+
+**[194]** 2026-11-13 — **New dataset: event_editions, one row per event edition (Todd's request).**
+One place for everything about an edition, so analyses stop re-deriving dates and locations.
+`03_primary/editions/event_editions.py` writes `03_primary/editions/event_editions` and
+`Data Quality Checks/03_primary_editions_event_editions_review.csv`. It runs after `merge_wsdc.py`;
+`calculated_fields.py` now takes each edition's name and date from it.
+- **Editions (3,319):** every WSDC registry edition (2,705); every scraped edition never matched
+  to WSDC (112); and 502 editions in WSDC's MySQL backup (`competitionevents`) without registry
+  results: 223 cancelled, 40 on hiatus, 152 scheduled (2026–2030), 87 with no results published.
+  The 114 backup rows with no date at all (none has a competition) are left out.
+- **Matching the registry to the backup, by dancers:** a backup edition of the same WSDC event
+  matches when its placements hold ≥80% of the registry edition's dancers (or ≥80% of its own) and
+  the registry month is within a month of its start or end. 2,700 match this way and 5 by date
+  (November 2026, not yet in the backup's placements); none is unmatched. Dates alone would have
+  failed where WSDC's backup mistyped a year (SwingVester 2023–24 stored as 27 Dec 2024 – 2 Jan
+  2024; Florida Dance Magic 2024 as 25 Jul 2025 – 28 Jul 2024). The 254 editions crossing a month
+  boundary are all dated by their **end** month in the registry, so a backup-only edition's id
+  uses its end month too.
+- **Dates:** the backup's day dates where they check out (start ≤ end, ≤14 days, registry month at
+  either end), else a scraped start date, else the 1st of WSDC's month: 2,361 / 112 / 845. Three
+  mistyped years are corrected by a one-year shift; three unusable pairs fall back to the month.
+  Backup rows before about 2014 hold only the 1st of the month.
+- **Names (Denis Balakin's fix 2 without his rules):** WSDC names each edition separately (the
+  registry and the backup both), so renames read correctly by year with no rename table: River City
+  Swing to 2023 then Jax Westie Fest, BTO Open to 2025 then Calgary Town Open, Show Me Showdown to
+  2025 then Gateway Swing Classic. Status notes in the name ("(Cancelled due to Covid-19)",
+  "(Unconfirmed)", 40 spellings) are removed and recorded in `row_info`. **Change to [114]:**
+  results now shows WSDC's name for a WSDC edition rather than the name most of its scraped rows
+  carry: 691 of 2,808 editions change, nearly all from page titles like "Big Apple Dance Festival
+  2024 - 2024" to "Big Apple Dance Festival".
+- **Series (fix 1):** `Manual Inputs/event_series.csv`, Denis's 30 merges of legacy and duplicate
+  WSDC ids (Swingtime in the Rockies 66 → SwingTime Denver 47, New Year's Dance Extravaganza 39 →
+  Countdown Swing Boston 334, …), copied with his notes. 394 WSDC ids form 381 series.
+- **Locations (fix 3):** the registry gives each event its **current** location on every edition
+  (every BTO Open in Ottawa reads "Calgary, Alberta, Canada"), so it comes last. Order: the
+  backup's own row, 2018 on (1,376) > the nearest edition of the same series and name that the
+  backup locates (1,093; it changes the city on 596, e.g. River City Swing 2015–17 to Ponte Vedra
+  Beach, not Jacksonville; New Year's Dance Extravaganza 1995–2017 to Framingham, as the backup's
+  own event record has it) > the event's current location, the registry's text parsed (737, no
+  coordinates). Fixed on the way: 9 backup rows abroad with the country defaulted to "United
+  States" (Budapest, Gold Coast, Avignon) take the country their own text names; a postcode in
+  place of a city ("34280", Sea Sun and Swing 2024) counts as no city; US states become 2-letter
+  codes, misspellings included ("Missopuri"). 2,384 of the 3,207 WSDC editions have coordinates.
+- **Nothing from wsdc-data-pipeline is read (Todd's call; the hybrid plan is off):** only Denis's
+  series map was copied, once, with the commit it came from (be79bd5). His geocoded location
+  baseline was tried and dropped: its "manual" rows were 3 Sea Sun and Swing editions the backup
+  already locates and 17 Countdown Swing Boston editions all set to "Boston", and its other rows
+  repeat each event's current location. A hand-override file was dropped too until there's a
+  correction to put in it.
+- **Ids that change (Todd's call):** a scheduled edition's id uses its planned month. If WSDC
+  moves it, the new id is used and the old one is recorded in `row_info.id_history` and the review
+  list, matched through the backup row's id.
+- **Effect on results:** only `event_edition_name` and `event_edition_date` change (every other
+  column of all 736,165 rows is identical). 1,280 editions get a more exact date, mostly WSDC-only
+  editions moving from the 1st of the month to the real start; 58 move into the previous year,
+  all New Year's events (Countdown Swing Boston, Floorplay, SwingVester), which start in December
+  but which WSDC dates by January.
+- **Effect on 04_feature (rebuilt):** `competitor_counts` overall moves by 0–1% (2022: 6,899 →
+  6,976). `division_fields` changes on 3 rows: Floorplay 2024 now dated 27 Dec 2024 falls under
+  2024's table, 61 points, which is what WSDC awarded (1 January gave 2025's table, 58).
+  `level_spells.last_seen_scraped` moves by a median of 4 days on 5,282 spells.
+- **Found, not fixed: the crosswalk matched a 2026 scrape to a 2025 edition.** scoring.dance's
+  Mountain Magic 2026 page (5 Nov 2026) matched WSDC's November 2025 edition by id overlap (0.53),
+  because the registry has no 2026 results yet. results files 2026 Mountain Magic under November
+  2025. The review list's `scraped_date_differs` check flags it; the crosswalk could now use the
+  backup's scheduled editions as candidates.
+
+**[195]** 2026-11-13 — **The crosswalk only matches a scraped event to WSDC's edition for its own month or the next (Todd's request).**
+scoring.dance's Mountain Magic 2026 page (5 Nov 2026) matched WSDC's November 2025 edition at id
+recall 0.53: WSDC hasn't published the 2026 results, and a returning field clears the 0.5 floor
+against last year. results filed 2026 Mountain Magic under 2025, and its names fed identity votes
+for 2025's finals. Found by `event_editions`' `scraped_date_differs` check ([194]).
+- **Change:** where the source gives a full date (danceconvention, scoring.dance, eepro's listing
+  pages), `event_crosswalk.py` only considers WSDC editions dated that month or the next (WSDC dates
+  an event by the month it ends). worlddanceregistry, with only a year, keeps year ±1. The rescue
+  pass in `normalize_sources.py` ([91]) uses the same window (`date_window_ok`).
+- **Why that window:** every other full-dated match, all 627, already sat in it (537 in the same
+  month, 90 a month before WSDC's), so it removes only the wrong one.
+- **Effect:** Mountain Magic 2026 is its own edition (`scoringdance:463`, 794 rows) until WSDC
+  publishes, and the next run will match it. One page newly matches: danceconvention's SOK 2017
+  (9 June 2017) is WSDC's Swing Open Kazan June 2017 (all 35 of its dancers); the rescue's year-wide
+  search had picked a Kazan edition already taken. Elsewhere only `row_info` notes change (about 200
+  editions, identities unchanged), as the wrong page no longer votes. `competitor_counts` overall
+  moves by under 0.1% beyond [194].
+- **Not handled:** until WSDC publishes, a just-scraped event has two editions here: the scraped one
+  and the backup's scheduled one (Mountain Magic: `scoringdance:463` and `wsdc:31:November 2026`).
+
+**[196]** 2026-11-13 — **event_editions checks WSDC's coordinates and fills gaps from geonames (Todd's request).**
+Compared with Denis Balakin's repo, `event_editions` had coordinates for 1,916 of the 2,705 registry
+editions against his 2,706 of 2,706, and where both had them, 87 editions were over 200 km apart.
+WSDC's backup was the one wrong: Christchurch in Houston, Nîmes in Michigan, Zürich in Kentucky,
+Kuala Lumpur in Chile, Monterey with its longitude's sign flipped.
+- **The check:** the backup's own `geonames_cities` table (147,043 cities) gives every city's point.
+  A backup point is kept when it's within 50 km of a city of that name and country, or within 50 km
+  of another kept edition of the same event (the event's usual venue, under a neighbourhood name
+  geonames lacks or files elsewhere: Auburndale, MA; "Oakbrook"). Where geonames lacks the city
+  ("Mos?ow", "Washinton DC"), a point over 300 km from the event's kept editions is dropped too; all
+  5 such points were wrong (San Francisco for Moscow, Texas for Washington). 34 points dropped,
+  listed as `backup_coordinates_wrong` in the review list.
+- **The fill:** an edition without a point takes its city's geonames point when the name is unique
+  in the country (360), or, of several, the one within 300 km of the event's kept editions (148).
+  207 stay blank (several same-name cities, none near the event's editions), and 142 more whose
+  city isn't in geonames.
+- **New column `coordinates_source`:** `wsdc_backup` or `geonames`.
+- **Result:** 2,857 of the 3,207 WSDC editions have coordinates (89%, was 74%); registry editions
+  2,369 of 2,705 (88%, Denis: 100%). Against Denis's points for the same edition, 2,198 are within
+  50 km and 78 over 200 km. Those are mostly ours being right where his repeats an event's current
+  city: UCWDC Worlds moved between Orlando, Phoenix and Nashville, and he has Dallas throughout.
+- **Not handled:** geonames has no state or province, so several same-name US cities can't be told
+  apart by name alone. A few dropped points may have been the real venue under a wrong city label
+  (Trinity Swing's point is Belfast, its city Dundalk); the city label wins.
+
+**[197]** 2026-11-13 — **event_editions gains the venue (Todd's request).**
+Denis Balakin's Event Growth dashboard shows each edition's venue ("BTO Open, Venue: Delta Downtown
+Ottawa"), taken from WSDC's MySQL dump. It's the backup this pipeline already loads:
+`competitionevents` holds, per edition, `hotel` (the venue), `address`, `hotel_url`, `hotel_type`
+and, from 2024, `sleeping_hotel_name`.
+- **New columns:** `venue_name`, `venue_address`, `venue_type`, `venue_url`, `accommodation_hotel`,
+  from the edition's own backup row only. Venues change from year to year (BTO: Brookstreet, Kanata
+  to 2023; Delta Downtown, Ottawa 2024-25; Deerfoot Inn, Calgary 2026), so unlike the city ([194])
+  they're never copied from the nearest edition.
+- **Cleaning:** trimmed, single-spaced, trailing commas removed; placeholders ("TBD", "TBC", "N/A",
+  "Same") blank. Names are as organisers typed them, not normalised ("Brookstreet" / "Brookstreet
+  hotel", "Dearfoot Inn").
+- **Coverage:** `venue_name` 1,339 editions: 1 before 2016, 217 of 607 in 2016-19, 477 of 534 in
+  2020-23, 644 of 666 from 2024. `venue_type` and `accommodation_hotel` are recorded from 2024 only.
+
+**[198]** 2026-11-13 — **event_editions says which coordinates are the venue's (Todd's call).**
+Denis Balakin's Event Growth dashboard places editions at their venue. So does this dataset, mostly:
+WSDC geocodes each backup row from its venue address (The Open's Burbank editions sit on the
+Marriott Burbank Airport, 34.194, -118.348; BTO 2024-25 on the Delta at 101 Lyon St). Of the
+backup's own points on rows with a venue address, 1,042 of 1,111 are over 0.5 km from the city
+centre; on rows without one, 18 of 41 are within 0.5 km, so those are city points.
+- **New column `coordinates_precision`:** `venue` for the edition's own backup point on a row that
+  records a venue (1,273 editions), `city` for every other point (1,584: geonames, another year's
+  edition, a backup row with no venue). Venue points: 221 of 607 editions in 2016-19, 438 of 534 in
+  2020-23, 613 of 666 from 2024; 1 before 2016.
+- **Not done (Todd's call):** geocoding venue addresses for the ~62 editions that have one but no
+  venue point (53 whose backup point was wrong, [196], and 9 with none). It would need an outside
+  geocoding service, a cache of its answers and a check of each answer against the city; not worth
+  it for 4% of addressed editions until an analysis needs venue points throughout.
+
+**[199]** 2026-11-13 — **event_editions places a US city by its state; coordinates for 98.8% of WSDC editions (Todd's request).**
+Denis Balakin's editions all have coordinates because he geocoded each event's current location, 211
+places in all, through the Google Maps API (Nominatim as fallback), and points every edition at one
+of them. That needs an outside service and repeats the current city on editions held elsewhere. The
+350 editions still without a point after [196] came from 63 places, mostly well-known US cities
+geonames has several of (Houston, Boston, Dallas, Las Vegas) -- `geonames_cities` has no state column.
+- **A US city is looked up inside its state:** 51 state bounding boxes (lat/lon ranges, padded 0.1°)
+  are in the script. Candidates within 50 km of each other are one place (Kansas City, MO and KS);
+  otherwise the one within 300 km of the event's other editions, as before.
+- **Names tried in variants:** "(near Reno)" dropped; "Ft."/"St."/"Mt." spelled out ("Ft. Lauderdale",
+  "St.Petersburg"); "Washington Dc" -> Washington; "Anaheim/Garden Grove" -> each part; "New York" ->
+  "New York City". A misspelt US city is matched to the closest city name in its state (difflib,
+  cutoff 0.88: "San Bernadino" -> San Bernardino).
+- **Missing country:** a city with no country takes its event's other editions' region and country
+  for that city ("Atlanta" -> GA, United States), noted in `row_info.location.country`.
+- **Not a city:** a state given as its own city ("Michigan, MI", Motor City Jam 2003-07) or another
+  country ("Sweden") gets no point; geonames had matched a small town called Michigan.
+- **Result:** 3,167 of the 3,207 WSDC editions have coordinates (98.8%, was 89%); registry editions
+  2,672 of 2,705 (98.8%; Denis 100%). Against Denis's points for the same edition, the geonames
+  points are within 50 km on 764 of 784 (14 over 200 km: city labels that differ, e.g. The Texas
+  Classic in Houston here, Austin there). The 40 without a point are no city ("Cape Cod", "Crimea",
+  "Iceland", "Guam"), a city with no country anywhere for its event ("Edmonton", "Vancouver",
+  "Richmond"), or garbled ("Mos?ow", "Togliatty").
+
+**[200]** 2026-11-13 — **event_editions gains each edition's officials from its WSDC results form (Todd's request).**
+The results forms (`01_raw/wsdc_results_forms`, 530 files, 2023 on) were read only for scoring
+software ([99]–[106]). Their Info Summary also names the chief judge, the scoreperson and the judging
+panel, with rounds judged on forms written by scoring software ("👑 Charles Brown (38 rounds)").
+- **Extraction:** `extract_scoring_software.py` now matches every readable form to its edition, not
+  only forms that name their software, and writes `results_form_officials` (one row per edition, the
+  latest form, as [105]). `scoring_software` is unchanged (518 rows, identical).
+- **The panel:** the cells under the "Judges" heading, left of "Competitions / Divisions Offered",
+  down to the form's closing lines; a cell is a judge when it's a name of two or more words (notes
+  after " - " and zero-width characters removed: "Stevie Carter - CJ for Advanced J&J"). Most rounds
+  first where counted. The chief judge is the "Chief Judge:" field, else the 👑 judge. The form
+  holds 42 names at most, so 33 bigger panels (Bavarian Open, BudaFest, GGP, …) are cut off at 42.
+- **Coverage:** officials for 527 editions: chief judge 525, scoreperson 524, panel 481, round counts
+  192. In event_editions (new columns `chief_judge`, `scoreperson`, `judges`, `judge_rounds`): 122 of
+  123 editions with results in 2023, 136 of 138 in 2024, 171 of 172 in 2025, 92 of 160 so far in 2026
+  (later forms not yet filed). Correction to a figure given in conversation: forms cover nearly every
+  edition with results from 2023, not about 80%.
+- **Left for later (Todd's call):** a judges dataset, one row per judge per edition, would let judges
+  be counted and followed across events; names here are as forms spell them, not matched to WSDC ids.
+
+**[201]** 2026-11-13 — **A scraped event without WSDC results is one edition with its WSDC edition (Todd's request).**
+Mountain Magic 2026 was two editions: `scoringdance:463` (scraped, occurred) and
+`wsdc:31:November 2026` (WSDC's backup, "scheduled"), because WSDC hasn't published the results and
+the crosswalk ([195]) rightly won't match it to 2025.
+- **Rule:** a scraped edition with a day date and no WSDC match, and a backup-only edition, are one
+  when the scraped start is within 3 days of the backup's dates (month-only backup rows: its month
+  or the one after) and the names share a distinctive word (`event_crosswalk.significant_words`).
+  Exactly one candidate is required. The scraped id stays (results uses it); the backup row's WSDC
+  fields move onto it (event id, series, dates, location, venue, statuses); the backup row goes.
+  `row_info.wsdc_edition` names it, and the review list says `scraped_without_wsdc_results`.
+- **17 joined:** Mountain Magic 2026, and 16 that will stay this way -- 14 trial events whose
+  results we scraped but WSDC never pointed (Augsburg Westie Station 2023, Swing Crush 2024, The
+  Aloha Open 2024, …), Global Grand Prix 2022 (also trial) and Berlin Swing Revolution 2021
+  (non-registry). Editions: 3,319 -> 3,302.
+- **When WSDC publishes:** the crosswalk matches the scraped page, the edition takes the WSDC id,
+  and `id_history` records the scraped one (matched through the backup row's id, [194]).
+- results changes only in those 17 editions' names and dates; the feature tables were rebuilt.
+
+**[202]** 2026-11-13 — **event_editions gains `metro`, for counting events per city (Todd's call).**
+`city` is each year's own city (Lombard, Waltham, Nelson Bay); Denis Balakin's data uses a metro-level
+place per event, which counts better. `metro` groups cities by distance, with no lookup table.
+- **Grouping:** each city (with region and country) is the mean of its editions' points. Cities with
+  the most editions come first; each becomes a centre unless within 40 km of an existing centre in
+  the same country, which it joins. Not chained: a city joins a centre, never a member, so Boston and
+  Providence stay apart.
+- **Name:** naming after the centre gave suburbs (Newton, Irvine, Herndon, Aurora), since the venue
+  suburb often has the most editions and geonames has no population. The metro takes the city its
+  editions' registry text names most when that city is in the metro (events describe themselves by
+  the main city), else the centre; best-written spelling ("Paris" over "paris"), first part of
+  "A/B", "DC" upper case.
+- **Result:** 509 cities -> 215 metros. Largest: Boston 143 editions (Newton, Waltham, Framingham,
+  Mansfield, …), Anaheim 109 (Garden Grove, Irvine, Costa Mesa, Long Beach), Washington DC 97
+  (Herndon, Reston), Chicago 90, Los Angeles 87 (Burbank, Torrance), Phoenix 81, Denver 75.
+- **Limits:** 40 km is a judgement: Heathrow-area hotels (Slough, Windsor) form a "Windsor" metro
+  apart from London. Where a city label disagrees with its point the label's group can be odd
+  (Nottingham-labelled editions at Heathrow fall in London).
+
+**[203]** 2026-11-13 — **The shared Competition Results export includes event_editions (Todd's request).**
+`export.py` copies `event_editions.parquet` and `.csv` beside `results`, and `export_manifest.json`
+counts its rows (`event_editions_rows`, 3,302). The analyst-facing `schema.md` gains an **Event
+editions** section, and its `event_edition_date` / `event_edition_name` entries now describe where
+they come from ([194]). Run locally with `--no-drive`; the next normal run uploads it.
+
+**[204]** 2026-11-13 — **Analytical datasets as three sibling folders; rules_sql.py moves to Analysis (Todd's request).**
+- **Export layout:** `Analytical Datasets/` now holds **Competition Results** (results, its schema
+  and examples notebook), **Event Editions** (`event_editions.parquet` / `.csv`, a new `schema.md`
+  and `Event Editions Examples.ipynb`) and **Lookup App**, side by side. Before, event editions
+  ([203]) and the app (`lookup app/`) sat inside Competition Results; the export removes those
+  leftovers, and the Drive upload mirrors each of the three folders separately (Raw Cache, beside
+  them, is never touched). Each data folder has its own `export_manifest.json`.
+- **Repo layout:** `Data Modelling/analytical_datasets/` holds `export.py` (moved up from
+  `competition_results/`, since it now writes all three), `competition_results/`,
+  `event_editions/` and `lookup_app/` (was `competition_results/lookup app/`).
+- **Lookup App:** looks for results in its own folder, then `../Competition Results/`, then the
+  folder above and the current folder; inside the repo it still falls back to the pipeline's
+  outputs. Checked: started from the exported `Lookup App/`, it loads
+  `Competition Results/results.parquet` and serves.
+- **Event Editions Examples.ipynb:** SQL-first like the Competition Results notebook: editions per
+  year by status, events per metro, events per country over time (line ends labelled), one series
+  over the years, a map of last year's points (venue vs city), a join to results (WSDC dancers per
+  metro), and the most frequent judges. Shipped without outputs; executed once from the exported
+  folder with no errors.
+- **rules_sql.py** moved from `Data Modelling/` to `Analysis/`, beside the notebooks that use it. It
+  adds `Data Modelling/` to its own import path for `wsdc_rules.py`, which stays with the pipeline.
+  The 7 notebooks that import it add `Analysis/` to theirs (outputs untouched).

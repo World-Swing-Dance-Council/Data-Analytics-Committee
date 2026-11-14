@@ -192,6 +192,10 @@ def convert_token(tok):
 
 
 def main():
+    if not os.path.exists(SOURCE):  # no dump fetched: carry on scrape-only ([206])
+        print("no WSDC backup at %s -- nothing to load; the pipeline carries on with %s"
+              % (SOURCE, "the existing %s" % OUT_DB if os.path.exists(OUT_DB) else "the registry scrape alone"))
+        return
     print("parsing CREATE TABLE statements...", flush=True)
     tables = parse_create_tables(SOURCE)
     print("  %d tables found" % len(tables), flush=True)

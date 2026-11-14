@@ -318,6 +318,7 @@ One row per (dancer, role, event) result — WSDC's own placement records, treat
 | `points` | integer | Points earned toward the WSDC ladder for this result; `0` for non-point-earning divisions/results. |
 | `result` | text | The placement: a digit string, or `"F"` for "finalist, no numeric rank." |
 | `event_url` | text | The EVENT ORGANIZER's own website — not a WSDC page, and often blank. |
+| `record_source` (`[206]`) | text | `backup` (WSDC's MySQL backup) or `scrape` (the public lookup, for an edition the backup doesn't have yet or has fewer placements for). |
 
 ### wsdc_event_editions
 
@@ -344,6 +345,20 @@ One row per distinct `(event_id, event_date)` pair — one row per actual runnin
 | `count` | integer | Occurrences of this exact combination. |
 
 ---
+
+### wsdc_source_differences (`[206]`)
+
+Written to `Data Quality Checks/` by `02_intermediate/compare_wsdc_sources.py`, which builds `wsdc_placements` from both WSDC sources -- the scrape's cache and the MySQL backup -- and lists every placement they disagree on. Placements are matched on (`wscid`, `role`, `division_abbr`, `event_id`, `event_date`); points and result are compared only where that key is unique on both sides.
+
+| Column | Type | Description |
+|---|---|---|
+| `check` | text | `only_in_backup` (our scrape is missing it: a cached dancer not re-downloaded yet, `[205]`), `only_in_scrape` (newer than the backup, or changed since), `points`, `result`. |
+| `wscid` / `role` / `division_abbr` / `event_id` / `event_date` | text / date | The placement. |
+| `scrape_value` / `backup_value` | text | For `points` / `result`: each source's value. |
+| `event_name` | text | The edition's name. |
+| `after_backup` | boolean | The event month is newer than the backup's newest. |
+
+`wsdc_dancers`, `wsdc_placements`, `wsdc_event_editions` and `wsdc_rejections` above combine both WSDC sources (`wsdc_clean.py`, `[206]`): per edition, the backup's placements (`02_intermediate/wsdc_from_backup.py`: one row per dancer and role from its `placements`, `event_date` the 1st of the month the edition ends, hidden dancers left out and counted in `wsdc_rejections`), unless the scrape has more for that edition -- an event newer than the backup -- when the scrape's are used; dancers from the backup (levels from `wsdc_alloweds`, the lookup's cache, which can lag) plus those registered since, from the scrape. `wsdc_placements.record_source` is `backup` or `scrape`. Either source alone when the other is missing.
 
 ## 02_intermediate/wsdc_results_forms/
 
@@ -559,7 +574,7 @@ Registry editions are matched to backup editions by shared dancers: a backup edi
 
 ### event_editions_review
 
-Written to `Data Quality Checks/`. One row per thing to look at: `backup_dates_corrected`, `backup_dates_unusable`, `scraped_date_differs` (the scraped page's start is more than 3 days outside the backup's dates; also catches crosswalk matches to the wrong year), `scraped_without_wsdc_results` (a scraped edition joined to its WSDC backup edition, `[201]`), `backup_duplicate_rows`, `backup_coordinates_wrong` (a backup point far from its city, or from the event's other editions where geonames lacks the city; dropped and refilled from geonames where possible), `backup_row_without_date` (left out), `registry_edition_unmatched`, `id_changed`, `results_edition_missing`.
+Written to `Data Quality Checks/`. One row per thing to look at: `backup_dates_corrected`, `backup_dates_unusable`, `scraped_date_differs` (the scraped page's start is more than 3 days outside the backup's dates; also catches crosswalk matches to the wrong year), `scraped_without_wsdc_results` (a scraped edition joined to its WSDC backup edition, `[201]`), `wsdc_results_incomplete` (the registry holds under 90% of the placements WSDC's backup has for the edition: our registry scrape is behind, `[205]`), `backup_duplicate_rows`, `backup_coordinates_wrong` (a backup point far from its city, or from the event's other editions where geonames lacks the city; dropped and refilled from geonames where possible), `backup_row_without_date` (left out), `registry_edition_unmatched`, `id_changed`, `results_edition_missing`.
 
 | Column | Type | Description |
 |---|---|---|

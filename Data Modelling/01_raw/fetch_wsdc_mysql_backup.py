@@ -43,7 +43,18 @@ def find_source():
 
 
 def main():
+    # no shared Drive or no dump on it: carry on without (scrape-only, [206]); a local copy from an
+    # earlier run is kept and still used
+    drive = config.wsdc_shared_drive()
+    if not drive or not os.path.isdir(drive):
+        print("no shared Drive configured or found -- no new WSDC backup; the pipeline carries on with %s"
+              % ("the local copy from an earlier run" if os.path.exists(DEST) else "the registry scrape alone"))
+        return
     SOURCE = find_source()
+    if not os.path.exists(SOURCE):
+        print("no WSDC backup on the shared Drive (%s) -- the pipeline carries on with %s"
+              % (SOURCE, "the local copy from an earlier run" if os.path.exists(DEST) else "the registry scrape alone"))
+        return
     print("source: %s" % SOURCE)
     if os.path.exists(DEST) and os.path.getsize(DEST) == os.path.getsize(SOURCE):
         print("already up to date (%d bytes): %s" % (os.path.getsize(DEST), DEST))

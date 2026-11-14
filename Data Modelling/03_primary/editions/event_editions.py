@@ -284,7 +284,27 @@ def read_manual(name):
 
 # ------------------------------------------------------------------ inputs
 def load_inputs(con):
-    con.execute("ATTACH '%s' AS bk (READ_ONLY)" % BACKUP_DB.replace("'", "''"))
+    if os.path.exists(BACKUP_DB):
+        con.execute("ATTACH '%s' AS bk (READ_ONLY)" % BACKUP_DB.replace("'", "''"))
+    else:
+        # no WSDC backup (no dump on the shared Drive yet, or dumps stopped): run on the fallbacks --
+        # the registry's names and months, scraped start dates, the registry's location text -- with
+        # empty stand-ins for the backup's tables ([206])
+        print("  NOTE: no WSDC backup at %s -- building without it: no backup dates, venues, coordinates "
+              "or scheduled/cancelled editions" % BACKUP_DB, flush=True)
+        con.execute("ATTACH ':memory:' AS bk")
+        for ddl in (
+                "placements (leader_id INTEGER, follower_id INTEGER, competition_id INTEGER)",
+                "competitions (id INTEGER, competitionevent_id INTEGER)",
+                "dancers (id INTEGER, wscid INTEGER, is_hidden INTEGER)",
+                "geonames_cities (name VARCHAR, ascii_name VARCHAR, country_name VARCHAR, latitude DOUBLE, "
+                "longitude DOUBLE)",
+                "competitionevents (id INTEGER, event_id INTEGER, start_date DATE, end_date DATE, event_name VARCHAR, "
+                "location VARCHAR, city VARCHAR, state VARCHAR, country VARCHAR, latitude DOUBLE, longitude DOUBLE, "
+                "url VARCHAR, hotel VARCHAR, address VARCHAR, hotel_url VARCHAR, hotel_type VARCHAR, "
+                "sleeping_hotel_name VARCHAR, event_type VARCHAR, event_status VARCHAR, cancelled_covid INTEGER, "
+                "updated_at TIMESTAMP)"):
+            con.execute("CREATE TABLE bk." + ddl)
     for name in ("wsdc_placements", "wsdc_event_editions", "merged_results"):
         con.execute("CREATE VIEW %s AS SELECT * FROM read_parquet('%s')" % (name, catalog.path(name).replace("'", "''")))
 
@@ -400,6 +420,25 @@ def load_inputs(con):
     for cid, n in con.sql("SELECT competitionevent_id, count(*) FROM bk_roster GROUP BY ALL").fetchall():
         if cid in backup:
             backup[cid]["n_dancers"] = n
+    for b in backup.values():
+        b["n_placements"] = 0
+    for cid, n in con.sql("""
+            SELECT
+                c.competitionevent_id,
+                count(*) AS n   -- dancers' placements the registry shows: hidden dancers (the "Non
+                                -- Scoring Id" placeholders, merged duplicates) left out, as [206]
+            FROM (
+                SELECT competition_id, leader_id AS dancer_pk FROM bk.placements WHERE leader_id IS NOT NULL
+                UNION ALL
+                SELECT competition_id, follower_id FROM bk.placements WHERE follower_id IS NOT NULL
+            ) p
+                JOIN bk.competitions c ON c.id = p.competition_id
+                JOIN bk.dancers d ON d.id = p.dancer_pk
+            WHERE coalesce(d.is_hidden, 0) = 0
+            GROUP BY ALL
+            """).fetchall():
+        if cid in backup:
+            backup[cid]["n_placements"] = n
     return backup
 
 
@@ -533,6 +572,16 @@ def main():
         sources = sorted(res["sources"])
         source_ids = sorted(set(crosswalk.get(edition_id, [])))
 
+        # a registry edition holding far fewer placements than WSDC's own backup: our registry scrape
+        # is behind for its dancers ([205]; the late-October 2026 events had 10-20%)
+        bk_placements = sum(b["n_placements"] for b in bks)
+        if reg and bk_placements and reg["n_placements"] < 0.9 * bk_placements:
+            info["wsdc_results_incomplete"] = "registry %d placements, WSDC backup %d" % (
+                reg["n_placements"], bk_placements)
+            review.append({"check": "wsdc_results_incomplete", "event_edition_id": wsdc_edition_id(event_id, month),
+                           "event_edition_name": reg["event_name"], "start_date": month,
+                           "detail": info["wsdc_results_incomplete"] + " -- refresh the WSDC registry scrape"})
+
         # dates
         start = end = precision = date_source = None
         if primary:
@@ -651,7 +700,7 @@ def main():
             "row_info": json.dumps(info, sort_keys=True) if info else None}
 
     for (event_id, month), reg in sorted(registry.items()):
-        if (event_id, month) not in matched:
+        if (event_id, month) not in matched and os.path.exists(BACKUP_DB):  # no backup: nothing to match
             review.append({"check": "registry_edition_unmatched", "event_edition_id": wsdc_edition_id(event_id, month),
                            "event_edition_name": reg["event_name"], "start_date": month,
                            "detail": "no edition of WSDC event %s in the backup in or next to that month" % event_id})
@@ -715,6 +764,14 @@ def main():
         absorbed.add(id(b))
         info = json.loads(b["row_info"]) if b["row_info"] else {}
         info["wsdc_edition"] = b["event_edition_id"]
+        # the backup row's id history was worked out before the join: an edition never "was" itself
+        history = [h for h in info.get("id_history", []) if h != r["event_edition_id"]]
+        if history:
+            info["id_history"] = history
+        else:
+            info.pop("id_history", None)
+        review[:] = [v for v in review if not (v["check"] == "id_changed" and v["event_edition_id"] == b["event_edition_id"]
+                                               and v["detail"] == "previously " + r["event_edition_id"])]
         keep = {k: r[k] for k in ("event_edition_id", "source_event_ids", "scraped_sources")}
         r.update(b)
         r.update(keep)

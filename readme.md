@@ -21,7 +21,13 @@ You must set the following read and write destinations in `config.py` (copied fr
 Set `DATA_ROOT` in `config.py` to a desired destination folder for all generated data.
 
 ### WSDC Shared Drive
-Once you have access to "1020 - Data Analytics Committe", download the Google Drive app. In Google Drive on the web (drive.google.com), find the shared folder, right-click it, and choose "Add shortcut to Drive" (or "Organize" → add it to My Drive). Once it's inside your My Drive, set `WSDC_SHARED_DRIVE` in `config.py` to wherever Google Drive syncs it locally. Two source files are read from it (the WSDC results forms and MySQL backup), and `export.py` uploads the Analytical Datasets to it. Leave it as `None` to skip both.
+Once you have access to "1020 - Data Analytics Committe", download the Google Drive app. In Google Drive on the web (drive.google.com), find the shared folder, right-click it, and choose "Add shortcut to Drive" (or "Organize" → add it to My Drive). Once it's inside your My Drive, set `WSDC_SHARED_DRIVE` in `config.py` to wherever Google Drive syncs it locally. Two sources are read from it (the WSDC results forms and the MySQL backup), the scrape cache can be restored from it, and `export.py` uploads the Analytical Datasets to it.
+
+**Without Drive access, leave it as `None`** -- the whole pipeline still runs ([206]). Each Drive step says it's skipping and carries on:
+- WSDC's points come from the public registry scrape alone, instead of the MySQL backup plus the scrape -- the same results, as fresh as your last scrape.
+- `event_editions` has no backup-only details: no exact dates before scraped results, venues, coordinates, or scheduled and cancelled editions (dates fall back to scraped pages or WSDC's month, locations to the registry's text).
+- No results forms: no scoring software or officials.
+- The scrape cache starts empty (the first scrape takes hours, not minutes), and nothing is uploaded.
 
 # Scraping Pipeline
 
@@ -48,7 +54,7 @@ All pipeline code lives under this repo's `Data Modelling/` folder; code
 paths below are relative to it.
 
 1. `01_raw/<source>_scrape.py` — raw pages/JSON (and danceconvention's round scoresheet PDFs), cached to the data root's `01_raw/<source>/`
-2. `02_intermediate/<source>_clean.py` — data root's `01_raw/<source>/` → `02_intermediate/<source>/` (`<source>_results`, `<source>_event_editions`)
+2. `02_intermediate/<source>_clean.py` — data root's `01_raw/<source>/` → `02_intermediate/<source>/` (`<source>_results`, `<source>_event_editions`) — except `wsdc_clean.py`, which runs after stage 4: it combines the registry scrape with WSDC's MySQL backup ([206])
 3. `01_raw/fetch_wsdc_results_forms.py` and `01_raw/fetch_wsdc_mysql_backup.py` — sync the WSDC shared drive's files to the data root's `01_raw/wsdc_results_forms/` and `01_raw/wsdc_mysql_backup/` (incremental — only new/changed files are copied)
 4. `02_intermediate/extract_scoring_software.py` (scoring software, and each form's chief judge, scoreperson and judging panel, [200]) and `02_intermediate/load_wsdc_clone_backup.py` — process the local `01_raw/` copy, write to the data root's `02_intermediate/wsdc_results_forms/` and `02_intermediate/wsdc_mysql_backup/`
 5. `03_primary/crosswalks/event_crosswalk.py` — match scraped events to WSDC editions
@@ -182,6 +188,26 @@ disambiguation within it.
   [lookup form](https://points.worldsdc.com/lookup2020/) itself.
 - Treated as a genuine **fifth source** at merge time, not just a lookup
   table — see "Merge, clean and model" below.
+- **Keeping cached dancers current** ([205]): a cached dancer's record goes
+  stale as they earn results, so a normal `wsdc_scrape.py` run first
+  re-downloads the dancers likely to have changed -- those WSDC's own MySQL
+  backup shows with more placements than our cache, and those in recent
+  scraped WSDC finals that WSDC hasn't recorded yet -- then sweeps for new ids.
+  Run it after the other scrapers and the backup load, so both lists are
+  fresh. `--refresh` re-downloads everyone (hours); do that now and then --
+  the run says when the last one is over 30 days old. `event_editions`'
+  review list flags any edition still short of the backup's placements.
+- **Combined with WSDC's MySQL backup** ([206]): `wsdc_clean.py` builds the
+  registry datasets from both sources. WSDC's backup
+  (`02_intermediate/wsdc_from_backup.py`, hidden dancers left out as the
+  registry hides them) is the base; the scrape supplies any edition the backup
+  doesn't have yet or has fewer placements for (events newer than the latest
+  dump), and dancers registered since. With only one source, it uses that one,
+  so the pipeline keeps working if dumps stop or the site goes away.
+  `record_source` on each placement says which. `02_intermediate/compare_wsdc_sources.py`
+  builds both and lists where they disagree (`Data Quality Checks/`). Without
+  a backup, `event_editions` still builds, from the registry's names and months
+  and scraped dates.
 
 ### WSDC results-form spreadsheets (shared drive)
 - `01_raw/fetch_wsdc_results_forms.py` syncs the shared drive's "WSDC

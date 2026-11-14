@@ -23,11 +23,19 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 import config  # noqa: E402
 
-SOURCE_DIR = os.path.join(config.wsdc_shared_drive(), "WSDC Results Form")
 DEST_DIR = config.dest_dir("01_raw", "wsdc_results_forms")
 
 
 def main():
+    # without the shared Drive (WSDC_SHARED_DRIVE blank -- most people using this repo), there's
+    # nothing to sync: the pipeline carries on without results forms (no scoring software or
+    # officials in event_editions), or with a local copy from an earlier sync
+    drive = config.wsdc_shared_drive()
+    SOURCE_DIR = os.path.join(drive, "WSDC Results Form") if drive else None
+    if not SOURCE_DIR or not os.path.isdir(SOURCE_DIR):
+        print("no shared Drive results forms (%s) -- nothing to sync; the pipeline carries on without them"
+              % (SOURCE_DIR or "WSDC_SHARED_DRIVE not set in config.py"))
+        return
     copied = skipped = 0
     year_dirs = 0
     for year_dir in sorted(os.listdir(SOURCE_DIR)):

@@ -39,20 +39,37 @@ Cached one file per wscid under the configured data destination
 Resume-safe: _checked.json (in that same folder) remembers every id attempted (hit or miss)
 so a re-run only spends requests on genuinely new ids.
 
-That also means a plain re-run never refreshes a dancer already cached --
-their newly earned points would be missed. `--refresh` re-downloads every
-cached dancer first (rewriting a record only if it changed), then continues
-the normal sweep for new ids. It takes hours (one request per dancer, ~29k),
-so it checkpoints its position in _refresh_progress.json and resumes from
-there if interrupted. A dancer who no longer answers (hidden or merged by
-WSDC since) keeps their existing record and is counted in the summary rather
-than deleted. DECISIONS.md [85].
+A cached dancer's record goes stale as they earn new results, so a normal
+run first re-downloads the dancers likely to have changed (DECISIONS.md
+[205]) -- before, a plain run only swept for new ids and every existing
+dancer's new results waited for a full --refresh, which left late-October
+2026 events with 10-20% of their WSDC placements. Likely to have changed:
+  - every dancer WSDC's own MySQL backup (02_intermediate/wsdc_mysql_backup,
+    from the last pipeline run) shows with more placements than our cached
+    record holds -- exact, up to the backup's date;
+  - every WSDC id in a scraped final of a WSDC division in the last
+    RECENT_DAYS days that has no WSDC record of that final yet (the previous
+    run's `results`) -- events too new for the backup.
+Then the normal sweep for new ids. Run the other sources and the backup load
+before this, so both lists are as fresh as possible.
+
+`--refresh` re-downloads every cached dancer (rewriting a record only if it
+changed), then continues the normal sweep. It takes hours (one request per
+dancer, ~29k), so it checkpoints its position in _refresh_progress.json and
+resumes from there if interrupted; the run warns when the last full refresh
+is over FULL_REFRESH_DAYS old (_last_full_refresh.json). A dancer who no
+longer answers (hidden or merged by WSDC since) keeps their existing record
+and is counted in the summary rather than deleted. DECISIONS.md [85].
 
 Usage:
-  py wsdc_scrape.py             # resume/continue the sweep (new ids only)
+  py wsdc_scrape.py             # refresh dancers likely to have changed, then sweep for new ids
   py wsdc_scrape.py --refresh   # re-fetch every cached dancer, then sweep for new ids
+  py wsdc_scrape.py --no-refresh  # sweep for new ids only
   py wsdc_scrape.py --id 8870   # fetch one id directly (debugging)
+The registry datasets combine this scrape with WSDC's MySQL backup ([206], wsdc_clean.py): the
+scrape supplies what the backup doesn't have yet, so keep running it.
 """
+import datetime
 import json
 import os
 import re
@@ -68,6 +85,10 @@ BASE = "https://points.worldsdc.com/lookup2020"
 CACHE = config.dest_dir("01_raw", "wsdc_registry")
 CHECKED_PATH = os.path.join(CACHE, "_checked.json")
 REFRESH_PATH = os.path.join(CACHE, "_refresh_progress.json")
+FULL_REFRESH_PATH = os.path.join(CACHE, "_last_full_refresh.json")
+BACKUP_DB = os.path.join(config.dest_dir("02_intermediate", "wsdc_mysql_backup"), "wsdc_clone_backup.duckdb")
+RECENT_DAYS = 90         # scraped finals this recent may not be in WSDC's backup yet
+FULL_REFRESH_DAYS = 30   # warn when the last full --refresh is older than this
 
 HEADERS = {
     "Referer": BASE + "/",
@@ -162,17 +183,85 @@ def fetch_with_retries(session, wscid, token):
                      "Re-run with --refresh to resume from the last checkpoint." % (wscid, TRANSIENT_RETRIES))
 
 
-def refresh():
-    """Re-download every dancer already cached, in id order, resuming from
-    _refresh_progress.json if a previous refresh was interrupted."""
+def cached_placement_counts():
+    """wscid -> placements in our cached record (both roles, every style)."""
+    counts = {}
+    for f in os.listdir(CACHE):
+        if not (f.endswith(".json") and f[:-5].isdigit()):
+            continue
+        rec = json.load(open(os.path.join(CACHE, f), encoding="utf-8"))
+        n = 0
+        for role in ("leader", "follower"):
+            for divisions in ((rec.get(role) or {}).get("placements") or {}).values():
+                if isinstance(divisions, dict):
+                    for div in divisions.values():
+                        n += len((div or {}).get("competitions") or [])
+        counts[int(f[:-5])] = n
+    return counts
+
+
+def likely_changed():
+    """{wscid: why} for cached dancers likely to have results we don't ([205])."""
+    import duckdb  # only needed here
+    cached = cached_placement_counts()
+    why = {}
+    if os.path.exists(BACKUP_DB):
+        con = duckdb.connect(BACKUP_DB, read_only=True)
+        rows = con.execute("""
+            WITH
+                people AS (
+                    SELECT leader_id AS dancer_pk FROM placements WHERE leader_id IS NOT NULL
+                    UNION ALL
+                    SELECT follower_id FROM placements WHERE follower_id IS NOT NULL
+                )
+            SELECT
+                d.wscid,
+                count(*) AS n
+            FROM people
+                JOIN dancers d ON d.id = people.dancer_pk
+            WHERE d.wscid IS NOT NULL
+            GROUP BY ALL
+        """).fetchall()
+        for wscid, n in rows:
+            if int(wscid) in cached and n > cached[int(wscid)]:
+                why[int(wscid)] = "backup has %d placements, cache %d" % (n, cached[int(wscid)])
+    else:
+        print("  no WSDC backup at %s -- backup check skipped" % BACKUP_DB, flush=True)
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))  # catalog.py
+    import catalog
+    if catalog.exists("results"):
+        con = duckdb.connect()
+        rows = con.execute("""
+            SELECT DISTINCT
+                identity
+            FROM read_parquet(?)
+            WHERE source IS NOT NULL
+                AND round = 'final'
+                AND wsdc_division IS NOT NULL         -- a WSDC-pointed division
+                AND wsdc_place IS NULL                -- ... but no WSDC record of this final yet
+                AND regexp_full_match(identity, '[0-9]+')
+                AND event_edition_date >= current_date - INTERVAL (?) DAY
+        """, [catalog.path("results"), RECENT_DAYS]).fetchall()
+        for (wscid,) in rows:
+            if int(wscid) in cached:
+                why.setdefault(int(wscid), "in a scraped WSDC final of the last %d days with no WSDC record" % RECENT_DAYS)
+    return why
+
+
+def refresh(only=None):
+    """Re-download dancers already cached, in id order: every one (resuming from
+    _refresh_progress.json if a previous full refresh was interrupted), or only the
+    ids in `only` ([205])."""
     session = requests.Session()
     session.headers.update(HEADERS)
     print("fetching CSRF token...", flush=True)
     token = get_token(session)
 
     ids = sorted(int(f[:-5]) for f in os.listdir(CACHE) if f.endswith(".json") and f[:-5].isdigit())
+    if only is not None:
+        ids = sorted(set(ids) & set(only))
     done_through = 0
-    if os.path.exists(REFRESH_PATH):
+    if only is None and os.path.exists(REFRESH_PATH):
         done_through = json.load(open(REFRESH_PATH, encoding="utf-8"))["done_through"]
     todo = [w for w in ids if w > done_through]
     print("refresh: %d cached dancers, %d to re-fetch%s" % (
@@ -195,15 +284,30 @@ def refresh():
                 unchanged += 1
         time.sleep(DELAY)
         if n % SAVE_EVERY == 0:
-            with open(REFRESH_PATH, "w", encoding="utf-8") as f:
-                json.dump({"done_through": wscid}, f)
+            if only is None:
+                with open(REFRESH_PATH, "w", encoding="utf-8") as f:
+                    json.dump({"done_through": wscid}, f)
             rate = n / (time.time() - t0)
             print("  refresh wscid %6d -- %d/%d (%.1f/s, ~%.0f min left), %d changed, %d no longer answer"
                   % (wscid, n, len(todo), rate, (len(todo) - n) / rate / 60, changed, gone), flush=True)
-    if os.path.exists(REFRESH_PATH):
-        os.remove(REFRESH_PATH)
+    if only is None:
+        if os.path.exists(REFRESH_PATH):
+            os.remove(REFRESH_PATH)
+        with open(FULL_REFRESH_PATH, "w", encoding="utf-8") as f:
+            json.dump({"date": datetime.date.today().isoformat()}, f)
     print("refresh done: %d changed, %d unchanged, %d no longer answer (kept as-is)"
           % (changed, unchanged, gone), flush=True)
+
+
+def warn_if_stale():
+    """Say when the last full --refresh is over FULL_REFRESH_DAYS old (or unknown)."""
+    last = None
+    if os.path.exists(FULL_REFRESH_PATH):
+        last = datetime.date.fromisoformat(json.load(open(FULL_REFRESH_PATH, encoding="utf-8"))["date"])
+    if last is None or (datetime.date.today() - last).days > FULL_REFRESH_DAYS:
+        print("NOTE: last full --refresh %s -- run `py wsdc_scrape.py --refresh` now and then; the targeted "
+              "refresh only catches what WSDC's backup and recent scraped finals point to"
+              % (last.isoformat() if last else "not recorded"), flush=True)
 
 
 def sweep():
@@ -288,5 +392,18 @@ if __name__ == "__main__":
     elif args and args[0] == "--refresh":
         refresh()
         sweep()
-    else:
+    elif args and args[0] == "--no-refresh":
         sweep()
+        warn_if_stale()
+    else:
+        print("finding cached dancers likely to have new results ([205])...", flush=True)
+        changed = likely_changed()
+        reasons = {}
+        for r in changed.values():
+            reasons[r.split(",")[0].split(" has ")[0]] = reasons.get(r.split(",")[0].split(" has ")[0], 0) + 1
+        print("  %d dancers to refresh -- %s" % (len(changed), ", ".join("%s: %d" % kv for kv in reasons.items())),
+              flush=True)
+        if changed:
+            refresh(only=changed)
+        sweep()
+        warn_if_stale()

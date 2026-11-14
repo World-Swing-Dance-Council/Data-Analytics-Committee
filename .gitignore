@@ -2,3 +2,6 @@ config.py
 .DS_Store
 __pycache__/
 *.log
+
+# Claude Code personal settings
+.claude/settings.local.json

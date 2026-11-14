@@ -147,10 +147,18 @@ DATASETS = {
         "wscid": STR, "role": STR, "dance_style": STR, "division_abbr": STR, "division_name": STR,
         "event_id": STR, "event_name": STR, "event_location": STR,
         "event_date": DATE,  # WSDC only gives a month ("June 2024") -- stored as the 1st of that month
-        "points": INT, "result": STR, "event_url": STR}),
+        "points": INT, "result": STR, "event_url": STR,
+        "record_source": STR}),  # backup | scrape: WSDC's MySQL backup, or the public lookup for an edition the
+                                 # backup doesn't have yet ([206])
     "wsdc_event_editions": ("02_intermediate", "wsdc_registry", {
         "event_id": STR, "event_name": STR, "event_date": DATE, "event_location": STR, "event_url": STR,
         "n_placements": INT, "divisions_awarded": LIST}),
+    "wsdc_source_differences": ("02_intermediate", "wsdc_registry", {  # review list ([206])
+        "check": STR,                 # only_in_backup | only_in_scrape | points | result
+        "wscid": STR, "role": STR, "division_abbr": STR, "event_id": STR, "event_date": DATE,
+        "scrape_value": STR, "backup_value": STR,  # points / result: each source's value
+        "event_name": STR,
+        "after_backup": BOOL}),       # the event month is newer than the backup's newest
     "wsdc_rejections": ("02_intermediate", "wsdc_registry", {
         "wscid": STR, "dance_style": STR, "reason": STR, "source_url": STR, "count": INT}),
 
@@ -382,7 +390,7 @@ REVIEW_DATASETS = {
     "eepro_rejections", "dc_rejections", "sd_rejections", "wdr_rejections", "wsdc_rejections",
     "scoring_software_unmatched", "event_crosswalk_unmatched", "dancer_aliases_conflicts",
     "merge_conflicts", "dc_score_failures", "identity_review", "wsdc_aliases",
-    "export_losses", "event_editions_review",
+    "export_losses", "event_editions_review", "wsdc_source_differences",
 }
 
 

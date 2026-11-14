@@ -1,4 +1,12 @@
-"""Normalize the WSDC registry JSON cache into tidy CSVs.
+"""The WSDC registry datasets, from both of its sources (DECISIONS.md [206]).
+
+main() combines WSDC's MySQL backup (wsdc_from_backup.build()) with the public lookup's scrape
+(build() below): per edition, the backup's placements, unless the scrape has more -- an event newer
+than the backup, or only partly in it -- when the scrape's are used; dancers from the backup, plus
+those registered since. Either source alone when the other is missing. `record_source` on each
+placement says which. Run after load_wsdc_clone_backup.py.
+
+build() normalizes the registry scrape's JSON cache:
 
 Reads every cached record under "01_raw/wsdc_registry" (written by
 wsdc_scrape.py) and writes:
@@ -106,6 +114,93 @@ def explode_placements(wscid, role, block, rows_out, rej):
 
 
 def main():
+    """Write the WSDC registry datasets from both sources ([206]): WSDC's MySQL backup where it has
+    an edition, the scrape where the backup doesn't (yet) -- or the scrape alone with no backup."""
+    import wsdc_from_backup
+    scrape = build() if os.path.isdir(CACHE) else None
+    backup = wsdc_from_backup.build() if os.path.exists(wsdc_from_backup.BACKUP_DB) else None
+    if scrape is None and backup is None:
+        raise SystemExit("neither a registry scrape (%s) nor a WSDC backup (%s) -- run wsdc_scrape.py, or "
+                         "fetch_wsdc_mysql_backup.py and load_wsdc_clone_backup.py" % (CACHE, wsdc_from_backup.BACKUP_DB))
+    data = combine(scrape, backup)
+    os.makedirs(DEST, exist_ok=True)
+    for name in ("wsdc_rejections", "wsdc_dancers", "wsdc_placements", "wsdc_event_editions"):
+        catalog.save(name, data[name])
+    by = Counter(r["record_source"] for r in data["wsdc_placements"])
+    print("dancers: %d -> %s" % (len(data["wsdc_dancers"]), DANCERS_OUT))
+    print("placements: %d (%s) -> %s, rejected: %d -> %s"
+          % (len(data["wsdc_placements"]), ", ".join("%s %d" % kv for kv in sorted(by.items())), PLACEMENTS_OUT,
+             sum(r["count"] for r in data["wsdc_rejections"]), REJECTS))
+    print("event editions: %d -> %s" % (len(data["wsdc_event_editions"]), EDITIONS_OUT))
+
+
+def combine(scrape, backup):
+    """The registry datasets from both sources ([206]). Placements: per edition (event_id, event_date),
+    the backup's rows, unless the scrape has more for that edition -- an event newer than the backup,
+    or one only partly in it -- when the scrape's are used. Dancers: the backup's, plus scraped dancers
+    the backup doesn't have (registered since). Dancers hidden in the backup stay out, even if an
+    older scrape cached them. With only one source, that source."""
+    if backup is None:
+        print("  no WSDC backup -- the registry is the scrape alone", flush=True)
+        for r in scrape["wsdc_placements"]:
+            r["record_source"] = "scrape"
+        return scrape
+    if scrape is None:
+        print("  no registry scrape -- the registry is WSDC's backup alone", flush=True)
+        for r in backup["wsdc_placements"]:
+            r["record_source"] = "backup"
+        return backup
+    hidden = {str(r["wscid"]) for r in backup["wsdc_rejections"] if r["reason"].startswith("hidden")}
+    hidden |= backup.get("hidden_wscids", set())
+
+    def edition(r):  # the same key whichever source: the scrape's ids are numbers, the backup's text
+        return str(r["event_id"]), catalog._to_date(r["event_date"]) if r["event_date"] else None
+
+    count_b, count_s = Counter(), Counter()
+    for r in backup["wsdc_placements"]:
+        count_b[edition(r)] += 1
+    for r in scrape["wsdc_placements"]:
+        if str(r["wscid"]) not in hidden:
+            count_s[edition(r)] += 1
+    from_scrape = {k for k, n in count_s.items() if n > count_b.get(k, 0)}
+    placements = [dict(r, record_source="backup") for r in backup["wsdc_placements"] if edition(r) not in from_scrape]
+    placements += [dict(r, record_source="scrape", wscid=str(r["wscid"]), event_id=str(r["event_id"]))
+                   for r in scrape["wsdc_placements"]
+                   if edition(r) in from_scrape and str(r["wscid"]) not in hidden]
+    known = {str(d["wscid"]) for d in backup["wsdc_dancers"]}
+    dancers = list(backup["wsdc_dancers"]) + [dict(d, wscid=str(d["wscid"])) for d in scrape["wsdc_dancers"]
+                                              if str(d["wscid"]) not in known and str(d["wscid"]) not in hidden]
+    assert len(placements) <= len(backup["wsdc_placements"]) + len(scrape["wsdc_placements"]) / 2 + 50000, \
+        "combined placements look doubled -- edition keys not matching across the two sources"
+    print("  combined: %d editions from the backup, %d from the scrape (newer than the backup, or more complete "
+          "there); %d dancers from the backup, %d added from the scrape"
+          % (len(set(count_b) - from_scrape), len(from_scrape), len(known), len(dancers) - len(known)), flush=True)
+    return {"wsdc_dancers": dancers, "wsdc_placements": placements, "wsdc_event_editions": editions_from(placements),
+            "wsdc_rejections": backup["wsdc_rejections"] + scrape["wsdc_rejections"]}
+
+
+def editions_from(placements):
+    """One row per (event_id, event_date) -- one row per time the event ran, not per franchise."""
+    editions = OrderedDict()
+    for r in placements:
+        key = (r["event_id"], r["event_date"])
+        ed = editions.get(key)
+        if ed is None:
+            editions[key] = {"event_id": r["event_id"], "event_name": r["event_name"], "event_date": r["event_date"],
+                             "event_location": r["event_location"], "event_url": r["event_url"],
+                             "n_placements": 1, "divisions": {r["division_abbr"]}}
+        else:
+            ed["n_placements"] += 1
+            ed["divisions"].add(r["division_abbr"])
+    out = []
+    for ed in editions.values():
+        ed["divisions_awarded"] = sorted(d for d in ed.pop("divisions") if d)
+        out.append(ed)
+    return out
+
+
+def build():
+    """{dataset name: rows} from the registry scrape's cache (01_raw/wsdc_registry)."""
     if not os.path.isdir(CACHE):
         raise SystemExit("no cache at %s -- run wsdc_scrape.py first" % CACHE)
     files = sorted(f for f in os.listdir(CACHE) if re.match(r"^\d+\.json$", f))
@@ -135,44 +230,15 @@ def main():
             block = rec.get(role) or {}
             explode_placements(wscid, role, block, placements_out, rej)
 
-    os.makedirs(DEST, exist_ok=True)
-    catalog.save("wsdc_rejections", [
-        {"wscid": wscid, "dance_style": style, "reason": why, "source_url": u, "count": c}
-        for (wscid, style, why, u), c in sorted(rej.items())])
-    catalog.save("wsdc_dancers", dancers_out)
-    catalog.save("wsdc_placements", placements_out)  # event_date "June 2024" -> date(2024, 6, 1)
+    rejections = [{"wscid": wscid, "dance_style": style, "reason": why, "source_url": u, "count": c}
+                  for (wscid, style, why, u), c in sorted(rej.items())]
+    for r in placements_out:  # as catalog.save() will store it: "June 2024" -> date(2024, 6, 1)
+        r["event_date"] = catalog._to_date(r["event_date"]) if r["event_date"] else None
 
-    # one row per (event_id, event_date) -- one row per time the event ran,
-    # not one row per franchise
-    editions = OrderedDict()
-    for r in placements_out:
-        key = (r["event_id"], r["event_date"])
-        ed = editions.get(key)
-        if ed is None:
-            editions[key] = {
-                "event_id": r["event_id"],
-                "event_name": r["event_name"],
-                "event_date": r["event_date"],
-                "event_location": r["event_location"],
-                "event_url": r["event_url"],
-                "n_placements": 1,
-                "divisions": {r["division_abbr"]},
-            }
-        else:
-            ed["n_placements"] += 1
-            ed["divisions"].add(r["division_abbr"])
-    editions_out = []
-    for ed in editions.values():
-        ed["divisions_awarded"] = sorted(d for d in ed["divisions"] if d)
-        del ed["divisions"]
-        editions_out.append(ed)
+    editions_out = editions_from(placements_out)
 
-    catalog.save("wsdc_event_editions", editions_out)
-
-    print("dancers: %d -> %s" % (len(dancers_out), DANCERS_OUT))
-    print("placements: %d -> %s, rejected: %d -> %s"
-          % (len(placements_out), PLACEMENTS_OUT, sum(rej.values()), REJECTS))
-    print("event editions: %d -> %s" % (len(editions_out), EDITIONS_OUT))
+    return {"wsdc_dancers": dancers_out, "wsdc_placements": placements_out, "wsdc_event_editions": editions_out,
+            "wsdc_rejections": rejections}
 
 
 if __name__ == "__main__":

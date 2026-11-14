@@ -6494,3 +6494,46 @@ they come from ([194]). Run locally with `--no-drive`; the next normal run uploa
 - **rules_sql.py** moved from `Data Modelling/` to `Analysis/`, beside the notebooks that use it. It
   adds `Data Modelling/` to its own import path for `wsdc_rules.py`, which stays with the pipeline.
   The 7 notebooks that import it add `Analysis/` to theirs (outputs untouched).
+
+**[205]** 2026-11-13 — **A normal WSDC registry scrape now refreshes dancers likely to have changed (Todd's report).**
+Recent events had a fraction of their WSDC placements (Swing City Chicago 15 of 125, Swingside
+Invitational 19 of 126, SNOW 21 of 150, all late October 2026). The cause: a plain `wsdc_scrape.py` run
+only swept for new ids; a cached dancer's new results came only with `--refresh` (hours), last run
+27 October.
+- **Change:** a normal run first re-downloads the cached dancers likely to have changed -- every
+  dancer WSDC's MySQL backup shows with more placements than our cache (594), and every WSDC id in a
+  scraped final of a WSDC division in the last 90 days with no WSDC record of it yet (817) -- then
+  sweeps. 1,411 requests (minutes); 1,131 had changed. `--refresh` still re-downloads everyone, and
+  the run warns when the last full refresh is over 30 days old (`_last_full_refresh.json`);
+  `--no-refresh` is the old behaviour. Either list is skipped when its input is missing.
+- **Check:** `event_editions`' review list gains `wsdc_results_incomplete` (registry placements under
+  90% of the backup's for the edition, hidden dancers excluded from the backup's count).
+
+**[206]** 2026-11-13 — **The WSDC registry combines WSDC's MySQL backup with the scrape; everything still runs scrape-only (Todd's request).**
+- **Why:** the backup holds the registry in full; the scrape is live. Todd: default to the backup,
+  but keep the pipeline working without it -- dumps may stop, and people without Drive access use
+  this repo with `WSDC_SHARED_DRIVE` blank.
+- **`02_intermediate/wsdc_from_backup.py`** builds the registry datasets from the backup: one row per
+  dancer and role from `placements`; `event_date` the month the edition ends (reproduces the
+  registry's month on every matched row); hidden dancers left out as the registry hides them (Todd's
+  call): 4 "Non Scoring Id" placeholder accounts (2,551 placements, 1996-2017), 2 hidden named dancers
+  (12), 20 merged duplicates (24) -- 2,587 of 205,007, counted in `wsdc_rejections`; dancers' levels
+  from `wsdc_alloweds` (the lookup's cache; can lag). Against the scrape, every placement before
+  October 2026 but 11 matches, and points, result, event name and dance style agree on all 201,014
+  rows unique on both sides.
+- **`wsdc_clean.py` combines:** per edition, the backup's placements unless the scrape has more (an
+  event newer than the backup) -- then the scrape's; dancers from the backup plus those registered
+  since; hidden dancers out either way. New column `wsdc_placements.record_source` (`backup` /
+  `scrape`). Now: 202,903 placements, 202,420 from the backup and 483 from the scrape (7 November
+  2026 editions after the 5 November dump); 28,324 dancers (57 added from the scrape). A first run
+  doubled the placements (the scrape's event ids are numbers, the backup's text) and stopped at
+  identity resolution; keys are now compared as text and a guard stops a doubled build.
+- **Effect on results:** 736,266 rows (was 736,284 scrape-only); 261 rows differ one way and 243 the
+  other -- mostly Paris Westie Fest 2018, which the two sources file differently, and single finalists.
+- **Without the backup or the Drive:** `fetch_wsdc_mysql_backup.py`, `load_wsdc_clone_backup.py` and
+  `fetch_wsdc_results_forms.py` say they're skipping and carry on; `wsdc_clean.py` uses the scrape
+  alone (checked: identical to the old output); `event_editions.py` runs on empty stand-in tables
+  (checked: every edition still has a name and nearly every one a date). A briefly-added
+  `WSDC_SOURCE` switch was dropped in favour of this automatic choice.
+- **`02_intermediate/compare_wsdc_sources.py`** builds both and lists every placement they disagree
+  on (`Data Quality Checks/02_intermediate_wsdc_registry_wsdc_source_differences.csv`).

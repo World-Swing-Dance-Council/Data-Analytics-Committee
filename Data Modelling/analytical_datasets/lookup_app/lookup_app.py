@@ -244,7 +244,11 @@ if HAS_JUDGE_IDS:
         WHERE r.judge_wsdc_ids IS NOT NULL
         GROUP BY ALL""")
 PANELS, CHIEFS, FORM_JUDGING = {}, {}, {}   # edition -> [(name, wscid, rounds)]; -> (name, wscid); wscid -> {edition: info}
+EDITION_INFO, SERIES = {}, {}  # edition -> its event_editions row; series id -> its editions' rows
 for e in load("event_editions"):
+    EDITION_INFO[e["event_edition_id"]] = e
+    if e.get("event_series_id"):
+        SERIES.setdefault(e["event_series_id"], []).append(e)
     names, ids = e.get("judges") or [], e.get("judge_wsdc_ids") or []
     rounds = e.get("judge_rounds") or []
     if names:
@@ -268,7 +272,14 @@ print("judges: %d scoresheet judgings, %d results-form panels" % (
 CON.execute("""CREATE TABLE alignment (wscid VARCHAR, event_edition_id VARCHAR, source VARCHAR, division VARCHAR,
                round VARCHAR, pairs BIGINT, agreed BIGINT, rel_x_pairs DOUBLE, panel_x_pairs DOUBLE)""")
 ALIGNMENT_PATH = find_data("judge_alignment")
+CON.execute("""CREATE TABLE alignment_by_name (judge_name VARCHAR, event_edition_id VARCHAR, source VARCHAR,
+               division VARCHAR, round VARCHAR, pairs BIGINT, agreed BIGINT, rel_x_pairs DOUBLE, panel_x_pairs DOUBLE)""")
 if ALIGNMENT_PATH:
+    # every judge by name, matched or not: the competition page's judge headers
+    CON.execute("""INSERT INTO alignment_by_name
+        SELECT judge_name, event_edition_id, source, division, round, SUM(pairs), SUM(agreed),
+               SUM(relative * pairs), SUM(panel_alignment * pairs)
+        FROM %s GROUP BY ALL""" % read_sql(ALIGNMENT_PATH))
     # a round's panels (a Jack & Jill prelim's leaders and followers) pooled, weighted by pairs
     CON.execute("""INSERT INTO alignment
         SELECT judge_wsdc_id, event_edition_id, source, division, round, SUM(pairs), SUM(agreed),
@@ -666,7 +677,7 @@ def dancer():
 
 
 # WSDC's point-ladder levels: short label and colour (chart lines, chips)
-LEVELS = [("Newcomer", "NEW", "#f0616d"), ("Novice", "NOV", "#e86fa3"), ("Intermediate", "INT", "#9a7bf2"),
+LEVELS = [("Newcomer", "NEW", "#c0623a"), ("Novice", "NOV", "#e86fa3"), ("Intermediate", "INT", "#9a7bf2"),
           ("Advanced", "ADV", "#3fb96b"), ("All-Stars", "ALS", "#3d8bfd"), ("Champions", "CHMP", "#e0a526")]
 LEVEL = {name: (abbr, colour) for name, abbr, colour in LEVELS}
 # WSDC's other divisions, for their pills
@@ -832,9 +843,13 @@ def competition_entries(rows, extra_key=None):
         rs = sorted(rs, key=lambda x: DANCED_ORDER.get(x["round"], 9))
         last = rs[-1]
         final = next((x for x in rs if x["round"] == "final"), None)
-        # the whole division's size: its largest round (the first danced, usually) --
+        # the whole division's size: WSDC's own count of entrants in the role where the competitions
+        # dataset has it ([211]), else its largest scraped round (the first danced, usually) --
         # a final place reads against everyone who entered, "4 of 60", not the final's 15
-        size = max([x["total_competitors"] for x in rs if x["total_competitors"]] or [None])
+        info = COMP_INFO.get(competition_key(last))
+        role_info = (info or {}).get("roles", {}).get(last["role"]) or {}
+        size = role_info.get("entrants") or max([x["total_competitors"] for x in rs if x["total_competitors"]] or [None])
+        tier = role_info.get("tier")
         if final:
             place = final["_place"] or final["wsdc_place"] or ""
             result = "%s of %s" % (place, size) if place and size else place
@@ -860,7 +875,7 @@ def competition_entries(rows, extra_key=None):
             "rounds": [((x["round"] or "?").capitalize(),
                         (x["_place"] or x["wsdc_place"] or "") if x["round"] == "final" else (x["callback"] or "–"))
                        for x in rs],
-            "result": result, "points": (final or last)["points"],
+            "result": result, "tier": tier, "points": (final or last)["points"],
             "partner": next(((x["partner_identity"], x["partner_name"]) for x in [final or last] if x["partner_name"]), None),
             "pages": [(" · ".join(letters), u) for letters, u in pages],
             "notes": "; ".join(OrderedDict.fromkeys(n for x in rs for n in (x.get("_notes") or "").split("; ") if n)),
@@ -933,7 +948,7 @@ document.querySelectorAll(".seg-btn").forEach(b => b.addEventListener("click", (
     <td class="wrapcol">{% if e._first %}<a href="{{ url_for('event', id=e.event_edition_id) }}">{{ e.event }}</a>{% endif %}</td>
     <td class="wrapcol">{{ flag_dot(e.flags, scratches=True) }}{{ comp_link(e) }}</td>
     <td>{{ division_pill(e.wsdc_division) }}</td><td>{{ role_tag(e.role, e.proam_side) }}</td>
-    <td class="rounds">{% for label, v in e.rounds %}<div><span class="muted">{{ label }}:</span> {{ v }}</div>{% endfor %}</td><td class="nowrap">{{ e.result }}</td>
+    <td class="rounds">{% for label, v in e.rounds %}<div><span class="muted">{{ label }}:</span> {{ v }}</div>{% endfor %}</td><td class="nowrap">{{ e.result }}{% if e.tier %} {{ tier_pill(e.tier) }}{% endif %}</td>
     {% if any_pts %}<td class="num">{{ e.points if e.points is not none else "" }}</td>{% endif %}
     <td>{% if e.partner %}{{ dancer_link(e.partner[0], e.partner[1]) }}{% endif %}</td>
     <td>{{ source_links(e) }}</td>
@@ -951,7 +966,7 @@ document.querySelectorAll(".seg-btn").forEach(b => b.addEventListener("click", (
     <td>{{ e.date }}</td>
     <td><a href="{{ url_for('event', id=e.event_edition_id) }}">{{ e.event }}</a></td>
     <td class="wrapcol">{{ flag_dot(e.flags, scratches=True) }}{{ comp_link(e, e.first.identity) }}{% if e.wsdc_division %} {{ division_pill(e.wsdc_division) }}{% endif %}</td>
-    <td>{{ role_tag(e.role, e.proam_side) }}</td><td class="rounds">{% for label, v in e.rounds %}<div><span class="muted">{{ label }}:</span> {{ v }}</div>{% endfor %}</td><td class="nowrap">{{ e.result }}</td>
+    <td>{{ role_tag(e.role, e.proam_side) }}</td><td class="rounds">{% for label, v in e.rounds %}<div><span class="muted">{{ label }}:</span> {{ v }}</div>{% endfor %}</td><td class="nowrap">{{ e.result }}{% if e.tier %} {{ tier_pill(e.tier) }}{% endif %}</td>
     <td>{{ e.first.competitor_name or "" }}</td>
     <td>{{ dancer_link(e.first.identity, identity_name(e.first.identity)) }}</td>
     <td class="notes">{{ e.reasons }}</td>
@@ -1032,6 +1047,29 @@ if COMPETITIONS_PATH:
             WSDC_COMP[(eid_, wsdc_division_)] = cid
 else:
     print("  (no competitions found -- each scraped division shows as its own competition)")
+# each competition's numbers by role (entrants, finalists, tier, points, rounds; how each was settled), from
+# the competitions dataset ([211]): WSDC's own counts where it has them
+COMP_INFO, COMPS_BY_EDITION = {}, {}  # competition id -> {...}; edition -> [competition ids]
+if COMPETITIONS_PATH:
+    res = duckdb.sql("SELECT * FROM %s" % read_sql(COMPETITIONS_PATH))
+    _cols = res.columns
+    for _r in res.fetchall():
+        _r = dict(zip(_cols, _r))
+        info = COMP_INFO.get(_r["competition_id"])
+        if info is None:
+            info = COMP_INFO[_r["competition_id"]] = {
+                "id": _r["competition_id"], "edition": _r["event_edition_id"], "name": _r["competition"],
+                "wsdc_division": _r["wsdc_division"], "type": _r["competition_type"], "bucket": _r["competition_bucket"],
+                "pointed": _r["wsdc_pointed"], "source": _r["source"], "rounds": list(_r["rounds"] or []), "roles": {}}
+            COMPS_BY_EDITION.setdefault(_r["event_edition_id"], []).append(_r["competition_id"])
+        try:
+            how = json.loads(_r["row_info"] or "{}")
+        except ValueError:
+            how = {}
+        info["roles"][_r["role"]] = {"entrants": _r["entrants"], "finalists": _r["finalists"], "tier": _r["tier"],
+                                     "points": _r["points_total"], "how": how}
+        if str(how.get("rounds", {}).get("source", "")).startswith("results_form"):
+            info["rounds_from_form"] = True
 
 
 def competition_key(c, eid=None):
@@ -1094,6 +1132,117 @@ def competition_groups(eid):
     return groups
 
 
+def edition_dates(e):
+    """"12–15 Mar 2026", "28 Feb – 2 Mar 2026", or "March 2026" where only the month is known."""
+    d0, d1 = e.get("start_date"), e.get("end_date")
+    if not d0:
+        return ""
+    if e.get("date_precision") != "day":
+        return d0.strftime("%B %Y")
+    if not d1 or d1 == d0:
+        return "%d %s" % (d0.day, d0.strftime("%b %Y"))
+    if (d0.year, d0.month) == (d1.year, d1.month):
+        return "%d–%d %s" % (d0.day, d1.day, d1.strftime("%b %Y"))
+    if d0.year == d1.year:
+        return "%d %s – %d %s" % (d0.day, d0.strftime("%b"), d1.day, d1.strftime("%b %Y"))
+    return "%d %s – %d %s" % (d0.day, d0.strftime("%b %Y"), d1.day, d1.strftime("%b %Y"))
+
+
+def edition_header(eid):
+    """Where and when an edition ran, from event_editions ([194]-[202]): dates, place, venue, hotel,
+    website, a map link, and its series. None without the Event Editions dataset."""
+    e = EDITION_INFO.get(eid)
+    if not e:
+        return None
+    place = ", ".join(x for x in (e.get("city"), e.get("region"), e.get("country")) if x)
+    lat, lon = e.get("latitude"), e.get("longitude")
+    series = e.get("event_series_id")
+    return {"dates": edition_dates(e), "place": place, "venue": e.get("venue_name"),
+            "venue_address": e.get("venue_address"), "hotel": e.get("accommodation_hotel"), "url": e.get("url"),
+            "map": ("https://www.openstreetmap.org/?mlat=%.5f&mlon=%.5f#map=%d/%.5f/%.5f"
+                    % (lat, lon, 15 if e.get("coordinates_precision") == "venue" else 11, lat, lon)) if lat and lon else None,
+            "map_precision": e.get("coordinates_precision"),
+            "series": series if series and len(SERIES.get(series, ())) > 1 else None,
+            "series_name": e.get("event_series_name"), "status": e.get("edition_status")}
+
+
+# tiers: yellow (Tier 1, smallest) to deep red (Tier 6), as in Analysis/Colour Guidelines.md
+TIER_COLOUR = {1: "#c9b425", 2: "#32b36e", 3: "#029791", 4: "#0d76ad", 5: "#693cab", 6: "#8a0314"}
+
+
+def tier_pill(tier):
+    """A tier as a coloured pill ("T4"), in the committee's tier colours."""
+    from markupsafe import Markup
+    if not tier:
+        return ""
+    return Markup('<span class="chip tier-chip" style="--c: %s" title="Tier %d">T%d</span>') % (
+        TIER_COLOUR.get(tier, "#8b93a7"), tier, tier)
+
+
+def entrants_cell(st):
+    """A competition's entrants by role, each with its tier: "15 T2 / 19 T2", leaders then followers in the role colours;
+    "12 couples T1" for a couples contest; "" without numbers."""
+    from markupsafe import Markup
+    if not st:
+        return ""
+    if st["couples"]:
+        return Markup('%s %s') % (st["entrants"], tier_pill(st["lead_tier"] or st["follow_tier"])) if st["entrants"] else ""
+    parts = []
+    for letter, cls, n, t in (("L", "lead", st["lead"], st["lead_tier"]), ("F", "follow", st["follow"], st["follow_tier"])):
+        if n is not None:  # the role colour says which role it is
+            parts.append(Markup('<span class="role-%s" title="%ss">%s</span>%s') % (
+                cls, "leader" if letter == "L" else "follower", n, Markup("&nbsp;") + tier_pill(t) if t else ""))
+    if not parts and st["entrants"]:
+        return st["entrants"]
+    return Markup(' <span class="muted">/</span> ').join(parts)
+
+
+def _pair(lead, follow, fmt="%s"):
+    """A per-role pair as one text: "43 / 54", or one value where the roles agree or only one is known."""
+    vals = [v for v in (lead, follow) if v is not None]
+    if not vals:
+        return ""
+    if len(vals) == 1 or lead == follow:
+        return fmt % vals[0]
+    return "%s / %s" % (fmt % lead, fmt % follow)
+
+
+def comp_summary(cid):
+    """A competition's numbers for display, from the competitions dataset: entrants and tiers by role,
+    finals couples, points, the rounds held, whether the counts are WSDC's own, and where our scrape
+    disagrees with them. None if the dataset doesn't have it."""
+    info = COMP_INFO.get(cid)
+    if not info:
+        return None
+    roles = info["roles"]
+    lead, follow = roles.get("leader", {}), roles.get("follower", {})
+    one = roles.get(None) or roles.get("switch") or {}
+    couples = info["type"] in ("Strictly", "Routine / Classic / Showcase") or (
+        lead.get("entrants") is not None and lead.get("entrants") == follow.get("entrants")
+        and info["type"] != "Jack & Jill")
+    wsdc_count = any(r["how"].get("entrants", {}).get("source") in ("wsdc_backup", "results_form") for r in roles.values())
+    differs = []
+    for role, r in sorted(roles.items(), key=lambda kv: kv[0] or ""):
+        scraped = r["how"].get("entrants", {}).get("scraped")
+        src = r["how"].get("entrants", {}).get("source")
+        if scraped is not None and src in ("wsdc_backup", "results_form") and r["entrants"]:
+            if abs(scraped - r["entrants"]) > max(2, 0.1 * r["entrants"]):
+                differs.append("%ss: the page's largest round has %d, WSDC counted %d" % (role, scraped, r["entrants"]))
+    finals = max([r["finalists"] for r in roles.values() if r.get("finalists")] or [None])
+    if couples:
+        entrants = "%s couples" % (lead.get("entrants") or follow.get("entrants") or one.get("entrants")) \
+            if (lead.get("entrants") or follow.get("entrants") or one.get("entrants")) else ""
+    else:
+        entrants = _pair(lead.get("entrants"), follow.get("entrants")) or (str(one["entrants"]) if one.get("entrants") else "")
+    return {"entrants": entrants, "lead": lead.get("entrants"), "follow": follow.get("entrants"),
+            "lead_tier": lead.get("tier"), "follow_tier": follow.get("tier"), "couples": couples,
+            "tier": _pair(lead.get("tier"), follow.get("tier"), "T%s"), "finals": finals,
+            "points": sum(r["points"] or 0 for r in roles.values()) or None, "rounds": info["rounds"],
+            "rounds_from_form": info.get("rounds_from_form", False), "wsdc_count": wsdc_count, "differs": differs,
+            "pointed": info["pointed"], "name": info["name"], "wsdc_division": info["wsdc_division"],
+            "bucket": info["bucket"], "id": cid}
+
+
 def wsdc_homes(eid):
     """wsdc_division -> (source, division) of the scraped final page at this
     event that WSDC's unmatched records for that division are shown on: the
@@ -1108,6 +1257,123 @@ def wsdc_homes(eid):
     return homes
 
 
+LADDER_NAMES = [name for name, _, _ in LEVELS]
+STATUS_LABEL = {"occurred": "", "cancelled": "cancelled", "hiatus": "on hiatus", "scheduled": "scheduled",
+                "no_results": "no results published", "unconfirmed": "unconfirmed"}
+
+
+def series_chart(rows):
+    """Inline SVG: WSDC entries per ladder division at each edition, one line per division, each line's
+    last value labelled at its end. rows: [{"date", "entries": {division: n}}], oldest first."""
+    from markupsafe import Markup, escape
+    pts = [(r["date"], d, n) for r in rows for d, n in r["entries"].items() if n]
+    if len({p[0] for p in pts}) < 2:
+        return Markup("")
+    W, H, L, R, T, B = 1160, 300, 44, 130, 16, 30
+    d0, d1 = min(p[0] for p in pts), max(p[0] for p in pts)
+    span = max((d1 - d0).days, 1)
+    top, step = _nice_max(max(p[2] for p in pts))
+    x = lambda d: L + (W - L - R) * (d - d0).days / span
+    y = lambda v: T + (H - T - B) * (1 - v / top)
+    out = ['<svg class="chart" viewBox="0 0 %d %d" role="img" aria-label="entries per division by edition">' % (W, H)]
+    for v in range(0, top + 1, step):
+        out.append('<line class="grid" x1="%d" x2="%d" y1="%.1f" y2="%.1f"/>' % (L, W - R, y(v), y(v)))
+        out.append('<text class="axis" x="%d" y="%.1f" text-anchor="end">%d</text>' % (L - 8, y(v) + 4, v))
+    # each edition's year under its own point (an October edition sits under its own year, not the next)
+    dates = sorted({p[0] for p in pts})
+    every = max(1, -(-len(dates) // 12))
+    for d in dates[::every]:
+        out.append('<text class="axis" x="%.1f" y="%d" text-anchor="middle">%s</text>' % (x(d), H - 8, d.year))
+    ends = []
+    for level in LADDER_NAMES:
+        ps = [(r["date"], r["entries"][level]) for r in rows if r["entries"].get(level)]
+        if not ps:
+            continue
+        colour = LEVEL[level][1]
+        if len(ps) > 1:
+            out.append('<polyline fill="none" stroke="%s" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="%s"/>'
+                       % (colour, " ".join("%.1f,%.1f" % (x(d), y(n)) for d, n in ps)))
+        for d, n in ps:
+            out.append('<circle cx="%.1f" cy="%.1f" r="3.5" fill="var(--surface)" stroke="%s" stroke-width="2.5">'
+                       '<title>%s · %s · %d entries</title></circle>' % (x(d), y(n), colour, escape(level), escape(_month(d)), n))
+        ends.append([y(ps[-1][1]), x(ps[-1][0]), level, ps[-1][1]])
+    # end labels, nudged apart where lines end close together
+    ends.sort()
+    for i in range(1, len(ends)):
+        ends[i][0] = max(ends[i][0], ends[i - 1][0] + 14)
+    for yy, xx, level, n in ends:
+        out.append('<text class="axis end-label" x="%.1f" y="%.1f">%s %d</text>' % (xx + 8, yy + 4, escape(level), n))
+    out.append("</svg>")
+    return Markup("".join(out))
+
+
+@app.route("/series")
+def series():
+    """An event across its editions (event_editions' series, [194]): where and when each ran, what
+    happened to it, and how big its WSDC divisions were (WSDC's own counts, competitions [211])."""
+    sid = request.args.get("id", "").strip()
+    eds = sorted(SERIES.get(sid, []), key=lambda e: e.get("start_date") or datetime.date.min)
+    if not eds:
+        return render_page(None, body="<p>No event series %s.</p>" % sid)
+    rows = []
+    for e in eds:
+        eid = e["event_edition_id"]
+        entries = {}
+        for cid in COMPS_BY_EDITION.get(eid, []):
+            info = COMP_INFO[cid]
+            if info["pointed"] and info["wsdc_division"] in LADDER_NAMES:
+                n = sum(r["entrants"] or 0 for role, r in info["roles"].items()
+                        if role in ("leader", "follower") and r["how"].get("entrants", {}).get("source")
+                        in ("wsdc_backup", "results_form"))
+                if n:
+                    entries[info["wsdc_division"]] = entries.get(info["wsdc_division"], 0) + n
+        rows.append({"id": eid, "name": e.get("event_edition_name") or eid, "date": e.get("start_date"),
+                     "dates": edition_dates(e), "place": ", ".join(x for x in (e.get("city"), e.get("country")) if x),
+                     "venue": e.get("venue_name"), "status": STATUS_LABEL.get(e.get("edition_status"), e.get("edition_status") or ""),
+                     "linked": eid in EVENTS_BY_ID, "entries": entries, "total": sum(entries.values()) or None})
+    held = [r for r in rows if not r["status"]]
+    biggest = max((r for r in rows if r["total"]), key=lambda r: r["total"], default=None)
+    places = list(OrderedDict.fromkeys(r["place"] for r in held if r["place"]))
+    site = next((e.get("url") for e in reversed(eds) if e.get("url")), None)
+    summary = {"name": eds[-1].get("event_series_name") or rows[-1]["name"], "held": len(held), "listed": len(rows),
+               "url": (site if "://" in site else "https://" + site) if site else None,
+               "years": "%s – %s" % (held[0]["date"].year, held[-1]["date"].year) if held and held[0]["date"] else "",
+               "places": places, "biggest": biggest}
+    chart = series_chart([r for r in rows if r["entries"] and r["date"]])
+    return render_page(summary["name"], SERIES_BODY, s=summary, rows=list(reversed(rows)), chart=chart,
+                       divisions=[d for d in LADDER_NAMES if any(d in r["entries"] for r in rows)])
+
+
+SERIES_BODY = """
+<section class="page-head">
+  <div class="eyebrow">Event, every edition</div>
+  <div class="title-row"><h1>{{ s.name }}</h1>
+    {% if s.url %}<a class="btn btn-sm" href="{{ s.url }}" target="_blank" rel="noopener">Event website &#8599;</a>{% endif %}</div>
+  <div class="profile-sub">
+    <span class="pill">{{ s.held }} edition{{ '' if s.held == 1 else 's' }} held{% if s.years %}, {{ s.years }}{% endif %}</span>
+    {% if s.listed > s.held %}<span class="muted">{{ s.listed - s.held }} more cancelled, scheduled or without results</span>{% endif %}
+    {% if s.places %}<span>{{ s.places[:4]|join(" · ") }}{% if s.places|length > 4 %} <span class="muted">+{{ s.places|length - 4 }} more</span>{% endif %}</span>{% endif %}
+    {% if s.biggest %}<span><span class="foot-l">Largest</span>{{ s.biggest.dates or s.biggest.name }}: {{ s.biggest.total }} entries</span>{% endif %}
+  </div>
+</section>
+{% if chart %}<div class="card chart-card"><div class="chart-title"><span>WSDC entries per division, by edition</span><span>leaders + followers</span></div>{{ chart }}</div>{% endif %}
+<table>
+  <tr><th>Dates</th><th>Edition</th><th>Place</th><th>Venue</th>
+      {% for d in divisions %}<th class="num">{{ d }}</th>{% endfor %}<th class="num" title="WSDC's recorded entries in its ladder divisions, leaders and followers">Entries</th></tr>
+  {% for r in rows %}
+  <tr>
+    <td class="nowrap">{{ r.dates }}</td>
+    <td class="wrapcol">{% if r.linked %}<a href="{{ url_for('event', id=r.id) }}">{{ r.name }}</a>{% else %}{{ r.name }}{% endif %}{% if r.status %} <span class="pill pill-muted">{{ r.status }}</span>{% endif %}</td>
+    <td>{{ r.place }}</td><td class="wrapcol">{{ r.venue or "" }}</td>
+    {% for d in divisions %}<td class="num">{{ r.entries.get(d, "") }}</td>{% endfor %}
+    <td class="num"><b>{{ r.total or "" }}</b></td>
+  </tr>
+  {% endfor %}
+</table>
+<p class="meta">Entries are WSDC's own counts (from 2011): one dancer in one division and role. A dancer in two divisions counts twice.</p>
+"""
+
+
 @app.route("/event")
 def event():
     eid = request.args.get("id", "").strip()
@@ -1115,31 +1381,60 @@ def event():
     if not ev:
         return render_page(None, body="<p>No event edition %s.</p>" % eid)
     comps = order_competitions(competition_groups(eid))
-    series = lambda e: e["id"].split(":")[1] if e["id"].startswith("wsdc:") else None  # the WSDC event id
-    others = [e for e in EVENTS if e["id"] != eid and (
-        (series(ev) and series(e) == series(ev)) or
-        e["name_lower"].rstrip("0123456789 '") == ev["name_lower"].rstrip("0123456789 '"))]
-    others.sort(key=lambda e: -e["ord"])
+    for c in comps:
+        c["stats"] = comp_summary(c["_key"])
+    # WSDC divisions the competitions dataset has but no results row does (a count or form only) ([211])
+    shown = {c["_key"] for c in comps}
+    for cid in COMPS_BY_EDITION.get(eid, []):
+        st = comp_summary(cid)
+        if cid not in shown and st and st["wsdc_division"]:
+            comps.append({"source": None, "_key": cid, "division": st["name"], "divisions": [],
+                          "wsdc_division": st["wsdc_division"], "bucket": st["bucket"], "rounds": st["rounds"],
+                          "flags": [], "source_url": None, "stats": st, "no_results": True, "_stripe": False})
     # its judges: the WSDC results form's panel (with rounds and the chief judge), else the names its
     # scoresheets give ([207]); each linked where it has a WSDC id
     panel = PANELS.get(eid, [])
     chief = CHIEFS.get(eid)
     sheet = [] if panel else CON.execute("""SELECT judge_name, ANY_VALUE(wscid), SUM(marks) FROM judged
         WHERE event_edition_id = ? GROUP BY 1 ORDER BY 3 DESC, 1""", [eid]).fetchall()
-    return render_page(ev["name"], EVENT_BODY, ev=ev, comps=comps, others=others, panel=panel, chief=chief,
-                       sheet_judges=sheet)
+    return render_page(ev["name"], EVENT_BODY, ev=ev, comps=comps, panel=panel, chief=chief,
+                       sheet_judges=sheet, where=edition_header(eid))
 
 
 EVENT_BODY = """
 <section class="page-head">
   <div class="eyebrow">Event</div>
-  <h1>{{ ev.name }}{{ flag_dot(event_flags.get(ev.id), summary=True) }}</h1>
+  <div class="title-row"><h1>{{ ev.name }}{{ flag_dot(event_flags.get(ev.id), summary=True) }}</h1>
+    {% if where and where.series %}<a class="btn btn-sm" href="{{ url_for('series', id=where.series) }}">Every edition of {{ where.series_name }}</a>{% endif %}</div>
   <div class="profile-sub">
-    {% if ev.date %}<span class="pill">{{ ev.date }}</span>{% endif %}
+    {% if where and where.dates %}<span class="pill">{{ where.dates }}</span>{% elif ev.date %}<span class="pill">{{ ev.date }}</span>{% endif %}
+    {% if where and where.place %}<span>{{ where.place }}</span>{% endif %}
     {% for src in ev.sources.split(", ") %}<span class="pill pill-muted">{{ src }}</span>{% endfor %}
     <span>{{ comps|length }} competition{{ '' if comps|length == 1 else 's' }}</span>
   </div>
-  {% if others %}<div class="editions"><span class="foot-l">Other editions</span>{% for o in others %}<a class="chip-link" href="{{ url_for('event', id=o.id) }}">{{ o.date or o.name }}</a>{% endfor %}</div>{% endif %}
+  {% if where and (where.venue or where.hotel or where.map) %}<div class="profile-sub where">
+    {% if where.venue %}<span><span class="foot-l">Venue</span>{{ where.venue }}{% if where.venue_address %}<span class="muted"> · {{ where.venue_address }}</span>{% endif %}</span>{% endif %}
+    {% if where.hotel and where.hotel != where.venue %}<span><span class="foot-l">Hotel</span>{{ where.hotel }}</span>{% endif %}
+    {% if where.map %}<a class="btn btn-sm" href="{{ where.map }}" target="_blank" rel="noopener" title="{{ 'the venue' if where.map_precision == 'venue' else 'the city only' }}">Map &#8599;</a>{% endif %}
+  </div>{% endif %}
+</section>
+<table>
+  <tr><th>Division</th><th>WSDC division</th><th>Rounds</th>
+      <th title="leaders (L) and followers (F), each with the tier WSDC scored it in; WSDC's own count for WSDC divisions, else the page's largest round">Entrants</th>
+      <th class="num" title="couples in the final">Final</th><th>Source</th></tr>
+  {% for c in comps %}
+  <tr class="{{ 'stripe' if c._stripe else '' }}">
+    <td>{% if c.no_results %}{{ c.division }}{% else %}<a href="{{ url_for('competition', event=ev.id, source=c.source, division=c.divisions) }}"
+           {% if c.divisions|length > 1 %}title="{{ c.divisions|join('&#10;') }}"{% endif %}>{{ c.division }}</a>{% endif %}{{ flag_dot(c.flags, summary=True) }}</td>
+    <td>{{ c.wsdc_division or "" }}</td><td>{{ c.rounds|join(", ") }}</td>
+    {% set st = c.stats %}
+    <td class="nowrap">{% if st and st.entrants %}<span title="{{ "WSDC's count" if st.wsdc_count else "the page's largest round" }}">{{ entrants_cell(st) }}</span>{% endif %}</td>
+    <td class="num">{{ st.finals if st and st.finals else "" }}</td>
+    <td><div class="src">{% if c.no_results %}<span class="muted" title="WSDC records this division, but no results for it are in the data">WSDC count only</span>{% else %}<span class="muted">{{ c.source }}</span>{% if c.source_url %}<a class="btn btn-sm" href="{{ c.source_url }}" target="_blank" rel="noopener">Source page &#8599;</a>{% endif %}{% endif %}</div></td>
+  </tr>
+  {% endfor %}
+</table>
+<section class="judges-below">
   {% if panel %}<div class="editions"><span class="foot-l" title="from the event's WSDC results form">Judges</span>
     {% if chief %}<span class="chip-link judge-chip"><b>Chief</b>&nbsp;{{ judge_link(chief[0], {chief[0]: chief[1]}) }}</span>{% endif %}
     {% for n, w, rd in panel %}{% if not chief or n != chief[0] %}<span class="chip-link judge-chip">{{ judge_link(n, {n: w}) }}{% if rd %}<span class="muted">&nbsp;{{ rd }}</span>{% endif %}</span>{% endif %}{% endfor %}
@@ -1147,17 +1442,6 @@ EVENT_BODY = """
   {% elif sheet_judges %}<div class="editions"><span class="foot-l" title="named on the event's scoresheets">Judges</span>
     {% for n, w, m in sheet_judges %}<span class="chip-link judge-chip">{{ judge_link(n, {n: w}) }}</span>{% endfor %}</div>{% endif %}
 </section>
-<table>
-  <tr><th>Division</th><th>WSDC division</th><th>Rounds</th><th>Source</th></tr>
-  {% for c in comps %}
-  <tr class="{{ 'stripe' if c._stripe else '' }}">
-    <td><a href="{{ url_for('competition', event=ev.id, source=c.source, division=c.divisions) }}"
-           {% if c.divisions|length > 1 %}title="{{ c.divisions|join('&#10;') }}"{% endif %}>{{ c.division }}</a>{{ flag_dot(c.flags, summary=True) }}</td>
-    <td>{{ c.wsdc_division or "" }}</td><td>{{ c.rounds|join(", ") }}</td>
-    <td><div class="src"><span class="muted">{{ c.source }}</span>{% if c.source_url %}<a class="btn btn-sm" href="{{ c.source_url }}" target="_blank" rel="noopener">Source page &#8599;</a>{% endif %}</div></td>
-  </tr>
-  {% endfor %}
-</table>
 """
 
 # ------------------------------------------------------------- competition
@@ -1323,12 +1607,35 @@ def competition():
                 rnd["wsdc_only"] = only
                 rnd["notes"].append("%d WSDC record%s unmatched to results (listed below the table)"
                                     % (len(only), "" if len(only) == 1 else "s"))
+    for rnd in rounds:
+        rnd["judge_tips"] = {}
+        for name, *sums in CON.execute("""
+                SELECT judge_name, SUM(pairs), SUM(agreed), SUM(rel_x_pairs), SUM(panel_x_pairs)
+                FROM alignment_by_name
+                WHERE event_edition_id = ? AND source = ? AND round = ? AND division IN (%s)
+                GROUP BY 1""" % ", ".join("?" * len(divisions)), [eid, source, rnd["name"]] + list(divisions)).fetchall():
+            sc = alignment_score(*sums)
+            if sc:
+                rnd["judge_tips"][name] = "Alignment with the panel this round: %s (%s%.2f) -- ordered %d of %d pairs as the other judges did" % (
+                    ("%.2f" % sc["raw"]).lstrip("0") if sc["raw"] < 1 else "1.00", "+" if sc["rel"] >= 0 else "\u2212",
+                    abs(sc["rel"]), sc["agreed"], sc["pairs"])
     urls = {u for rnd in rounds for _, u in rnd["pages"]}
     url = next(iter(urls)) if len(urls) == 1 else None  # one page for every round: linked once, at the top
-    flags = group["flags"] if group else []
+    flags = list(group["flags"]) if group else []
     pointed = bool(group and group["bucket"] in ("wsdc_pointed_leveled", "wsdc_pointed_other"))  # points only where WSDC awards them
+    # the competition's own numbers (competitions dataset, [211]): WSDC's counts, tiers, final, points, and the
+    # rounds the results form says were held; a dot where the scraped field differs from WSDC's count
+    stats = comp_summary(group["_key"]) if group else None
+    not_scraped = []
+    if stats:
+        if stats["differs"]:
+            flags.append("doubt|The scraped field differs from WSDC's count|" + "\n".join(stats["differs"]))
+        if stats["rounds_from_form"]:
+            have = {r["name"] for r in rounds}
+            not_scraped = [r for r in stats["rounds"] if r not in have]
     return render_page(division, COMPETITION_BODY, ev=ev, comp_source=source, division=division, dancer=dancer,
-                       rounds=rounds, wsdc=wsdc, pointed=pointed, flags=flags, wsdc_division=wsdc_division, source_url=url)
+                       rounds=rounds, wsdc=wsdc, pointed=pointed, flags=flags, wsdc_division=wsdc_division, source_url=url,
+                       stats=stats, not_scraped=not_scraped)
 
 
 COMPETITION_BODY = """
@@ -1341,6 +1648,13 @@ COMPETITION_BODY = """
     {% if ev.date %}<span>{{ ev.date }}</span>{% endif %}
     {% if source_url %}<a class="btn" href="{{ source_url }}" target="_blank" rel="noopener">Source page &#8599;</a>{% endif %}
   </div>
+  {% if stats and (stats.entrants or stats.tier or stats.finals) %}<div class="profile-sub comp-facts">
+    {% if stats.entrants %}<span><span class="foot-l">{{ "WSDC's count" if stats.wsdc_count else "Entrants" }}</span>{% if stats.lead is not none and stats.follow is not none and stats.lead != stats.follow %}{{ stats.lead }} leaders, {{ stats.follow }} followers{% else %}{{ stats.entrants }}{% endif %}</span>{% endif %}
+    {% if stats.lead_tier or stats.follow_tier %}<span><span class="foot-l">Tier</span>{% if stats.couples or stats.lead_tier == stats.follow_tier or not (stats.lead_tier and stats.follow_tier) %}{{ tier_pill(stats.lead_tier or stats.follow_tier) }}{% else %}<span class="role-lead">L</span>&nbsp;{{ tier_pill(stats.lead_tier) }} <span class="role-follow">F</span>&nbsp;{{ tier_pill(stats.follow_tier) }}{% endif %}</span>{% endif %}
+    {% if stats.finals %}<span><span class="foot-l">Final</span>{{ stats.finals }} couples</span>{% endif %}
+    {% if stats.points %}<span><span class="foot-l">Points</span>{{ stats.points }} awarded</span>{% endif %}
+    {% if stats.rounds %}<span><span class="foot-l">{{ "Format (results form)" if stats.rounds_from_form else "Rounds" }}</span>{% for r in stats.rounds %}{{ " · " if not loop.first }}{% if r in not_scraped %}<span class="muted" title="held, by the event's WSDC results form, but not in our scraped results">{{ r }} (not scraped)</span>{% else %}{{ r }}{% endif %}{% endfor %}</span>{% endif %}
+  </div>{% endif %}
 </section>
 {% for rnd in rounds %}
   <h3>{{ rnd.name }} <small class="meta">&middot; {{ rnd.counts }} &middot; {{ rnd.with_marks }} with marks
@@ -1353,7 +1667,7 @@ COMPETITION_BODY = """
     <tr>{% if rnd.odd_roles %}<th>Role</th>{% endif %}<th>Place</th><th>Of</th>{% if not final %}<th>Callback</th>{% endif %}
         {% for side in rnd.sides %}<th class="{{ role_class(side) }}">{{ side }}</th>{% if pts %}<th class="{{ role_class(side) }}">Points</th>{% endif %}{% endfor %}
         {% if rnd.proam %}<th>Pro-Am side</th>{% endif %}
-        {% for j in rnd.judges %}<th class="judge{{ ' jstart' if loop.first }}" title="{{ j }}">{{ judge_link(j, rnd.judge_ids) }}</th>{% endfor %}</tr>
+        {% for j in rnd.judges %}<th class="judge{{ ' jstart' if loop.first }}" title="{{ j }}{% if rnd.judge_tips.get(j) %}&#10;{{ rnd.judge_tips[j] }}{% endif %}">{{ judge_link(j, rnd.judge_ids, rnd.judge_tips.get(j)) }}</th>{% endfor %}</tr>
     {% for c in rnd.couples %}
     <tr class="{{ 'hl' if dancer and ((c.lead and c.lead.identity == dancer) or (c.follow and c.follow.identity == dancer)) }}">
       {% if rnd.odd_roles %}<td>{{ role_tag(c.role) }}</td>{% endif %}
@@ -1380,7 +1694,7 @@ COMPETITION_BODY = """
     <tr>{% if not g.role %}<th>Role</th>{% endif %}<th>Place</th><th>Of</th>{% if not final %}<th>Callback</th>{% endif %}
         <th>Competitor</th>{% if partners %}<th>Partner</th>{% endif %}
         {% if pts %}<th>Points</th>{% endif %}{% if rnd.proam %}<th>Pro-Am side</th>{% endif %}
-        {% for j in g.judges %}<th class="judge{{ ' jstart' if loop.first }}" title="{{ j }}">{{ judge_link(j, rnd.judge_ids) }}</th>{% endfor %}</tr>
+        {% for j in g.judges %}<th class="judge{{ ' jstart' if loop.first }}" title="{{ j }}{% if rnd.judge_tips.get(j) %}&#10;{{ rnd.judge_tips[j] }}{% endif %}">{{ judge_link(j, rnd.judge_ids, rnd.judge_tips.get(j)) }}</th>{% endfor %}</tr>
     {% for r in g.rows %}
     <tr class="{{ 'hl' if dancer and r.identity == dancer }}">
       {% if not g.role %}<td>{{ role_tag(r.role, r.proam_side) }}</td>{% endif %}
@@ -1407,13 +1721,6 @@ COMPETITION_BODY = """
     {% endfor %}
   </table>
   {% endif %}
-  <details><summary>Full rows from results ({{ rnd.rows|length }})</summary>
-    <details class="nested"><summary>SQL</summary><pre>{{ rnd.sql }}</pre></details>
-    <div class="wide"><table>
-      <tr>{% for col in rnd.cols %}<th>{{ col }}</th>{% endfor %}</tr>
-      {% for r in rnd.rows %}<tr>{% for v in r._full %}<td>{{ "" if v is none else v }}</td>{% endfor %}</tr>{% endfor %}
-    </table></div>
-  </details>
 {% endfor %}
 {% if wsdc %}
   <h3>WSDC's record: {{ wsdc_division }} final</h3>
@@ -1568,6 +1875,17 @@ LAYOUT = """
   td.judged .chip { margin: 0 2px 4px 0; }
   .judged-list summary { cursor: pointer; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
   .judged-list div { font-size: 12.5px; line-height: 1.6; }
+  .where { margin-top: 6px; }
+  .where .foot-l, .comp-facts .foot-l { margin-right: 5px; }
+  .comp-facts { margin-top: 8px; gap: 6px 18px; }
+  .title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+  .title-row h1 { margin-right: 2px; }
+  .judges-below { margin-top: 18px; }
+  .role-lead { color: var(--lead); font-weight: 600; }
+  .role-follow { color: var(--follow); font-weight: 600; }
+  .chip.tier-chip { padding: 1px 7px; font-size: 11.5px; }
+  svg.chart .end-label { font-size: 12px; }
+  .chart-card { margin-bottom: 18px; }
   /* judge alignment ([210]): diverging, blue above the other judges, orange below, grey about level */
   .align { display: inline-block; padding: 0 6px; border-radius: 6px; font-size: 12px; line-height: 1.6;
            font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text);
@@ -1604,7 +1922,6 @@ LAYOUT = """
   .wide th { position: static; }
   details { margin-bottom: 14px; font-size: 13px; }
   details > summary { cursor: pointer; color: var(--muted); }
-  details.nested { margin: 8px 0 10px 14px; }  /* the SQL, inside "Full rows from results", above its table */
   details.section { font-size: 14px; }
   pre { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 12px; overflow-x: auto; font-size: 12px; }
 
@@ -1822,15 +2139,15 @@ LAYOUT = """
 """
 
 
-def judge_link(name, ids):
+def judge_link(name, ids, tip=None):
     """A judge's name as the scoresheet or form writes it, linked to their page's Judging section
-    where the name has a WSDC id ([207])."""
+    where the name has a WSDC id ([207]). `tip`: more for the hover (their alignment in the round)."""
     from markupsafe import Markup, escape
     w = (ids or {}).get(name)
     if not w:
-        return escape(name)
+        return Markup('<span title="%s">%s</span>') % ("%s\n%s" % (name, tip), name) if tip else escape(name)
     return Markup('<a href="%s" title="%s">%s</a>') % (url_for("dancer", id=w, _anchor="judging"),
-                                                    "%s · WSDC %s" % (WSDC_NAME.get(w, name), w), name)
+                                                    "%s · WSDC %s%s" % (WSDC_NAME.get(w, name), w, "\n" + tip if tip else ""), name)
 
 
 def dancer_link(identity, name):
@@ -2025,7 +2342,8 @@ def render_page(title, body_template=None, body=None, **ctx):
         body = render_template_string(body_template, dancer_link=dancer_link, role_tag=role_tag,
                                       role_class=role_class, identity_name=identity_name, unresolved=unresolved,
                                       division_pill=division_pill, flag_dot=flag_dot, event_flags=EVENT_FLAGS,
-                                      judge_link=judge_link, alignment_chip=alignment_chip, **ctx)
+                                      judge_link=judge_link, alignment_chip=alignment_chip, tier_pill=tier_pill,
+                                      entrants_cell=entrants_cell, **ctx)
     return render_template_string(LAYOUT, title=title, body=body)
 
 

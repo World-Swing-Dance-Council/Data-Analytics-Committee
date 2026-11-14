@@ -6778,3 +6778,63 @@ implies. Overall: 2018 8,630 -> 8,850 (+2.5%), 2019 8,812 -> 9,131 (+3.6%), 2022
 promoted 9.6 / 9.4% in 2018-19 (method 2: 10.1 / 9.7%); the tier bias explains about two-thirds of the
 fall in Novices with a point. Competitor Counts, Promotion Rates, Strengths and Challenges and Division
 Progression's prose updated.
+
+**[215]** 2026-11-14 — **Lookup app: edition and competition details, and an event-series page (Todd's picks).**
+From `event_editions` and `competitions` ([194]-[202], [211]):
+- **Event page:** exact dates ("7-10 Aug 2025", the month alone where only the month is known),
+  city / region / country, venue and its address, the official hotel, the event's website, and a
+  map link (OpenStreetMap; venue-level or city-level, as the coordinates are). Its competition table
+  adds entrants (leaders / followers; "N couples" for couples contests), tier per role and finals
+  couples, marked * where the count is the scrape's rather than WSDC's. WSDC divisions with a count
+  but no results rows are listed too ("WSDC count only").
+- **Competition page:** WSDC's count, tiers, finals couples, points awarded, and the format from the
+  results form, with rounds it held but we didn't scrape marked "(not scraped)"; a grey dot where the
+  scraped field differs from WSDC's count by more than 2 and 10%.
+- **Dancer page:** "4 of 60" uses WSDC's count of entrants in the role (was the largest scraped
+  round, wrong when only the final was scraped), followed by the tier ("· T4").
+- **New: the event series page** (`/series?id=<event_series_id>`, linked from an event as "Every
+  edition of ..."): every edition, held or not (cancelled, scheduled, no results), with dates, place,
+  venue and WSDC's entries per ladder division, and a chart of entries per division by edition.
+Not done (Todd's choice): officials beyond the judges, search by city, an events browse page.
+
+**[216]** 2026-11-14 — **Round formats, Bonnie Cannon Subey, division colours, and lookup-app polish (Todd's requests).**
+- **Rounds: a form's list plus any round the page shows.** 178 division-roles had a results form
+  listing fewer rounds than the scraped page (a January 2026 Advanced division: form "prelim, final",
+  page prelim / semi / final). The danced round is real, so `competitions.rounds` is now the union in
+  danced order; `row_info.rounds` = {source: "results_form + scraped", form, scraped}, and each such
+  case is in `competitions_review` ("form lists fewer rounds than scraped").
+- **Bonnie Jean Cannon Subey (WSDC 6360)** = "Bonnie Subey" = "Bonnie Cannon" (Todd). Added
+  "bonnie cannon subey" (13 rows under a name key) and "bonnie cannon" (her judging name, unmatched at
+  10 event-sources) to `Manual Inputs/confirmed_name_changes.csv` as the same person; the dancer and
+  judge matching both read it. Pipeline rerun from dancer_identity.py.
+- **Division colours: the lookup app's, made the rule** (Todd). Newcomer `#c0623a` (terracotta),
+  Novice `#e86fa3`, Intermediate `#9a7bf2`, Advanced `#3fb96b`, All-Stars `#3d8bfd`, Champions
+  `#e0a526`. Checked with the palette validator: the app's own Newcomer (coral `#f0616d`) failed
+  against Novice even with normal vision (difference 7.3, floor 15); terracotta passes every
+  adjacent-pair check, normal and colour-blind (the old matplotlib palette failed Intermediate /
+  Advanced for red-green readers). Todd chose terracotta. Applied to the app and to every notebook's
+  division colours (generic blues for non-division bars left as they were); Colour Guidelines.md
+  rewritten; notebooks rerun and reports rebuilt.
+- **Lookup app:** the event table's Tier column is gone; Entrants reads "L 15 T2 / F 19 T2", the
+  letters and counts in the lead / follow colours and each tier a pill in the tier colours (also on
+  the competition header and a dancer's results). "Every edition of ..." sits first in the editions
+  row; the event website moved to the series page. Each judge header on a competition page shows,
+  on hover, their alignment with the panel in that round (every judge, matched or not). The "Full
+  rows from results" sections are removed.
+
+**[217]** 2026-11-14 — **Names: notes, stray digits and placeholders taken out of name cells (Todd's request).**
+Results pages sometimes put more than a name in the name cell. `dancer_identity.clean_name()` now
+takes out, for display (`results.competitor_name`, `partner_name`) and for matching:
+- judging notes after the name: "bonnie cannon v-switched roles more than 8 beats", "chloe ourties
+  v(2x) - breakaway";
+- digits glued to a name after 3+ letters ("Daric Lion2", "Ursula Krishtal1",
+  "monika smorag-maksymiak40"; not "R2D2"), a bib prefix ("sv1-pavel katunin"), a WSDC id in brackets
+  ("hayley patton (18203)"), pronouns ("(they/them)");
+- a name, or its last 2+ words, typed twice ("Inga Lisa Axman Sara Inga Lisa Axman Sara", "Pilar Lopez
+  de Luzuriaga Lopez de Luzuriaga").
+`norm_name()` (the matching form) also drops bracketed nicknames and maiden names ("Bor-Kuan (BK)
+Song" -> "bor-kuan song"; a name that is all brackets keeps its contents); display keeps them.
+scoringdance's "(name not provided)" is anonymous, like danceconvention's "*****" (`is_redacted`).
+Team names and couples written in one cell are left alone: they're entries in team and routine
+divisions. Result: rows under name keys 56,755 -> 56,482; 146 more rows matched to a WSDC id; 129
+placeholder rows now anonymous instead of one fake dancer.

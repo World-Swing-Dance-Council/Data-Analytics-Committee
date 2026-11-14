@@ -232,8 +232,48 @@ def is_excluded_division(d):
     return any(t in d for t in EXCLUSION_TERMS)
 
 
+# Results pages sometimes put more than a name in the name cell (DECISIONS.md [217]): a judging note
+# ("bonnie cannon v-switched roles more than 8 beats", "chloe ourties v(2x) - breakaway"), a stray
+# number glued to the name ("Daric Lion2", "monika smorag-maksymiak40"), a bib-style prefix
+# ("sv1-pavel katunin"), a WSDC id in brackets ("hayley patton (18203)"), pronouns, or the whole name
+# twice ("Inga Lisa Axman Sara Inga Lisa Axman Sara").
+NOTE_RE = re.compile(r"\s+v(?:-|\s*\(\d+x\)).*$", re.I)
+PREFIX_RE = re.compile(r"^sv\d+-", re.I)
+GLUED_DIGITS_RE = re.compile(r"(?<=[^\W\d_]{3})\d+\b")  # after 3+ letters: "Lion2", not "R2D2"
+BRACKETED_ID_RE = re.compile(r"\(\s*\d{3,6}\s*\)")
+PRONOUNS_RE = re.compile(r"\(\s*(?:they|she|he|ze|xe)\s*/\s*\w+\s*\)", re.I)
+BRACKETS_RE = re.compile(r"\([^)]*\)?")
+
+
+def clean_name(name):
+    """A name cell with the non-name parts taken out, case kept: the name as results show it."""
+    if name is None:
+        return None
+    s = str(name)
+    s = NOTE_RE.sub("", s)
+    s = PREFIX_RE.sub("", s.strip())
+    s = BRACKETED_ID_RE.sub(" ", s)
+    s = PRONOUNS_RE.sub(" ", s)
+    s = GLUED_DIGITS_RE.sub("", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    # a name, or its last 2+ words, typed twice: keep one ("Pilar Lopez de Luzuriaga Lopez de Luzuriaga")
+    words = s.split(" ")
+    low = [w.lower() for w in words]
+    for k in range(len(words) // 2, 1, -1):
+        if low[-k:] == low[-2 * k:-k]:
+            words = words[:-k]
+            break
+    return " ".join(words)
+
+
 def norm_name(name):
-    norm = unicodedata.normalize("NFKD", str(name))
+    """The matching form of a name: clean_name(), bracketed nicknames and maiden names dropped
+    ("Bor-Kuan (BK) Song" -> "bor-kuan song"; a name that is all brackets keeps what's inside),
+    accents folded, lower case."""
+    s = clean_name(name) or ""
+    unbracketed = re.sub(r"\s+", " ", BRACKETS_RE.sub(" ", s)).strip()
+    s = unbracketed or s.replace("(", " ").replace(")", " ")
+    norm = unicodedata.normalize("NFKD", s)
     ascii_only = norm.encode("ascii", "ignore").decode("ascii")
     return re.sub(r"\s+", " ", ascii_only.lower()).strip()
 
@@ -249,7 +289,8 @@ def is_redacted(name):
     (None -- e.g. eepro's 260 rows whose name cell is just a non-breaking
     space, nulled when 02_intermediate is typed) is just as anonymous, so it
     counts too (DECISIONS.md [82])."""
-    return name is None or bool(re.match(r"^[*\s]+$", str(name)))
+    return name is None or bool(re.match(r"^[*\s]+$", str(name))) or \
+        "name not provided" in str(name).lower()  # scoringdance's placeholder ([217])
 
 
 def extract_level(division, source=None, division_type=None):

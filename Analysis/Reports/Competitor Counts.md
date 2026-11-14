@@ -27,13 +27,13 @@ Leaders and followers, against the overall figure. Their sum minus the overall f
 
 | year | leaders | followers | overall | both roles (approx.) | share of overall | leaders per follower |
 |---|---|---|---|---|---|---|
-| 2018 | 3999 | 5113 | 8850 | 262 | 3.0% | 0.78 |
-| 2019 | 4065 | 5289 | 9131 | 223 | 2.4% | 0.77 |
-| 2022 | 3295 | 4069 | 6706 | 658 | 9.8% | 0.81 |
-| 2023 | 4520 | 5774 | 9249 | 1045 | 11.3% | 0.78 |
-| 2024 | 5681 | 7237 | 11593 | 1325 | 11.4% | 0.78 |
-| 2025 | 7009 | 8799 | 14027 | 1781 | 12.7% | 0.80 |
-| 2026 | 7133 | 9046 | 14360 | 1819 | 12.7% | 0.79 |
+| 2018 | 3998 | 5108 | 8844 | 262 | 3.0% | 0.78 |
+| 2019 | 4062 | 5287 | 9126 | 223 | 2.4% | 0.77 |
+| 2022 | 3293 | 4068 | 6702 | 659 | 9.8% | 0.81 |
+| 2023 | 4520 | 5770 | 9244 | 1046 | 11.3% | 0.78 |
+| 2024 | 5680 | 7235 | 11590 | 1325 | 11.4% | 0.79 |
+| 2025 | 7009 | 8792 | 14020 | 1781 | 12.7% | 0.80 |
+| 2026 | 7128 | 9041 | 14352 | 1817 | 12.7% | 0.79 |
 
 ## 3. Dancers in both roles
 
@@ -45,11 +45,11 @@ A dancer who competed as a leader and as a follower in the same year. There's no
 
 | year | dancers seen | seen in both roles | share seen | estimated in both roles | share estimated |
 |---|---|---|---|---|---|
-| 2022 | 5487 | 469 | 8.5% | 658.0 | 9.8% |
-| 2023 | 7976 | 820 | 10.3% | 1045.0 | 11.3% |
-| 2024 | 10689 | 1147 | 10.7% | 1325.0 | 11.4% |
-| 2025 | 13603 | 1706 | 12.5% | 1781.0 | 12.7% |
-| 2026 | 13929 | 1732 | 12.4% | 1819.0 | 12.7% |
+| 2022 | 5484 | 470 | 8.6% | 659.0 | 9.8% |
+| 2023 | 7972 | 821 | 10.3% | 1046.0 | 11.3% |
+| 2024 | 10687 | 1147 | 10.7% | 1325.0 | 11.4% |
+| 2025 | 13596 | 1706 | 12.5% | 1781.0 | 12.7% |
+| 2026 | 13921 | 1731 | 12.4% | 1817.0 | 12.7% |
 
 **Where they dance each role.** For each dancer seen in both roles, the gap between the top division they reached as a leader and as a follower that year. Few dance both roles at the same level; most are one division apart.
 
@@ -57,11 +57,11 @@ A dancer who competed as a leader and as a follower in the same year. There's no
 
 | year | higher as a follower | higher as a leader | same division |
 |---|---|---|---|
-| 2022 | 53.9 | 40.3 | 5.8 |
-| 2023 | 55.6 | 38.8 | 5.6 |
+| 2022 | 53.8 | 40.4 | 5.7 |
+| 2023 | 55.5 | 38.7 | 5.7 |
 | 2024 | 53.4 | 39.0 | 7.7 |
 | 2025 | 54.2 | 39.3 | 6.6 |
-| 2026 | 53.5 | 40.2 | 6.3 |
+| 2026 | 53.4 | 40.3 | 6.3 |
 
 **By division.** Of the dancers seen in each division, the share who also entered the other role that year, in any division. Seen dancers only.
 
@@ -120,7 +120,7 @@ WSDC points in the year at that division ÷ estimated competitors. The known par
 | Intermediate | leader | 100% | 100% | 100% | 100% | 100% | 100% | 100% |
 | Intermediate | follower | 100% | 100% | 100% | 100% | 100% | 100% | 100% |
 | Advanced | both | 100% | 100% | 100% | 100% | 100% | 100% | 100% |
-| Advanced | leader | 73% ✗ | 100% | 100% | 100% | 100% | 100% | 100% |
+| Advanced | leader | 75% ✗ | 100% | 100% | 100% | 100% | 100% | 100% |
 | Advanced | follower | 100% | 100% | 100% | 100% | 100% | 100% | 100% |
 | All-Stars | both | 100% | 100% | 100% | 100% | 100% | 100% | 100% |
 | All-Stars | leader | 98% | 100% | 100% | 100% | 100% | 100% | 100% |
@@ -133,21 +133,21 @@ WSDC points in the year at that division ÷ estimated competitors. The known par
 
 | division | role | 2018 | 2019 | 2022 | 2023 | 2024 |
 |---|---|---|---|---|---|---|
-| All divisions | both | -3.2% | -4.0% | -4.4% | -1.9% | -1.4% |
-| All divisions | leader | -5.9% | -4.8% | -4.2% | -2.3% | -1.3% |
+| All divisions | both | -3.2% | -4.0% | -4.5% | -1.9% | -1.4% |
+| All divisions | leader | -5.8% | -4.8% | -4.1% | -2.3% | -1.2% |
 | All divisions | follower | -6.0% | -5.7% | -6.3% | -2.8% | -2.2% |
-| Newcomer | both | +1.0% | +1.2% | -2.3% | -1.9% | +1.5% |
-| Newcomer | leader | -2.9% | -0.3% | -2.2% | -2.3% | +2.4% |
-| Newcomer | follower | +0.7% | +2.0% | -2.7% | -2.3% | +1.2% |
-| Novice | both | -7.4% | -4.5% | -3.1% | +1.1% | +0.6% |
-| Novice | leader | -7.9% | -4.0% | -3.3% | -1.3% | +0.8% |
-| Novice | follower | -7.7% | -5.5% | -3.1% | +1.6% | +0.7% |
-| Intermediate | both | -4.0% | -4.7% | -2.4% | +1.3% | +1.9% |
+| Newcomer | both | +1.0% | +1.3% | -2.2% | -1.9% | +1.5% |
+| Newcomer | leader | -2.9% | -0.3% | -2.1% | -2.2% | +2.4% |
+| Newcomer | follower | +0.7% | +2.1% | -2.6% | -2.3% | +1.2% |
+| Novice | both | -7.4% | -4.5% | -3.0% | +1.1% | +0.6% |
+| Novice | leader | -7.8% | -3.9% | -3.2% | -1.3% | +0.7% |
+| Novice | follower | -7.8% | -5.5% | -3.1% | +1.6% | +0.7% |
+| Intermediate | both | -4.0% | -4.8% | -2.5% | +1.3% | +1.8% |
 | Intermediate | leader | -7.6% | -4.8% | -2.0% | +3.3% | +2.7% |
-| Intermediate | follower | +2.8% | -4.4% | -3.8% | -0.9% | +1.1% |
-| Advanced | both | -6.1% | -4.7% | -2.9% | -0.2% | +0.7% |
-| Advanced | leader | +7.9% | -8.1% | -2.2% | +1.2% | +1.6% |
-| Advanced | follower | -4.5% | -2.0% | -5.7% | -1.5% | +0.3% |
+| Intermediate | follower | +2.7% | -4.6% | -3.9% | -1.0% | +1.0% |
+| Advanced | both | -6.0% | -4.8% | -2.9% | +0.2% | +0.8% |
+| Advanced | leader | +7.8% | -8.0% | -2.1% | +1.1% | +1.7% |
+| Advanced | follower | -4.4% | -2.0% | -5.7% | -1.4% | +0.2% |
 | All-Stars | both | -3.1% | -0.6% | -1.6% | -1.3% | -0.3% |
 | All-Stars | leader | -8.6% | -3.5% | -3.5% | +2.8% | -1.5% |
 | All-Stars | follower | -6.4% | +3.5% | -3.6% | -1.4% | +2.1% |
@@ -159,11 +159,11 @@ WSDC points in the year at that division ÷ estimated competitors. The known par
 
 | year | breakdown | division | role | pointed | seen | estimate | range | quality | capture | coverage | test | partial_year |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 2018 | overall | All divisions | both | 4281 | 3181 | 8850 | 8647–9110 | low | 44% | 20% | 100% | False |
-| 2019 | overall | All divisions | both | 4566 | 5025 | 9131 | 8915–9285 | low | 65% | 31% | 100% | False |
-| 2022 | overall | All divisions | both | 3049 | 4916 | 6706 | 6611–6793 | medium | 82% | 55% | 100% | False |
-| 2023 | overall | All divisions | both | 4168 | 7509 | 9249 | 9157–9326 | medium | 89% | 62% | 100% | False |
-| 2024 | overall | All divisions | both | 5048 | 10474 | 11593 | 11515–11664 | high | 95% | 76% | 100% | False |
+| 2018 | overall | All divisions | both | 4281 | 3180 | 8844 | 8640–9104 | low | 44% | 20% | 100% | False |
+| 2019 | overall | All divisions | both | 4566 | 5023 | 9126 | 8908–9280 | low | 65% | 31% | 100% | False |
+| 2022 | overall | All divisions | both | 3049 | 4913 | 6702 | 6606–6789 | medium | 82% | 55% | 100% | False |
+| 2023 | overall | All divisions | both | 4168 | 7505 | 9244 | 9152–9321 | medium | 89% | 62% | 100% | False |
+| 2024 | overall | All divisions | both | 5048 | 10472 | 11590 | 11512–11660 | high | 95% | 76% | 100% | False |
 | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... |
 | 2025 | division_role | Champions | leader | 38 | 70 | 72 | 70–74 | high | 100% | 91% | 100% | False |
 | 2026 | division_role | Champions | leader | 53 | 81 | 84 | 83–84 | high | 96% | 93% | 100% | True |

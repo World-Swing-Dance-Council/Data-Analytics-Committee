@@ -91,7 +91,7 @@ import catalog  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "crosswalks"))
 from dancer_identity import (  # noqa: E402
-    level_for, drop_censored, extract_role, split_couple, norm_name, is_redacted, NATIVE_ID_FN)
+    level_for, drop_censored, extract_role, split_couple, norm_name, is_redacted, NATIVE_ID_FN, clean_name)
 from event_crosswalk import HIGH_CONFIDENCE_RECALL, date_window_ok  # noqa: E402
 from dancer_identity import (  # noqa: E402
     NICKNAMES, load_nicknames, load_confirmed, build_wsdc_name_parts, name_relation,
@@ -1218,8 +1218,10 @@ def main():
                                          and row.get("place_range") else
                                          str(place) if place not in (None, "") else ""),
                     "callback": callback or "",
-                    "identity": identity, "raw_name": raw_name, "row_info": {"identity": info},
-                    "partner_identity": partner_identity, "partner_name": partner_raw_name or "",
+                    # the name as results show it, notes and stray digits taken out ([217])
+                    "identity": identity, "raw_name": clean_name(raw_name) if raw_name else raw_name,
+                    "row_info": {"identity": info},
+                    "partner_identity": partner_identity, "partner_name": clean_name(partner_raw_name) or "",
                     "couple_key": couple_key if partner_raw_name else "",
                     "judge_marks": row.get("judge_marks", "") or (SHEET_MARKS.get(
                         (row.get("source_url"), row.get("division"), norm_name(raw_name or ""), bucket), "")

@@ -13,7 +13,8 @@ Sources, best first for each value (how each row's values were settled is in row
               one entrant). row_info keeps the scraped count where it differs.
   finalists   the backup's finals couples -> the form's -> the scraped final's rows in the role ->
               WSDC's placements (finalists who pointed).
-  rounds      the form's contest format (prelims / quarters / semis held, always a final) -> the
+  rounds      the form's contest format (prelims / quarters / semis held, always a final), with any
+              round the scraped page shows that the form leaves out (listed in the review) -> the
               scraped rounds -> ["final"] for a WSDC record alone.
   tier        WSDC-pointed only: the tier WSDC scored the role in, from its winner's points ->
               the tier the entrant count implies under the rules then in force -> the form's
@@ -285,6 +286,16 @@ def build(con):
         info["rounds"] = {"source": rsrc}
         if rsrc == "results_form" and scr and scr.get("rounds") and scr["rounds"] != rounds:
             info["rounds"]["scraped"] = scr["rounds"]
+            extra = [r for r in scr["rounds"] if r not in rounds]
+            if extra:
+                # the page shows a round the form doesn't list (a form left a semi out): the round was
+                # danced, so it's in; the form's own list stays in row_info and the review
+                info["rounds"] = {"source": "results_form + scraped", "form": rounds, "scraped": scr["rounds"]}
+                review.append({"check": "form lists fewer rounds than scraped", "event_edition_id": edition,
+                               "competition": name, "role": role, "value": ", ".join(rounds),
+                               "compared_with": ", ".join(scr["rounds"]),
+                               "detail": "form %s leaves out %s" % (rec.get("form_file"), ", ".join(extra))})
+                rounds = sorted(set(rounds) | set(extra), key=lambda r: DANCED_ORDER.get(r, 9))
         # tier: WSDC-pointed only
         tier = None
         month = rec.get("month") or (editions.get(edition, (None, None, None))[2])

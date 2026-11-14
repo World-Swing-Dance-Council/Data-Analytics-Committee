@@ -7,6 +7,7 @@ WSDC Lookup is a small local web app for browsing the Competition Results data:
 - see a dancer's history, one row per competition;
 - see every competition at an event;
 - see each competition round by round, with judges' marks and WSDC's own record of the final;
+- see where and when each event ran (dates, city, venue, hotel, website, map), how big each competition was (WSDC's own entrant counts, tiers, finals), and every edition of an event on one page, with its size over the years;
 - see who judged: judges' names link to their page wherever they're matched to a WSDC dancer, an event lists its judging panel, and a dancer's page shows their judging history.
 
 It runs on your own computer, and only you can reach it.

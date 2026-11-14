@@ -1,6 +1,6 @@
 # Promotion rates: what share of competitors move up each year?
 
-> Built 2026-11-14 from [`Promotion Rates.ipynb`](../../Todd's%20Scratch/Promotion%20Rates.ipynb) by `Analysis/build_reports.py`: the notebook's text and outputs, without its code. Rerun the notebook, then the script, to refresh it.
+> Built 2026-11-14 from [`Promotion Rates.ipynb`](../Todd's%20Scratch/Promotion%20Rates.ipynb) by `Analysis/build_reports.py`: the notebook's text and outputs, without its code. Rerun the notebook, then the script, to refresh it.
 
 _Findings written 2026-11-08, updated 2026-11-11 (competitor counts moved to the `competitor_counts` dataset) and 2026-11-14 (its methods 2 and 3, DECISIONS.md [212]/[214], which put fewer competitors in 2018–2023). From WSDC data and our scrapes to Oct 2026. Rerunning updates the numbers below them, not this text._
 
@@ -128,7 +128,7 @@ Estimated dancers competing at each division each year, leaders and followers co
 - **2018–19** are hollow, with the competitor estimate's range drawn as error bars. Advanced starts in 2019 and All-Stars in 2022, because their earlier estimates failed the test (section 1).
 - **2026** is hollow too: it runs to October, so it's a part-year.
 
-![Figure 1](figures/fig-01.png)
+![Figure 1](images/Promotion%20Rates/fig-01.png)
 
 <details><summary>Table: 27 rows (click to show)</summary>
 
@@ -166,9 +166,9 @@ Estimated dancers competing at each division each year, leaders and followers co
 
 **Competitors with at least 1 point, and those promoted.** The bars show the share of each division's estimated competitors who earned at least 1 point at that level during the year, and the rest. The line is the share promoted in the year, on the same scale. It's drawn over the bars, not stacked inside them, because a dancer can move up in a year without having earned a point at the level that same year. 2018–19 are faded (the roughest estimates), Advanced starts in 2019, All-Stars starts in 2022, and 2026 runs to October.
 
-![Figure 2](figures/fig-02.png)
+![Figure 2](images/Promotion%20Rates/fig-02.png)
 
-![Figure 3](figures/fig-03.png)
+![Figure 3](images/Promotion%20Rates/fig-03.png)
 
 ## 4. The role of the scoring system
 
@@ -242,7 +242,7 @@ Entrants are ranked as in the Points System Proposals notebook. Extra points can
 | fewer competitors paid, removed | INT | 2629 |
 | fewer competitors paid, removed | NOV | 8886 |
 
-![Figure 4](figures/fig-04.png)
+![Figure 4](images/Promotion%20Rates/fig-04.png)
 
 | division | rank | yr | actual | fewer competitors paid, removed |
 |---|---|---|---|---|
@@ -262,7 +262,7 @@ Entrants are ranked as in the Points System Proposals notebook. Extra points can
 | Advanced | 3 | 2025 | 53.7 | 57.8 |
 | Advanced | 3 | 2026 | 55.3 | 57.6 |
 
-![Figure 5](figures/fig-05.png)
+![Figure 5](images/Promotion%20Rates/fig-05.png)
 
 | division | rank | yr | actual | fewer competitors paid, removed | fewer points paid, removed | both removed |
 |---|---|---|---|---|---|---|

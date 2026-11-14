@@ -1,7 +1,7 @@
 """Build GitHub-readable reports from executed notebooks.
 
-Each notebook in REPORTS becomes Analysis/Reports/<notebook name>/README.md -- GitHub shows a
-folder's README.md when the folder is opened -- with its charts as PNGs in figures/ beside it:
+Each notebook in REPORTS becomes Analysis/Reports/<notebook name>.md, with its charts as PNGs in
+Analysis/Reports/images/<notebook name>/ (GitHub renders the .md with its images when opened):
   - markdown cells are kept as they are;
   - code is left out; its outputs are kept: charts as images, tables (pandas' HTML) as Markdown
     tables, printed text as a code block;
@@ -90,14 +90,15 @@ def md_table(html_text):
 def build(name):
     path = os.path.join(SCRATCH, name + ".ipynb")
     nb = json.load(open(path, encoding="utf-8"))
-    out_dir = os.path.join(OUT_ROOT, name)
-    fig_dir = os.path.join(out_dir, "figures")
+    out_dir = OUT_ROOT
+    fig_dir = os.path.join(OUT_ROOT, "images", name)
+    fig_link = "images/%s/" % name.replace(" ", "%20")
     os.makedirs(fig_dir, exist_ok=True)
     for f in os.listdir(fig_dir):
         if f.endswith(".png"):
             os.remove(os.path.join(fig_dir, f))
     parts, n_fig = [], 0
-    rel_nb = os.path.relpath(path, out_dir).replace(os.sep, "/")
+    rel_nb = os.path.relpath(path, OUT_ROOT).replace(os.sep, "/")
     for cell in nb["cells"]:
         if cell["cell_type"] == "markdown":
             parts.append("".join(cell["source"]).strip())
@@ -111,7 +112,7 @@ def build(name):
                 fn = "fig-%02d.png" % n_fig
                 with open(os.path.join(fig_dir, fn), "wb") as f:
                     f.write(base64.b64decode(data["image/png"]))
-                parts.append("![Figure %d](figures/%s)" % (n_fig, fn))
+                parts.append("![Figure %d](%s%s)" % (n_fig, fig_link, fn))
             elif "text/html" in data and "<table" in "".join(data["text/html"]):
                 table, rows = md_table("".join(data["text/html"]))
                 if table:
@@ -136,9 +137,10 @@ def build(name):
         body = "%s\n\n%s\n%s" % (title, note, rest)
     else:
         body = note + "\n\n" + body
-    with open(os.path.join(out_dir, "README.md"), "w", encoding="utf-8") as f:
+    report = os.path.join(out_dir, name + ".md")
+    with open(report, "w", encoding="utf-8") as f:
         f.write(html.unescape(body).rstrip() + "\n")
-    print("%s: %d figures -> %s" % (name, n_fig, os.path.relpath(os.path.join(out_dir, "README.md"), HERE)))
+    print("%s: %d figures -> %s" % (name, n_fig, os.path.relpath(report, HERE)))
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # Competitor counts: time series of every slice
 
-> Built 2026-11-14 from [`Competitor Counts.ipynb`](../../Todd's%20Scratch/Competitor%20Counts.ipynb) by `Analysis/build_reports.py`: the notebook's text and outputs, without its code. Rerun the notebook, then the script, to refresh it.
+> Built 2026-11-14 from [`Competitor Counts.ipynb`](../Todd's%20Scratch/Competitor%20Counts.ipynb) by `Analysis/build_reports.py`: the notebook's text and outputs, without its code. Rerun the notebook, then the script, to refresh it.
 
 Scratch view of the `competitor_counts` dataset (`Data Modelling/04_feature/competitor_counts.py`, DECISIONS [193]; method 3 since 2026-11-14, [212]/[214]: coverage measured as the share of WSDC's recorded entries the scrapes saw, and 2018–2024 corrected for the selection test's bias, `selection_adjustment_pct`): estimated unique ladder competitors per calendar year, overall, by role, by division, and by division and role.
 
@@ -13,17 +13,17 @@ Scratch view of the `competitor_counts` dataset (`Data Modelling/04_feature/comp
 
 Unique competitors in any ladder division, any role.
 
-![Figure 1](figures/fig-01.png)
+![Figure 1](images/Competitor%20Counts/fig-01.png)
 
 **Known and estimated.** Dancers with a WSDC point in the year are known exactly; dancers without one are what the estimate adds (seen in our scrapes, plus the unseen share it scales up for).
 
-![Figure 2](figures/fig-02.png)
+![Figure 2](images/Competitor%20Counts/fig-02.png)
 
 ## 2. By role
 
 Leaders and followers, against the overall figure. Their sum minus the overall figure approximates the dancers who competed in both roles that year. It's the difference of three estimates, so it's rough: in 2018–19 it comes out at about 220–260, far below the 660–1,800 of later years, which is noise rather than a real difference.
 
-![Figure 3](figures/fig-03.png)
+![Figure 3](images/Competitor%20Counts/fig-03.png)
 
 | year | leaders | followers | overall | both roles (approx.) | share of overall | leaders per follower |
 |---|---|---|---|---|---|---|
@@ -39,7 +39,7 @@ Leaders and followers, against the overall figure. Their sum minus the overall f
 
 A dancer who competed as a leader and as a follower in the same year. There's no direct estimate of this in `competitor_counts`, so it's worked out as **leaders + followers − overall**. That's a difference of three estimates, each a few percent out, so it's only shown where all three passed the tests and the result is plausible: **2022 on**. (2018–19 come out at about 220–260, implausibly few beside later years.)
 
-![Figure 4](figures/fig-04.png)
+![Figure 4](images/Competitor%20Counts/fig-04.png)
 
 **Checked against the dancers our scrapes saw.** Among dancers seen at scraped events, how many entered both roles. It's a lower bound (a dancer's other role may be at an event we didn't scrape), but coverage is about 90% from 2025, so it should sit just under the estimate there.
 
@@ -53,7 +53,7 @@ A dancer who competed as a leader and as a follower in the same year. There's no
 
 **Where they dance each role.** For each dancer seen in both roles, the gap between the top division they reached as a leader and as a follower that year. Few dance both roles at the same level; most are one division apart.
 
-![Figure 5](figures/fig-05.png)
+![Figure 5](images/Competitor%20Counts/fig-05.png)
 
 | year | higher as a follower | higher as a leader | same division |
 |---|---|---|---|
@@ -65,43 +65,43 @@ A dancer who competed as a leader and as a follower in the same year. There's no
 
 **By division.** Of the dancers seen in each division, the share who also entered the other role that year, in any division. Seen dancers only.
 
-![Figure 6](figures/fig-06.png)
+![Figure 6](images/Competitor%20Counts/fig-06.png)
 
 ## 4. By division
 
 Each division with both roles together: a dancer who leads and follows in Novice counts once. Each panel has its own scale.
 
-![Figure 7](figures/fig-07.png)
+![Figure 7](images/Competitor%20Counts/fig-07.png)
 
 **All divisions on one chart.** The same figures on a shared scale. They're lines, not a stack: a dancer who competed in two divisions that year is in both, so the divisions add up to more than the overall figure.
 
-![Figure 8](figures/fig-08.png)
+![Figure 8](images/Competitor%20Counts/fig-08.png)
 
 **Growth on one scale.** Each division indexed to its 2022 figure (= 100). 2022 is the first year every division has a row.
 
-![Figure 9](figures/fig-09.png)
+![Figure 9](images/Competitor%20Counts/fig-09.png)
 
 ## 5. By division and role
 
 Leaders solid, followers dashed. Each panel has its own scale.
 
-![Figure 10](figures/fig-10.png)
+![Figure 10](images/Competitor%20Counts/fig-10.png)
 
 **Leaders per follower**, by division. Below 1 means more followers than leaders.
 
-![Figure 11](figures/fig-11.png)
+![Figure 11](images/Competitor%20Counts/fig-11.png)
 
 ## 6. Share with at least one point
 
 WSDC points in the year at that division ÷ estimated competitors. The known part of each estimate, so it's also how much of each figure rests on the estimate.
 
-![Figure 12](figures/fig-12.png)
+![Figure 12](images/Competitor%20Counts/fig-12.png)
 
 ## 7. What the estimates rest on
 
 **Entry capture** is the share of WSDC's recorded entries (one dancer in one division and role at one event) our scrapes saw: the coverage the estimate is read at. **Event coverage** is the share of WSDC events we scraped. Both by division, roles together.
 
-![Figure 13](figures/fig-13.png)
+![Figure 13](images/Competitor%20Counts/fig-13.png)
 
 **The holdout test, every slice-year.** The share of 40 runs within 10% of the real count. Below 90% failed and has no row in `competitor_counts`.
 

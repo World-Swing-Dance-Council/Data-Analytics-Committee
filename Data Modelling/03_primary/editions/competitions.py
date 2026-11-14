@@ -9,7 +9,8 @@ Sources, best first for each value (how each row's values were settled is in row
   entrants    WSDC's MySQL backup (competitions.leader_count / follower_count: every division held
               from 2011, WSDC divisions only) -> the WSDC results form (2023 on; its contestants
               recap, which agrees with the backup on 99.7% of rows) -> the scraped page's largest
-              round in the role. row_info keeps the scraped count where it differs.
+              round in the role, counted in distinct dancers (a leader dancing twice in a final is
+              one entrant). row_info keeps the scraped count where it differs.
   finalists   the backup's finals couples -> the form's -> the scraped final's rows in the role ->
               WSDC's placements (finalists who pointed).
   rounds      the form's contest format (prelims / quarters / semis held, always a final) -> the
@@ -207,13 +208,25 @@ def build(con):
     scraped = defaultdict(dict)  # g -> role -> stats
     for g, role, entrants, finalists, rounds in con.execute("""
         WITH
+            rows_ AS (
+                SELECT
+                    *,
+                    row_number() OVER () AS rn
+                FROM results
+                WHERE source IS NOT NULL
+            ),
+
             per_round AS (
+                -- entrants: distinct dancers (a leader dancing twice in a final is one entrant; a
+                -- redacted or unidentified row counts once each); finalists: couples, i.e. rows
                 SELECT
                     m.g,
                     r.role,
                     r.round,
+                    count(DISTINCT CASE WHEN r.identity IS NULL OR r.identity IN ('', 'redacted')
+                                        THEN 'row:' || r.rn ELSE r.identity END) AS dancers,
                     count(*) AS n
-                FROM results AS r
+                FROM rows_ AS r
                 JOIN member AS m
                     USING (event_edition_id, source, raw_division)
                 GROUP BY ALL
@@ -221,7 +234,7 @@ def build(con):
         SELECT
             g,
             role,
-            max(n),
+            max(dancers),
             max(n) FILTER (WHERE round = 'final'),
             list(DISTINCT round)
         FROM per_round
@@ -293,7 +306,11 @@ def build(con):
                            "role": role, "value": str(rec["form_entrants"]), "compared_with": str(rec["backup_entrants"]),
                            "detail": "form %s" % rec.get("form_file")})
         official = rec.get("backup_entrants") or rec.get("form_entrants")
-        if official and scr and scr.get("entrants") and abs(scr["entrants"] - official) > max(2, 0.1 * official):
+        # a page without its prelim (often a final alone) is short of WSDC's count by design: not a disagreement
+        partial = scr and not any(x in (scr.get("rounds") or []) for x in ("prelim", "quarter", "semi")) \
+            and scr.get("entrants") and scr["entrants"] < (official or 0)
+        if official and scr and scr.get("entrants") and not partial \
+                and abs(scr["entrants"] - official) > max(2, 0.1 * official):
             review.append({"check": "scraped entrants differ from WSDC's count", "event_edition_id": edition,
                            "competition": name, "role": role, "value": str(scr["entrants"]),
                            "compared_with": str(official),

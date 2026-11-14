@@ -6710,3 +6710,71 @@ relative, ".75 (+0.05)", shaded by the relative part.
   `Competitions Examples.ipynb`, manifest), like Event Editions.
 - **Next:** competitor counts and the analyses built on estimated field sizes (Entrants Per Division,
   `division_fields`' `usable`, Division Progression) can use WSDC's counts instead.
+
+**[212]** 2026-11-14 — **competitor_counts method 2: coverage measured in WSDC's entries, and a selection test (Todd: adopt).**
+- **Coverage, measured.** Method 1 ([193]) read its curves at the share of WSDC's *pointed* dancers
+  the scrapes saw. Now that WSDC's own entrant counts are in `competitions` ([211]), coverage is
+  measured directly: `entry_capture` = entries the scrapes saw / WSDC's recorded entries in the
+  slice. It drives the curves' x axis, the matching of test runs to target years, and the estimate.
+- **A selection test, because the holdout was too lenient.** The holdout thins 2025-26 at random;
+  older years' scraped events are a particular set (bigger, travelled events). The new test cuts
+  2025 and 2026 to the editions of the event series scraped in an older year, estimates them from
+  the other year's curve and compares with the known answer. It decided between the measures
+  (mean absolute error, entries vs pointed): 2018 5.0% vs 7.9% (one pointed run +14%), 2019 3.1 vs
+  4.1, 2022 3.0 vs 3.4, 2023 1.5 vs 2.6, 2024 1.1 vs 2.5. A slice-year is now published only when
+  it passes both tests (selection: both runs within 10%), and `low`/`high` span both tests' errors.
+- **2011-2017 stay out** (Todd left it to me if the accuracy allows): WSDC's counts reach back to
+  2011, but in 2015-17 only 53-79% of slices pass the selection test, mean errors 9-12% (2017: -18%).
+  A few 2015-16 totals pass, but not dependably. 2018 stays the first year.
+- **What changed** (old -> new, overall): 2018 9,793 -> 8,630 (-11.9%), 2019 9,760 -> 8,812 (-9.7%),
+  2022 6,992 -> 6,433 (-8.0%), 2023 9,413 -> 9,094 (-3.4%), 2024 -1.7%, 2025 -0.1%, 2026 -0.8%.
+  Division slices move more (Advanced, All-Stars, Intermediate, Novice -10 to -19% in 2018-19);
+  Newcomer barely. Even 2025 Advanced falls 8%: with 90% of its entries seen and ~5.8 entries per
+  dancer, few Advanced dancers escape every scraped event (method 1 added 147 above those seen,
+  method 2 adds 25). Quality now follows entry coverage, so 2019, 2022 and 2023 drop a grade.
+  138 slice-years published (was 130). Growth 2018 -> 2025: +63% (was +43%).
+- New columns: `wsdc_entries`, `seen_entries`, `entry_capture`, `entries_per_dancer`. The old
+  comparison is in Data Quality Checks (`04_feature_competitor_counts_method_comparison.csv`).
+- Also in `competitions`: the scraped entrant count is now distinct dancers (a leader dancing twice in
+  a final is one entrant), and the review no longer lists pages without their prelim (242 -> 122 rows).
+
+**[213]** 2026-11-14 — **`division_fields` on WSDC's entrant counts; the analyses rerun on method 2 (Todd: rerun downstream).**
+- **`division_fields` covers every WSDC division, scraped or not,** from `competitions` ([211]): entrants
+  are WSDC's own counts (every division from 2011). `usable` = WSDC's count in WSDC's tier, from 2009:
+  9,713 of 9,785 divisions since 2018 (Division Progression's sample: 7,667 usable, was 4,646 scraped). New `entrants_wsdc`,
+  `entrants_scraped`, and `scraped_complete` (scraped within 2 or 10% of WSDC's count: the old
+  meaning of `usable`), which the analyses that rank scraped entrants now filter on (Points System
+  Proposals, Division Progression's section 5 replay, Promotion Rates' section 4 rescoring). Without
+  that filter their rescaling by "usable share" would have stopped scaling. `tier_scraped` renamed
+  `tier_entrants`.
+- **Entrants Per Division rewritten** on the real counts, from 2011 (was an estimate from scraped
+  divisions weighted by tier, 2018 on). The old weighted estimate was within 1 entrant of the real
+  average in 39 of 42 division-years, at most 1.7 off. New: Novice held at 40-45 from 2011 to 2022 and
+  grew to 62-64 since; Intermediate doubled, 17 (2011) to 35.
+- **Division Progression:** Novice 41 -> 61 entrants per role (was 43 -> 64), share reaching the final
+  32% -> 22% (was 31% -> 21%), points per entry 1.14 -> 0.99 unchanged; Advanced 40-44 entries in
+  2018-23 (was 41-44), 52-57 since; All-Stars points per entry flat at 1.16; Champions no longer thin
+  (76 usable divisions in 2018-19, was 4).
+- **Promotion Rates** (method 2 counts): Novice 10.1/9.7% in 2018-19, 7.7/8.2% in 2022-23, 7.0-7.3%
+  since (was 8.3/8.5% then about 7%): the decline is steeper. Novices with a point: 41-43% in 2018-19,
+  38% in 2022, 29% in 2025. The tier bias now explains about 60% of that fall (counterfactual 47% ->
+  43%), not all of it.
+- **Points System Proposals:** 3,044 divisions (was 2,999); figures moved by 0.02 at most.
+- **Competitor Counts:** a selection-test table added. Most 2018-2022 slices' selection runs come in
+  3-6% low: the central estimates for those years probably sit a little under the truth (the ranges
+  cover it). Not corrected; flagged to Todd.
+- **Strengths and Challenges:** 2025 promotion rates 7.1 / 8.0 / 5.8 / 1.2% (was 6.9 / 7.9 / 5.3 /
+  1.1%). The board artifact ("How Many People Compete") and the Google Doc are not yet updated.
+
+**[214]** 2026-11-14 — **competitor_counts method 3: corrected for the selection test's bias (Todd: yes).**
+The selection test ([212]) found most 2018-2022 slices' estimates 3-6% low: older years' scraped
+events see a smaller share of the unpointed dancers than 2025-26's random thinning predicts. Each
+slice-year from 2018 to 2024 is now divided by (1 + the mean of its two selection runs' errors);
+`selection_adjustment_pct` records it, 0 for the calibration years 2025-26. Per slice, not per year:
+the bias differs by division (Newcomer about 0, Novice up to -8% in 2018). The range is the holdout's
+10th-90th percentile errors around the corrected estimate, widened to what each selection run alone
+implies. Overall: 2018 8,630 -> 8,850 (+2.5%), 2019 8,812 -> 9,131 (+3.6%), 2022 6,433 -> 6,706 (+4.2%),
+2023 +1.7%, 2024 +1.1%. Against method 1, 2018 is now -9.6% and 2019 -6.4%. Downstream: Novice
+promoted 9.6 / 9.4% in 2018-19 (method 2: 10.1 / 9.7%); the tier bias explains about two-thirds of the
+fall in Novices with a point. Competitor Counts, Promotion Rates, Strengths and Challenges and Division
+Progression's prose updated.

@@ -778,23 +778,26 @@ One row per dancer, role and point-ladder level (Newcomer → Champions): the da
 | `rule_changed_during` | boolean | That rule ended before the spell did (moved up or censored). |
 | `data_end` | date | The latest WSDC record month: the data's horizon. |
 
-### division_fields (`[173]`)
+### division_fields (`[173]`, `[213]`)
 
-One row per WSDC-pointed leveled division (Newcomer → Champions) at an event edition, per role, that we scraped: how many entered, how many reached the final and earned points, and the points handed out. Built from `results`. A division needs at least one scraped round to be here; divisions WSDC records that we never scraped have no entrant count. Used by `Analysis/Todd's Scratch/Division Progression.ipynb` (odds per entry).
+One row per WSDC-pointed leveled division (Newcomer → Champions) at an event edition, per role: how many entered, how many reached the final and earned points, and the points handed out. Built from `competitions` and `wsdc_placements`. Since `[213]` every division WSDC recorded is here, scraped or not, with WSDC's own entrant count (every division from 2011); before, only scraped divisions were, with our scraped counts. Used by `Analysis/Todd's Scratch/Division Progression.ipynb`, `Entrants Per Division.ipynb`, `Promotion Rates.ipynb` and `Points System Proposals.ipynb`.
 
 | Column | Type | Description |
 |---|---|---|
 | `event_edition_id` / `wsdc_event_id` / `event_edition_name` / `event_edition_date` | text / text / text / date | The edition, as in `results`. |
 | `wsdc_division` / `role` | text | The division (`Novice`, ...) and `leader` / `follower`. |
-| `scraped_rounds` | integer | Rounds of this division we scraped, in this role. |
-| `entrants` | integer | The largest scraped round's rows in the role (usually the prelim), or the final's (scraped and WSDC-only rows) if larger. |
-| `finalists` | integer | Rows in the final, scraped and WSDC-only. |
+| `scraped_rounds` | integer | Rounds of this division we scraped, in this role (0: not scraped). |
+| `entrants` | integer | WSDC's count of entrants in the role (its backup, else its results form); else the scraped page's largest round. Blank before 2011 for a division we never scraped. |
+| `entrants_wsdc` | boolean | `entrants` is WSDC's own count. |
+| `entrants_scraped` | integer | The scraped page's largest round (distinct dancers); blank if not scraped. |
+| `scraped_complete` | boolean | Scraped, and within 2 entrants (or 10%) of WSDC's count: the scrape holds the whole field, so every entrant can be ranked from it. Analyses that rank entrants filter on this. |
+| `finalists` | integer | Couples in the final: WSDC's count, else the scraped final, else WSDC's placements. |
 | `pointed` / `points` | integer | Finalists WSDC recorded with points, and their total. |
-| `winner_points` | integer | WSDC's points for 1st place; blank where WSDC's winner isn't in `results`. |
+| `winner_points` | integer | WSDC's points for 1st place. |
 | `tier_wsdc` | integer | `wsdc_rules.tier_from_winner()`: the tier WSDC scored the division in, read from the winner's points. |
-| `tier_scraped` | integer | `wsdc_rules.tier_for(entrants)`: the tier our entrant count implies. Blank before 2007 (one scale for every size) or under Tier 1's minimum. Tiers counted couples (the smaller role) until 2011. |
-| `usable` | boolean | The two tiers agree, so our entrant count can be trusted. A division whose prelims we're missing looks smaller than its tier and fails. |
-| `table_points` | integer | `wsdc_rules.division_points(entrants, finalists)`: the total the table in force hands out for that size of division and final. Matches WSDC's actual total to within 1–2% a year. |
+| `tier_entrants` | integer | `wsdc_rules.tier_for(entrants)`: the tier the entrant count implies (was `tier_scraped`). Tiers counted couples (the smaller role) until 2011. |
+| `usable` | boolean | WSDC's own count, its tier matching the winner's, from 2009. 99% of divisions since 2018. (Before `[213]`: a scraped count in WSDC's tier.) |
+| `table_points` | integer | `wsdc_rules.division_points(entrants, finalists)`: the total the table in force hands out for that size of division and final. |
 
 ## analytical_datasets/competition_results/ (`[191]`)
 
@@ -839,7 +842,7 @@ Written by `04_feature/judge_alignment.py`: how closely each judge's marks in a 
 
 ### competitor_counts
 
-Written by `04_feature/competitor_counts.py`: the estimated number of unique competitors in WSDC's ladder Jack & Jill divisions (Newcomer to Champions) each calendar year. Slices overlap -- a dancer who leads and follows counts once overall and once in each role, and a dancer in two divisions counts in both -- so **rows don't add up**: the role rows sum to more than the overall row, and so on. Estimate = WSDC's pointed dancers (complete) + the no-point dancers our scrapes saw, scaled up by how many a scrape at that year's coverage sees (curves from thinning 2025 and 2026, extended to full coverage). A row exists only when the estimate passed the hide-the-data test (90% of 40 runs within 10%); years before 2018 and 2020–21 are not estimated. The current year is a part year (`partial_year`).
+Written by `04_feature/competitor_counts.py`: the estimated number of unique competitors in WSDC's ladder Jack & Jill divisions (Newcomer to Champions) each calendar year. Slices overlap -- a dancer who leads and follows counts once overall and once in each role, and a dancer in two divisions counts in both -- so **rows don't add up**: the role rows sum to more than the overall row, and so on. Estimate = WSDC's pointed dancers (complete) + the no-point dancers our scrapes saw, scaled up by how many a scrape at that year's coverage sees (curves from thinning 2025 and 2026, extended to full coverage). Coverage is measured as the share of WSDC's recorded entries the scrapes saw (`entry_capture`, from `competitions`; method 2, `[212]`). 2018–2024 estimates are then corrected for the bias the selection test measures (method 3, `[214]`). A row exists only when the estimate passed both tests: the random hide-the-data test (90% of 40 runs within 10%) and the selection test (2025 and 2026 cut to the event series scraped in that year: both runs within 10%); years before 2018 and 2020–21 are not estimated. The current year is a part year (`partial_year`).
 
 | Column | Type | Description |
 |---|---|---|
@@ -849,15 +852,19 @@ Written by `04_feature/competitor_counts.py`: the estimated number of unique com
 | `role` | text | `leader`, `follower`, or `both`. |
 | `pointed` | integer | Dancers WSDC recorded with a point in the slice that year. Complete; the floor. |
 | `seen` / `seen_pointed` / `seen_unpointed` | integer | Dancers our scrapes saw in the slice, with and without a point in it that year. |
-| `capture_rate` | float | `seen_pointed / pointed`. |
+| `capture_rate` | float | `seen_pointed / pointed` (method 1's coverage measure; kept for reference). |
+| `wsdc_entries` / `seen_entries` | integer | WSDC's recorded entries in the slice (one dancer in one division and role at one edition), and how many of them our scrapes saw. |
+| `entry_capture` | float | `seen_entries / wsdc_entries`: the coverage the estimate is read at. |
 | `event_coverage` | float | Share of WSDC's event editions with the division (any ladder division, for `All divisions`) we scraped. |
 | `estimate` | integer | Estimated unique competitors. |
-| `low` / `high` | integer | The 10th–90th percentile range of the test errors at that year's capture rate, never below `pointed + seen_unpointed`. |
-| `quality` | text | `high` (we saw 80%+ of the slice's pointed dancers), `medium` (50–80%), `low` (under 50%). |
+| `entries_per_dancer` | float | `wsdc_entries / estimate`: entries per competitor the estimate implies. |
+| `selection_adjustment_pct` | float | The correction for the selection test's bias, applied to `estimate` (`[214]`): 2018–2024 estimates are divided by 1 + the mean of their two selection runs' errors. 0 for 2025–26. |
+| `low` / `high` | integer | The range both tests' errors imply (the holdout's 10th–90th percentiles, widened to the selection runs' errors), never below `pointed + seen_unpointed`. |
+| `quality` | text | `high` (we saw 80%+ of the slice's entries), `medium` (50–80%), `low` (under 50%). |
 | `test_runs` / `test_within_10pct` | integer / float | The test runs for this slice and year, and the share within 10%. |
 | `partial_year` / `data_to` | boolean / date | The current year, still under way, and the year's last WSDC event date. |
 | `method_version` / `built_on` | text / date | Which method and when. |
 
 ### competitor_count_tests
 
-Every test behind `competitor_counts`, passed or not: `holdout` (the hide-the-data test per slice and year: `within_10pct`, error percentiles, `passed`), `full_coverage` (the line that extends the curves to full coverage, predicting each calibration year from its 80% and 90% thinnings; `mean_error_pct`), and `consistency` (a whole is at least as large as each part and no larger than their sum; `mean_error_pct` is how far the parts' sum is above the whole, negative when below).
+Every test behind `competitor_counts`, passed or not: `holdout` (the hide-the-data test per slice and year: `within_10pct`, error percentiles, `passed`), `selection` (per slice and older year: the two runs' mean, lowest (`p10_error_pct`) and highest (`p90_error_pct`) errors, `passed` when both are within 10%; `[212]`), `full_coverage` (the line that extends the curves to full coverage, predicting each calibration year from its 80% and 90% thinnings; `mean_error_pct`), and `consistency` (a whole is at least as large as each part and no larger than their sum; `mean_error_pct` is how far the parts' sum is above the whole, negative when below).

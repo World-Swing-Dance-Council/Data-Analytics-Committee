@@ -383,15 +383,18 @@ DATASETS = {
     "division_fields": ("04_feature", "progression", {
         "event_edition_id": STR, "wsdc_event_id": STR, "event_edition_name": STR, "event_edition_date": DATE,
         "wsdc_division": STR, "role": STR,
-        "scraped_rounds": INT,        # rounds of this division we scraped, in this role
-        "entrants": INT,              # the largest scraped round's rows, or the final's if larger
-        "finalists": INT,             # rows in the final (scraped and WSDC-only)
+        "scraped_rounds": INT,        # rounds of this division we scraped, in this role (0: not scraped)
+        "entrants": INT,              # WSDC's count (backup / results form), else the scraped largest round ([213])
+        "entrants_wsdc": BOOL,        # the count is WSDC's own
+        "entrants_scraped": INT,      # the scraped page's largest round (distinct dancers); blank if not scraped
+        "scraped_complete": BOOL,     # scraped, within 2 (or 10%) of WSDC's count: every entrant can be ranked
+        "finalists": INT,             # couples in the final: WSDC's count, else the scraped final, else its placements
         "pointed": INT,               # finalists WSDC recorded with points
         "points": INT,                # WSDC's points for the division, in this role
-        "winner_points": INT,         # WSDC's points for 1st place; blank if WSDC's winner isn't in results
+        "winner_points": INT,         # WSDC's points for 1st place
         "tier_wsdc": INT,             # wsdc_rules.tier_from_winner(): the tier WSDC scored it in
-        "tier_scraped": INT,          # wsdc_rules.tier_for(entrants): the tier our count implies
-        "usable": BOOL,               # the two tiers agree -- our entrant count is trustworthy
+        "tier_entrants": INT,         # wsdc_rules.tier_for(entrants): the tier the count implies
+        "usable": BOOL,               # WSDC's own count, in WSDC's tier, from 2009
         "table_points": INT}),        # wsdc_rules.division_points(entrants, finalists): the table's total
     # How closely each judge's marks in a round agree with the rest of the panel's: head-to-head
     # agreement, leave one out (04_feature/judge_alignment.py, [210]). One row per judge per panel.
@@ -423,8 +426,13 @@ DATASETS = {
         "seen_pointed": INT,
         "seen_unpointed": INT,
         "capture_rate": FLOAT,        # seen_pointed / pointed
+        "wsdc_entries": INT,          # WSDC's recorded entries in the slice (competitions.entrants, [211]/[212])
+        "seen_entries": INT,          # the entries our scrapes saw
+        "entry_capture": FLOAT,       # seen_entries / wsdc_entries: the coverage the estimate reads its curve at ([212])
         "event_coverage": FLOAT,      # share of WSDC's event editions with the division we scraped
         "estimate": INT,              # estimated unique competitors (a row exists only when the test passed)
+        "entries_per_dancer": FLOAT,  # wsdc_entries / estimate: entries per competitor the estimate implies
+        "selection_adjustment_pct": FLOAT,  # the selection-bias correction applied to the estimate, % ([214]); 0 for 2025-26
         "low": INT, "high": INT,      # the test errors' 10th-90th percentile range, floored at pointed + seen_unpointed
         "quality": STR,               # high | medium | low: the share of the slice's pointed dancers we saw
         "test_runs": INT,             # hide-the-data test runs at this year's capture rate

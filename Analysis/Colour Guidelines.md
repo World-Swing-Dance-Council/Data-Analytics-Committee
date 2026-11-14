@@ -41,7 +41,8 @@ Tiers run from yellow (Tier 1, smallest) to deep red (Tier 6, largest), getting 
 - **Stack tiers in order,** Tier 1 at the bottom, and list the legend top-down from Tier 6 so it matches the stack.
 - **Keep tiers and divisions on separate charts.** Some tier colours are close to division colours (Tier 3's teal is near Advanced's green, and Tier 4's blue is near Novice's blue). They're never meant to appear together.
 - **The palette passes the colour-blindness checks.** Neighbouring tiers stay distinguishable to red-green colour-blind readers, and the lightest step is visible against white. The steps were tuned to do this, so don't change one without checking again.
-- **Older charts used a different tier palette.** Division Progression still uses the earlier one (light blue, dark blue, green, orange, red-orange, purple). New tier charts should use this one.
+- **Every tier chart uses this palette,** Division Progression included (it used an earlier one: light blue, dark blue, green, orange, red-orange, purple, until 2026-11-14).
+- **The shared datasets' example notebooks follow these guidelines too,** for divisions, tiers and roles. Their other colours (data sources, edition status, countries) aren't covered here.
 
 ## Leaders and followers
 

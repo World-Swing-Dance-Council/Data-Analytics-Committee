@@ -4,37 +4,49 @@ division, and by division and role (DECISIONS.md [193]). Slices overlap: a dance
 once overall but once in each role, and a dancer in two divisions counts in both, so the role
 and division rows add up to more than the overall row.
 
-Method (the one tested in Analysis/Todd's Scratch/Promotion Rates.ipynb, [183]), for each slice and year:
+Method (method 2, DECISIONS.md [212]; method 1 was [193]), for each slice and year:
 
   estimate = pointed + seen_unpointed / unpointed capture rate
 
   pointed           dancers WSDC recorded with a point in the slice that year: complete for
                     every year, so it is also a hard floor under the estimate.
   seen_unpointed    dancers our scrapes saw in the slice with no point in it that year.
+  entry capture     the share of WSDC's recorded entries in the slice (competitions.entrants,
+                    WSDC's own counts, [211]) whose dancer a scrape saw: how complete the scrapes
+                    are, measured. (Method 1 inferred it from the share of pointed dancers seen,
+                    which overstated older years: [212].)
   capture rate      the share of a slice's no-point dancers a scrape sees, read off curves
                     made by thinning 2025 and 2026 (the best-covered years) to 5%, 10% ...
-                    100% of their events, at the point where the share of pointed dancers
-                    captured matches the year's own. The estimate averages the two curves.
+                    100% of their events, at the point where the entry capture matches the
+                    year's own. The estimate averages the two curves.
   full coverage     the curves stop at 2025-26's own coverage, so on their own they estimate
                     what a scrape that complete would see. Each is extended to 100% along the
                     straight line through its 90% and 100% points (as Competitions Per Year's
                     to_full_coverage, [186]); the same line from 80% and 90% predicts the
                     observed year, and that check is kept in competitor_count_tests.
 
-Tested by hiding data: one of 2025 and 2026 is thinned until it captures pointed dancers at a
-target year's real rate, its competitors are estimated from the OTHER year's curve, and the
-estimate is compared with what that year really shows; 20 draws each way. A slice and year is
-written only when at least 90% of those 40 runs land within 10% -- the current, part year
-included; there is no row for a slice-year that fails (competitor_count_tests lists every
-result, passed or not). Not estimated at all: years before 2018 (too little scraped) and
-2020-21 (the pandemic: attendance unlike the calibration years).
+Two tests, both kept in competitor_count_tests; a slice-year is written only when it passes both:
+  holdout     one of 2025 and 2026 is thinned at random until its entry capture matches a
+              target year's, its competitors are estimated from the OTHER year's curve and
+              compared with what that year really shows; 20 draws each way, and 90% of the 40
+              runs must land within 10%.
+  selection   older years' scraped events aren't a random sample, so 2025 and 2026 each keep
+              only the editions of the event series scraped in the older year, and are
+              estimated the same way; both runs must land within 10%.
+Not estimated at all: years before 2018 (the selection test fails across most of their slices:
+mean errors 9-12% for 2015-17) and 2020-21 (the pandemic: attendance unlike the calibration years).
 
-  low / high   the range the test errors imply (their 10th to 90th percentiles at that year's
-               capture rate), never below the floor of pointed + seen_unpointed.
-  quality      high (we saw 80%+ of the slice's pointed dancers), medium (50-80%), or low
-               (under 50%).
+  estimate            corrected for the selection test's bias (method 3, [214]): older years'
+                      estimates come out a few percent low on it, so each slice-year from 2018 to
+                      2024 is divided by (1 + the mean of its two selection runs' errors);
+                      selection_adjustment_pct is the change. 2025-26 are the reference years.
+  low / high          the holdout's 10th to 90th percentile errors around the corrected estimate,
+                      widened to what each selection run alone implies, never below the floor of
+                      pointed + seen_unpointed.
+  quality             high (we saw 80%+ of the slice's entries), medium (50-80%), or low (under 50%).
+  entries_per_dancer  wsdc_entries / estimate: what the estimate implies, to compare across years.
 
-The test can't see behaviour that differs from 2025-26 (e.g. dancers entering more or fewer
+The tests can't see behaviour that differs from 2025-26 (e.g. dancers entering more or fewer
 events a year); that is what the quality grade is for. Unpointed dancers without a WSDC id
 are counted by name, so spelling variants of one person count twice (a small upward bias).
 
@@ -50,9 +62,13 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import catalog  # noqa: E402
 import wsdc_rules as R  # noqa: E402
 
-METHOD_VERSION = "1"
+METHOD_VERSION = "3"
 CALIBRATION_YEARS = (2025, 2026)
-FIRST_YEAR = 2018           # first year with enough scraped to estimate
+FIRST_YEAR = 2018           # earlier years fail the selection test across most slices (53-79% within 10%,
+                            # mean errors 9-12% for 2015-17), so they aren't estimated even where a slice passes ([212])
+# how coverage is measured ([212]): "entries" -- the share of WSDC's recorded entries (competitions.entrants)
+# whose dancer a scrape saw; "pointed" -- the share of WSDC's pointed dancers seen (method 1, [193])
+CAPTURE = "entries"
 SKIPPED_YEARS = (2020, 2021)
 CURVE_SEEDS = 8
 TEST_SEEDS = 20
@@ -62,7 +78,7 @@ PASS_SHARE = 0.9            # ... and a slice-year is published when 90% of its 
 
 def connect():
     con = duckdb.connect()
-    for name in ("results", "wsdc_placements"):
+    for name in ("results", "wsdc_placements", "competitions"):
         con.execute("CREATE VIEW %s AS SELECT * FROM read_parquet('%s')"
                     % (name, catalog.path(name).replace("'", "''")))
     con.execute("CREATE TABLE lvl AS SELECT * FROM (VALUES %s) t(level, level_name, rank)"
@@ -153,6 +169,42 @@ FROM (
 ) AS s
 LEFT JOIN pointed_people AS p USING (division, role, person, yr);
 
+-- WSDC's recorded entries (one dancer in one division and role at one edition), by slice and
+-- year: competitions.entrants, WSDC's own counts (its backup from 2011, else its results forms)
+CREATE TABLE wsdc_entries AS
+WITH
+    e AS (
+        SELECT
+            l.level,
+            c.role,
+            year(c.event_edition_date) AS yr,
+            sum(c.entrants) AS n
+        FROM competitions AS c
+        JOIN lvl AS l ON l.level_name = c.wsdc_division
+        WHERE c.wsdc_pointed
+            AND c.role IN ('leader', 'follower')
+            AND c.entrants IS NOT NULL
+        GROUP BY ALL
+    )
+
+SELECT 'ALL' AS division, 'both' AS role, yr, sum(n) AS wsdc_entries FROM e GROUP BY ALL
+UNION ALL
+SELECT 'ALL', role, yr, sum(n) FROM e GROUP BY ALL
+UNION ALL
+SELECT level, 'both', yr, sum(n) FROM e GROUP BY ALL
+UNION ALL
+SELECT level, role, yr, sum(n) FROM e GROUP BY ALL;
+
+-- the entries our scrapes saw, by slice and year (a dancer in two divisions at one event: two entries)
+CREATE TABLE seen_entries AS
+SELECT 'ALL' AS division, 'both' AS role, yr, count(*) AS seen_entries FROM entries GROUP BY ALL
+UNION ALL
+SELECT 'ALL', role, yr, count(*) FROM entries GROUP BY ALL
+UNION ALL
+SELECT level, 'both', yr, count(*) FROM entries GROUP BY ALL
+UNION ALL
+SELECT level, role, yr, count(*) FROM entries GROUP BY ALL;
+
 CREATE TABLE slice_years AS
 WITH
     pointed AS (
@@ -183,9 +235,15 @@ SELECT
     coalesce(p.pointed, 0) AS pointed,
     coalesce(s.seen_pointed, 0) AS seen_pointed,
     coalesce(s.seen_unpointed, 0) AS seen_unpointed,
-    s.seen_pointed / p.pointed AS capture
+    s.seen_pointed / p.pointed AS pointed_capture,
+    w.wsdc_entries,
+    coalesce(se.seen_entries, 0) AS seen_entries,
+    se.seen_entries / w.wsdc_entries AS entry_capture,
+    {capture} AS capture
 FROM pointed AS p
-FULL JOIN seen AS s USING (division, role, yr);
+FULL JOIN seen AS s USING (division, role, yr)
+LEFT JOIN wsdc_entries AS w USING (division, role, yr)
+LEFT JOIN seen_entries AS se USING (division, role, yr);
 
 -- the share of WSDC's event editions with the division (any ladder division, for ALL) we scraped
 CREATE TABLE event_coverage AS
@@ -270,6 +328,28 @@ WITH
             se.yr
         FROM kept AS k
         JOIN slice_entries AS se USING (event_edition_id{slice_keys})
+    ),
+
+    kept_entries AS (
+        -- the entries of the kept editions, by slice
+        SELECT
+            k.run,
+            sl.division,
+            sl.role,
+            count(*) AS seen_entries
+        FROM kept AS k
+        JOIN entries AS e USING (event_edition_id)
+        JOIN (
+            SELECT 'ALL' AS division, 'both' AS role, NULL AS lv, NULL AS rl
+            UNION ALL SELECT 'ALL', 'leader', NULL, 'leader'
+            UNION ALL SELECT 'ALL', 'follower', NULL, 'follower'
+            UNION ALL SELECT level, 'both', level, NULL FROM lvl
+            UNION ALL SELECT level, 'leader', level, 'leader' FROM lvl
+            UNION ALL SELECT level, 'follower', level, 'follower' FROM lvl
+        ) AS sl
+            ON (sl.lv IS NULL OR sl.lv = e.level) AND (sl.rl IS NULL OR sl.rl = e.role)
+        {entry_filter}
+        GROUP BY ALL
     )
 
 SELECT
@@ -277,9 +357,11 @@ SELECT
     s.division,
     s.role,
     count(*) FILTER (WHERE p.pointed) AS seen_pointed,
-    count(*) FILTER (WHERE NOT p.pointed) AS seen_unpointed
+    count(*) FILTER (WHERE NOT p.pointed) AS seen_unpointed,
+    any_value(ke.seen_entries) AS seen_entries
 FROM seen AS s
 JOIN seen_people AS p USING (division, role, person, yr)
+LEFT JOIN kept_entries AS ke USING (run, division, role)
 GROUP BY ALL
 """
 
@@ -294,7 +376,7 @@ SELECT
 FROM (VALUES {cal_years}) AS c(yr)
 CROSS JOIN range(1, 21) AS k
 CROSS JOIN range({seeds}) AS s;
-""" + THIN.format(out="curve_counts", runs="curve_runs", run_cols="", slice_keys="") + """;
+""" + THIN.format(out="curve_counts", runs="curve_runs", run_cols="", slice_keys="", entry_filter="") + """;
 
 -- each curve: at each thinning, the share of pointed dancers captured (x) and the share of the
 -- year's seen no-point dancers still seen (u, 1 at no thinning)
@@ -304,7 +386,7 @@ SELECT
     c.division,
     c.role,
     r.keep,
-    avg(c.seen_pointed) / any_value(y.pointed) AS x,
+    avg({run_capture}) AS x,
     avg(c.seen_unpointed) / any_value(y.seen_unpointed) AS u
 FROM curve_counts AS c
 JOIN curve_runs AS r USING (run)
@@ -427,7 +509,8 @@ FROM directions AS d
 CROSS JOIN targets AS t
 CROSS JOIN range({seeds}) AS s;
 """ + THIN.format(out="test_counts", runs="test_runs", run_cols=",\n            r.division,\n            r.role",
-                  slice_keys=", division, role") + """;
+                  slice_keys=", division, role",
+                  entry_filter="WHERE sl.division = k.division AND sl.role = k.role") + """;
 
 CREATE TABLE test_errors AS
 SELECT
@@ -437,7 +520,7 @@ SELECT
     r.role,
     100 * (
         (y.pointed + c.seen_unpointed
-            / curve_at(r.calibration, r.division, r.role, c.seen_pointed / y.pointed, 'u_observed'))
+            / curve_at(r.calibration, r.division, r.role, {run_capture}, 'u_observed'))
         / (y.pointed + y.seen_unpointed) - 1
     ) AS error_pct
 FROM test_counts AS c
@@ -457,6 +540,110 @@ SELECT
     quantile_cont(error_pct, 0.9) AS p90_error_pct,
     max(abs(error_pct)) AS worst_error_pct
 FROM test_errors
+GROUP BY ALL;
+"""
+
+# The selection test ([212]): older years' scraped events aren't a random sample, so the random thinning
+# above is too lenient for them. Here each calibration year keeps only the editions of the event series
+# that were scraped in an older year, and is estimated from the OTHER calibration year's curve: the
+# older year's selection of events, on a year whose answer is known. Two runs per older year and slice.
+SELECTION = """
+CREATE TABLE selection_runs AS
+WITH
+    ed AS (
+        SELECT DISTINCT
+            event_edition_id,
+            yr,
+            CASE WHEN event_edition_id LIKE 'wsdc:%' THEN split_part(event_edition_id, ':', 2) END AS series
+        FROM entries
+    )
+
+SELECT
+    o.yr || '_' || t.yr AS run,
+    o.yr AS old_year,
+    t.yr AS test_year,
+    t.event_edition_id
+FROM (SELECT DISTINCT yr, series FROM ed WHERE series IS NOT NULL) AS o
+JOIN ed AS t ON t.series = o.series AND t.yr IN ({cal_list})
+WHERE o.yr >= {first_year}
+    AND o.yr NOT IN ({skipped})
+    AND o.yr NOT IN ({cal_list});
+
+CREATE TABLE selection_counts AS
+WITH
+    seen AS (
+        SELECT DISTINCT
+            r.run,
+            se.division,
+            se.role,
+            se.person,
+            se.yr
+        FROM selection_runs AS r
+        JOIN slice_entries AS se USING (event_edition_id)
+    ),
+
+    kept_entries AS (
+        SELECT
+            r.run,
+            sl.division,
+            sl.role,
+            count(*) AS seen_entries
+        FROM selection_runs AS r
+        JOIN entries AS e USING (event_edition_id)
+        JOIN (
+            SELECT 'ALL' AS division, 'both' AS role, NULL AS lv, NULL AS rl
+            UNION ALL SELECT 'ALL', 'leader', NULL, 'leader'
+            UNION ALL SELECT 'ALL', 'follower', NULL, 'follower'
+            UNION ALL SELECT level, 'both', level, NULL FROM lvl
+            UNION ALL SELECT level, 'leader', level, 'leader' FROM lvl
+            UNION ALL SELECT level, 'follower', level, 'follower' FROM lvl
+        ) AS sl
+            ON (sl.lv IS NULL OR sl.lv = e.level) AND (sl.rl IS NULL OR sl.rl = e.role)
+        GROUP BY ALL
+    )
+
+SELECT
+    s.run,
+    s.division,
+    s.role,
+    count(*) FILTER (WHERE p.pointed) AS seen_pointed,
+    count(*) FILTER (WHERE NOT p.pointed) AS seen_unpointed,
+    any_value(ke.seen_entries) AS seen_entries
+FROM seen AS s
+JOIN seen_people AS p USING (division, role, person, yr)
+LEFT JOIN kept_entries AS ke USING (run, division, role)
+GROUP BY ALL;
+
+CREATE TABLE selection_errors AS
+SELECT
+    r.old_year,
+    r.test_year,
+    c.division,
+    c.role,
+    100 * (
+        (y.pointed + c.seen_unpointed
+            / curve_at(CASE r.test_year WHEN {cal_a} THEN {cal_b} ELSE {cal_a} END, c.division, c.role,
+                       {run_capture}, 'u_observed'))
+        / (y.pointed + y.seen_unpointed) - 1
+    ) AS error_pct
+FROM selection_counts AS c
+JOIN (SELECT DISTINCT run, old_year, test_year FROM selection_runs) AS r USING (run)
+JOIN slice_years AS y ON y.division = c.division AND y.role = c.role AND y.yr = r.test_year;
+
+-- per slice and older year: passed when every run is within {within}%; the calibration years
+-- themselves have no selection test (they are the reference)
+CREATE TABLE selection_summary AS
+SELECT
+    division,
+    role,
+    old_year AS yr,
+    count(*) AS runs,
+    avg(error_pct) AS mean_error_pct,
+    min(error_pct) AS min_error_pct,
+    max(error_pct) AS max_error_pct,
+    max(abs(error_pct)) AS worst_error_pct,
+    bool_and(abs(error_pct) <= {within}) AS passed
+FROM selection_errors
 GROUP BY ALL;
 """
 
@@ -500,19 +687,30 @@ SELECT
     y.seen_pointed + y.seen_unpointed AS seen,
     y.seen_pointed,
     y.seen_unpointed,
-    y.capture AS capture_rate,
+    y.pointed_capture AS capture_rate,
+    y.wsdc_entries,
+    y.seen_entries,
+    y.entry_capture,
     v.coverage AS event_coverage,
-    e.estimate,
+    e.estimate AS raw_estimate,
+    -- corrected for the selection test's bias ([214]): older years' scraped events come out a few
+    -- percent low; the mean of the two runs' errors is taken out. Calibration years have no test.
+    e.estimate / (1 + coalesce(sel.mean_error_pct, 0) / 100) AS estimate,
+    100 * (1 / (1 + coalesce(sel.mean_error_pct, 0) / 100) - 1) AS selection_adjustment_pct,
+    sel.min_error_pct AS sel_min_error_pct,
+    sel.max_error_pct AS sel_max_error_pct,
     t.runs AS test_runs,
     t.within_share AS test_within_10pct,
     t.p10_error_pct,
     t.p90_error_pct,
     CASE
-        WHEN y.yr < {first_year} THEN 'not estimated: too little scraped before {first_year}'
+        WHEN y.yr < {first_year} THEN 'not estimated: the selection test fails across most slices before {first_year}'
         WHEN y.yr IN ({skipped}) THEN 'not estimated: the pandemic years'
         WHEN coalesce(y.capture, 0) = 0 THEN 'not estimated: none of its pointed dancers scraped'
         WHEN t.within_share < {pass_share} THEN 'not published: ' || printf('%.0f', 100 * t.within_share)
             || '% of test runs within {within_int}% (needs {pass_int}%)'
+        WHEN NOT coalesce(sel.passed, true) THEN 'not published: the selection test missed by up to '
+            || printf('%.0f', sel.worst_error_pct) || '% (needs every run within {within_int}%)'
     END AS reason,
     d.data_to,
     y.yr = (SELECT max(yr) FROM data_to) AND month(d.data_to) < 12 AS partial_year
@@ -521,6 +719,7 @@ LEFT JOIN lvl AS l ON l.level = y.division
 LEFT JOIN event_coverage AS v ON v.division = y.division AND v.yr = y.yr
 LEFT JOIN estimates AS e ON e.division = y.division AND e.role = y.role AND e.yr = y.yr
 LEFT JOIN test_summary AS t ON t.division = y.division AND t.role = y.role AND t.yr = y.yr
+LEFT JOIN selection_summary AS sel ON sel.division = y.division AND sel.role = y.role AND sel.yr = y.yr
 LEFT JOIN data_to AS d ON d.yr = y.yr;
 """
 
@@ -530,10 +729,14 @@ def build():
     cal = ", ".join("(%d)" % y for y in CALIBRATION_YEARS)
     skipped = ", ".join(str(y) for y in SKIPPED_YEARS)
     a, b = CALIBRATION_YEARS
-    con.execute(BASE)
-    con.execute(CURVES.format(cal_years=cal, seeds=CURVE_SEEDS))
+    capture = {"entries": "se.seen_entries / w.wsdc_entries", "pointed": "s.seen_pointed / p.pointed"}[CAPTURE]
+    run_capture = {"entries": "c.seen_entries / y.wsdc_entries", "pointed": "c.seen_pointed / y.pointed"}[CAPTURE]
+    con.execute(BASE.replace("{capture}", capture))
+    con.execute(CURVES.format(cal_years=cal, seeds=CURVE_SEEDS, run_capture=run_capture))
     con.execute(TESTS.format(directions="(%d, %d), (%d, %d)" % (a, b, b, a), first_year=FIRST_YEAR,
-                             skipped=skipped, seeds=TEST_SEEDS, within=WITHIN))
+                             skipped=skipped, seeds=TEST_SEEDS, within=WITHIN, run_capture=run_capture))
+    con.execute(SELECTION.format(cal_list=", ".join(str(y) for y in CALIBRATION_YEARS), cal_a=a, cal_b=b,
+                                 first_year=FIRST_YEAR, skipped=skipped, within=WITHIN, run_capture=run_capture))
     con.execute(ESTIMATES.format(cal_years=cal, first_year=FIRST_YEAR, skipped=skipped,
                                  pass_share=PASS_SHARE, within_int=int(WITHIN),
                                  pass_int=int(100 * PASS_SHARE)))
@@ -548,13 +751,22 @@ def build():
             seen_pointed,
             seen_unpointed,
             capture_rate,
+            wsdc_entries,
+            seen_entries,
+            entry_capture,
             event_coverage,
             round(estimate) AS estimate,
-            round(greatest(pointed + seen_unpointed, estimate / (1 + p90_error_pct / 100))) AS low,
-            round(greatest(pointed + seen_unpointed, estimate / (1 + p10_error_pct / 100))) AS high,
+            round(wsdc_entries / estimate, 2) AS entries_per_dancer,
+            round(selection_adjustment_pct, 1) AS selection_adjustment_pct,
+            -- the range: the holdout's 10th-90th percentile errors around the corrected estimate,
+            -- widened to what each selection run alone would imply, never below the floor
+            round(greatest(pointed + seen_unpointed, least(estimate / (1 + p90_error_pct / 100),
+                  coalesce(raw_estimate / (1 + sel_max_error_pct / 100), estimate)))) AS low,
+            round(greatest(pointed + seen_unpointed, estimate / (1 + p10_error_pct / 100),
+                  coalesce(raw_estimate / (1 + sel_min_error_pct / 100), estimate))) AS high,
             CASE
-                WHEN capture_rate >= 0.8 THEN 'high'
-                WHEN capture_rate >= 0.5 THEN 'medium'
+                WHEN {quality_capture} >= 0.8 THEN 'high'
+                WHEN {quality_capture} >= 0.5 THEN 'medium'
                 ELSE 'low'
             END AS quality,
             test_runs,
@@ -564,7 +776,7 @@ def build():
         FROM counts
         WHERE reason IS NULL      -- only slice-years whose estimate passed the test
         ORDER BY yr, CASE breakdown WHEN 'overall' THEN 0 WHEN 'role' THEN 1 WHEN 'division' THEN 2 ELSE 3 END, rank, role
-    """).fetchall()
+    """.replace("{quality_capture}", "entry_capture" if CAPTURE == "entries" else "capture_rate")).fetchall()
     cols = [d[0] for d in con.description]
     built = datetime.date.today()
     out = [dict(zip(cols, r), method_version=METHOD_VERSION, built_on=built) for r in rows]
@@ -584,6 +796,24 @@ def build():
             t.within_share >= ? AS passed
         FROM test_summary AS t
         LEFT JOIN lvl AS l ON l.level = t.division
+
+        UNION ALL
+
+        -- the selection test: each older year's scraped event series, on 2025 and 2026 ([212])
+        SELECT
+            'selection',
+            coalesce(l.level_name, 'All divisions'),
+            s.role,
+            s.yr,
+            s.runs,
+            NULL,
+            s.mean_error_pct,
+            s.min_error_pct,
+            s.max_error_pct,
+            s.worst_error_pct,
+            s.passed
+        FROM selection_summary AS s
+        LEFT JOIN lvl AS l ON l.level = s.division
 
         UNION ALL
 

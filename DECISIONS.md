@@ -6672,3 +6672,41 @@ relative, ".75 (+0.05)", shaded by the relative part.
 - **Caveat, on the page too:** this is agreement with colleagues, not correctness -- a judge who sees
   what the others missed scores lower. A round with few ordered pairs (a judge who calls back almost
   everyone) can read 0.00 or 1.00; pooling by pairs keeps it from swamping the averages.
+
+**[211]** 2026-11-14 — **New dataset `competitions`: one row per competition per role at every edition; results-form division data extracted; the lookup app groups rounds by it (Todd's request).**
+- **WSDC's entrant counts were never used.** The MySQL backup's `competitions` table holds
+  `leader_count` / `follower_count` and `finals_count` for every WSDC division held from 2011 on (its
+  blank rows are placeholders for divisions not held). Nothing in the repo read them, and [188]'s
+  premise ("WSDC records every division's tier but not its entrant count") was true only of the
+  public registry. Checked against the scrapes: of 5,370 scraped divisions matched to the backup, the
+  page's largest round equals WSDC's count for 88% and is within 2 for 97% (median difference 0).
+  The backup's tier columns are empty.
+- **Results forms, now extracted** (`extract_scoring_software.py` -> `results_form_divisions`): per
+  division held and role, the Info Summary's contestants recap (counts, prelims / quarters / semis
+  held, finals couples; found by its header labels) and each division tab's declared tier. 6,550
+  rows from 523 forms. The counts equal the backup's on 99.7% of rows, finals couples on 99.6%: the
+  forms confirm the backup, and stand in for it without one ([206]).
+- **Tiers agree, so one column** (Todd: a separate column only where sources often disagree). The
+  tier the entrant count implies equals the tier the winner's points were scored in on every row
+  with both; the form's declared tier differs on 0.8% (44 rows, every one "Tier 6" on a division
+  scored in Tiers 1-4: a form slip). `tier` = scored, else implied, else declared; the others are in
+  `row_info` and the slips in `competitions_review`.
+- **Sources in `row_info`, not columns** (Todd): as in `results`, the columns hold values and
+  `row_info` how each was settled, with other sources' values where they differ.
+- **Grain and scope** (Todd: include non-WSDC competitions): edition x competition x role. A
+  competition is a WSDC division or any scraped contest (Strictly, Pro-Am, routines, local J&Js):
+  12,858 WSDC-pointed competitions and 6,034 others. Scraped divisions join into competitions as the
+  lookup app did (same key without round and role words; never two with the same round and role),
+  now in the pipeline. WSDC's record goes with the scraped competition carrying its division, the
+  biggest if two. No edition is scraped by two sources.
+- **Coverage:** every WSDC division from 2011 has an entrant count except one edition newer than
+  the backup with no form yet; before 2011 none do (finalists, tier and points only).
+- **The lookup app reads it** (Todd): `competition_key()` is now a lookup of each scraped division's
+  `competition_id` (WSDC's own rows go with their division's), and names come from the dataset.
+  Without the file, each division shows as its own competition. On 60 sampled editions (15 per
+  source) the event pages' competitions are identical to the old grouping; names now drop round
+  words even for a one-page competition ("Jack & Jill WSDC Advanced Finals" -> "... Advanced").
+- **Shared** as a fourth export folder, Competitions (`competitions.parquet` / `.csv`, `schema.md`,
+  `Competitions Examples.ipynb`, manifest), like Event Editions.
+- **Next:** competitor counts and the analyses built on estimated field sizes (Entrants Per Division,
+  `division_fields`' `usable`, Division Progression) can use WSDC's counts instead.

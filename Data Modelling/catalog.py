@@ -175,6 +175,16 @@ DATASETS = {
         "chief_judge": STR, "scoreperson": STR,
         "judges": LIST,               # the judging panel, most rounds judged first where the form counts them
         "judge_rounds": LIST}),       # rounds each of `judges` judged (same order); blank where not given
+    "results_form_divisions": ("02_intermediate", "wsdc_results_forms", {  # per division held and role ([211])
+        "filename": STR, "wsdc_event_id": STR, "wsdc_event_date": DATE,
+        "division": STR,              # WSDC's name: Newcomer ... Champions, Masters, Juniors, Sophisticated
+        "role": STR,                  # leader | follower
+        "entrants": INT,              # the contestants recap's count, else the division tab's
+        "entrants_from": STR,         # recap | division tab
+        "entrants_tab": INT,          # the division tab's own count, for checking against the recap
+        "tier_declared": INT,         # the tier the division tab says the event scored the role in
+        "prelims": BOOL, "quarters": BOOL, "semis": BOOL,  # the recap's contest format
+        "finals_couples": INT}),
     "scoring_software_unmatched": ("02_intermediate", "wsdc_results_forms", {
         "filename": STR, "event_name": STR, "scoring_software": STR, "reason": STR}),
 
@@ -296,6 +306,29 @@ DATASETS = {
         "judge_wsdc_ids": LIST,       # each of `judges`' WSDC id (same order); blank where not matched ([207])
         "chief_judge_wsdc_id": STR,
         "row_info": STR}),            # JSON: how dates, names and ids were settled ([194])
+    # One row per competition per role at every edition: WSDC divisions and every scraped contest, its
+    # rounds joined (03_primary/editions/competitions.py, [211]). How each value was settled: row_info.
+    "competitions": ("03_primary", "editions", {
+        "event_edition_id": STR, "wsdc_event_id": STR, "event_edition_name": STR, "event_edition_date": DATE,
+        "competition_id": STR,        # <event_edition_id>|<competition key>; "#2" on a second contest of one name
+        "competition": STR,           # the scraped name without round and role words, else "<division> Jack & Jill"
+        "wsdc_division": STR,         # blank for a competition outside WSDC's divisions
+        "competition_type": STR,      # Jack & Jill | Strictly | Pro-Am | Routine / Classic / Showcase | Other
+        "competition_bucket": STR,    # as in results
+        "wsdc_pointed": BOOL,         # WSDC recorded it (placements, a count, or a form)
+        "role": STR,                  # leader | follower | switch; a couples contest has both, same counts
+        "entrants": INT,              # WSDC's count (backup, else results form), else the page's largest round
+        "finalists": INT,             # finals couples: backup, form, the scraped final, else WSDC's placements
+        "rounds": LIST,               # e.g. [prelim, semi, final]: the form's contest format, else the scrape's
+        "tier": INT,                  # WSDC-pointed only: scored (winner's points), else implied, else declared
+        "points_total": INT, "winner_points": INT,  # WSDC's placements in the role
+        "source": STR,                # the scraped source; blank for a WSDC record alone
+        "source_divisions": LIST,     # the scraped divisions (results.raw_division) joined into it
+        "sources": LIST,              # wsdc_backup | results_form | wsdc_registry | the scraped source
+        "row_info": STR}),            # JSON: each value's source, and other sources' values where they differ
+    "competitions_review": ("03_primary", "editions", {  # where the sources disagree ([211])
+        "check": STR, "event_edition_id": STR, "competition": STR, "role": STR,
+        "value": STR, "compared_with": STR, "detail": STR}),
     "event_editions_review": ("03_primary", "editions", {  # review list ([194])
         "check": STR, "event_edition_id": STR, "event_edition_name": STR, "start_date": DATE,
         "detail": STR}),
@@ -423,7 +456,7 @@ REVIEW_DATASETS = {
     "eepro_rejections", "dc_rejections", "sd_rejections", "wdr_rejections", "wsdc_rejections",
     "scoring_software_unmatched", "event_crosswalk_unmatched", "dancer_aliases_conflicts",
     "merge_conflicts", "dc_score_failures", "identity_review", "wsdc_aliases",
-    "export_losses", "event_editions_review", "wsdc_source_differences", "judge_identity_review",
+    "export_losses", "event_editions_review", "competitions_review", "wsdc_source_differences", "judge_identity_review",
 }
 
 

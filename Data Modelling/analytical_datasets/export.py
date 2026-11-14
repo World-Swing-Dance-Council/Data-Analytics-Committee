@@ -1,6 +1,6 @@
 """Export the analytical datasets for sharing with other analysts.
 
-Writes three sibling folders under <data root>/Analytical Datasets/:
+Writes four sibling folders under <data root>/Analytical Datasets/:
   Competition Results/
     results.parquet / results.csv           the pipeline's final `results` table (typed / plain text)
     schema.md, Competition Results Examples.ipynb      from competition_results/ (this folder)
@@ -8,6 +8,10 @@ Writes three sibling folders under <data root>/Analytical Datasets/:
   Event Editions/                           DECISIONS.md [194], [204]
     event_editions.parquet / .csv           one row per event edition
     schema.md, Event Editions Examples.ipynb           from event_editions/ (this folder)
+    export_manifest.json
+  Competitions/                             DECISIONS.md [211]
+    competitions.parquet / .csv             one row per competition per role at every edition
+    schema.md, Competitions Examples.ipynb             from competitions/ (this folder)
     export_manifest.json
   Lookup App/                               the lookup app (lookup_app/ here), run from it:
                                               pip install -r requirements.txt; python lookup_app.py
@@ -19,10 +23,10 @@ root, like every other pipeline output); schema.md and the example notebook
 are versioned here and copied alongside it. The exported folder is
 self-contained -- the notebook reads results.parquet from its own folder and
 needs no repo, config.py or catalog.py. Re-run after the pipeline whenever
-the shared copy should be refreshed. DECISIONS.md [84]; the three-folder layout, [204].
+the shared copy should be refreshed. DECISIONS.md [84]; the folder layout, [204] and [211].
 
 When config.py sets WSDC_SHARED_DRIVE, the export is also uploaded there, to
-<shared drive>/Analytical Datasets/<folder>/ for each of the three ([169]): each folder is
+<shared drive>/Analytical Datasets/<folder>/ for each of the four ([169]): each folder is
 made to match the export (files the export no longer has are removed from it; nothing
 else under Analytical Datasets, such as Raw Cache, is touched),
 and Google Drive's own sync carries it to the committee. --no-drive skips it.
@@ -67,12 +71,14 @@ import config  # noqa: E402
 import catalog  # noqa: E402
 import raw_cache  # noqa: E402
 
-FOLDERS = ["Competition Results", "Event Editions", "Lookup App"]  # under Analytical Datasets/
+FOLDERS = ["Competition Results", "Event Editions", "Competitions", "Lookup App"]  # under Analytical Datasets/
 DEST = config.dest_dir("Analytical Datasets", "Competition Results")
 EE_DEST = config.dest_dir("Analytical Datasets", "Event Editions")
+COMP_DEST = config.dest_dir("Analytical Datasets", "Competitions")
 APP_DEST = config.dest_dir("Analytical Datasets", "Lookup App")
 CR_DOCS = ["schema.md", "Competition Results Examples.ipynb"]       # from competition_results/
 EE_DOCS = ["schema.md", "Event Editions Examples.ipynb"]            # from event_editions/
+COMP_DOCS = ["schema.md", "Competitions Examples.ipynb"]             # from competitions/
 APP_FILES = ["lookup_app.py", "requirements.txt", "Lookup App.md", "wsdc_logo.png"]  # from lookup_app/
 
 
@@ -280,6 +286,28 @@ def write_ee_manifest():
         json.dump(manifest, f, indent=2)
 
 
+def write_comp_manifest():
+    """Competitions' export_manifest.json: when and from which commit, and its row counts."""
+    con = duckdb.connect()
+    con.execute("create view c as select * from read_parquet(%s)"
+                % sql_text(os.path.join(COMP_DEST, "competitions.parquet")))
+    rows, comps, pointed, counted, first, last = con.execute("""
+        select
+            count(*),
+            count(distinct competition_id),
+            count(distinct competition_id) filter (where wsdc_pointed),
+            count(*) filter (where entrants is not null),
+            min(event_edition_date)::varchar,
+            max(event_edition_date)::varchar
+        from c
+    """).fetchone()
+    manifest = {"built_at": datetime.datetime.now().isoformat(timespec="seconds"), "git_commit": git_commit(),
+                "rows": rows, "competitions": comps, "wsdc_pointed_competitions": pointed,
+                "rows_with_entrants": counted, "first_date": first, "last_date": last}
+    with open(os.path.join(COMP_DEST, "export_manifest.json"), "w") as f:
+        json.dump(manifest, f, indent=2)
+
+
 def write_manifest(results_path):
     """Competition Results' export_manifest.json: when and from which commit, and its counts."""
     con = duckdb.connect()
@@ -362,6 +390,8 @@ def main():
         raise SystemExit("no results dataset yet -- run the pipeline through calculated_fields.py first")
     if not catalog.exists("event_editions"):
         raise SystemExit("no event_editions dataset yet -- run 03_primary/editions/event_editions.py first")
+    if not catalog.exists("competitions"):
+        raise SystemExit("no competitions dataset yet -- run 03_primary/editions/competitions.py first")
 
     # Competition Results
     shutil.copyfile(catalog.path("results"), os.path.join(DEST, "results.parquet"))
@@ -383,6 +413,13 @@ def main():
     for name in EE_DOCS:
         shutil.copyfile(os.path.join(HERE, "event_editions", name), os.path.join(EE_DEST, name))
     write_ee_manifest()
+
+    # Competitions ([211])
+    shutil.copyfile(catalog.path("competitions"), os.path.join(COMP_DEST, "competitions.parquet"))
+    shutil.copyfile(catalog.path("competitions", "csv"), os.path.join(COMP_DEST, "competitions.csv"))
+    for name in COMP_DOCS:
+        shutil.copyfile(os.path.join(HERE, "competitions", name), os.path.join(COMP_DEST, name))
+    write_comp_manifest()
 
     # Lookup App, with its optional inputs: WSDC's registered names, other names dancers go by, and
     # each judge's agreement with the rest of the panel ([210])

@@ -15,6 +15,11 @@ merged_results.csv's own wsdc_event_id column), and writes:
                                   panel of every matched form, whether or
                                   not it names its scoring software
                                   (DECISIONS.md [200])
+  results_form_divisions.csv      per WSDC division held and role: the
+                                  entrant count and round format from the
+                                  Info Summary's contestants recap, and the
+                                  tier the event declared on the division's
+                                  own tab (DECISIONS.md [211])
   scoring_software_unmatched.csv  filename, extracted event name,
                                   extracted scoring_software, reason --
                                   every file that couldn't be confidently
@@ -405,6 +410,128 @@ def finalist_ids(path):
     return ids
 
 
+FORM_DIVISIONS = {"newcomer": "Newcomer", "novice": "Novice", "intermediate": "Intermediate",
+                  "advanced": "Advanced", "all-stars": "All-Stars", "all stars": "All-Stars", "allstars": "All-Stars",
+                  "champions": "Champions", "masters": "Masters", "juniors": "Juniors",
+                  "sophisticated": "Sophisticated"}
+
+
+def _cell(v):
+    return "" if v is None else str(v).strip()
+
+
+def _number(v):
+    """An entrant or couples count: 43.0 / "43" -> 43; blank or text -> None."""
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return int(v) if float(v).is_integer() and v >= 0 else None
+    m = re.match(r"^\s*(\d+)(?:\.0+)?\s*$", _cell(v))
+    return int(m.group(1)) if m else None
+
+
+def _yes_no(v):
+    s = _cell(v).lower()
+    return True if s in ("yes", "y", "x", "true") else False if s in ("no", "n", "false") else None
+
+
+def _tier(v):
+    """"Tier 4" / 4.0 / "4" -> 4; anything else -> None."""
+    m = re.match(r"^\s*(?:tier\s*)?([1-6])(?:\.0+)?\s*$", _cell(v), re.I)
+    return int(m.group(1)) if m else None
+
+
+def form_division(name):
+    """A recap row's or a division tab's division name -> WSDC's ("All-Stars"), or None."""
+    s = _cell(name).lower().rstrip(":").strip()
+    for k, v in FORM_DIVISIONS.items():
+        if s.startswith(k):
+            return v
+    return None
+
+
+def recap_table(rows):
+    """The Info Summary's "WSDC Jack & Jill Contestants Recap": {division: {leaders, followers,
+    prelims, quarters, semis, finals_couples}}. Found by its header labels, not fixed cells -- the
+    templates put it on different rows -- and read by the header's columns."""
+    out = {}
+    for h, row in enumerate(rows):
+        cells = [_cell(c).lower() for c in row]
+        if not any(c.startswith("division") for c in cells) or not any("number of contestants" in c for c in cells):
+            continue
+        sub = [_cell(c).lower() for c in rows[h + 1]] if h + 1 < len(rows) else []
+        if "leaders" not in sub or "followers" not in sub:
+            continue
+        col = {"leaders": sub.index("leaders"), "followers": sub.index("followers")}
+        yes_no = [i for i, c in enumerate(sub) if c.startswith("(yes")]
+        couples = [i for i, c in enumerate(sub) if "couples" in c]
+        name_col = next(i for i, c in enumerate(cells) if c.startswith("division"))
+        for row in rows[h + 2:]:
+            div = form_division(row[name_col] if name_col < len(row) else None)
+            if div is None:
+                if _cell(row[name_col] if name_col < len(row) else "").lower().startswith("total"):
+                    break
+                continue
+            get = lambda i: row[i] if i is not None and i < len(row) else None
+            rounds = [_yes_no(get(i)) for i in yes_no[:3]] + [None] * (3 - len(yes_no[:3]))
+            out[div] = {"leaders": _number(get(col["leaders"])), "followers": _number(get(col["followers"])),
+                        "prelims": rounds[0], "quarters": rounds[1], "semis": rounds[2],
+                        "finals_couples": _number(get(couples[0] if couples else None))}
+        break
+    return out
+
+
+def _after_label(row, label):
+    """The first non-blank cell after the cell reading `label` ("Leader:") on a row."""
+    cells = [_cell(c).lower() for c in row]
+    for i, c in enumerate(cells):
+        if c.startswith(label):
+            return next((row[j] for j in range(i + 1, len(row)) if _cell(row[j])), None)
+    return None
+
+
+def division_sheet(rows):
+    """A division tab: (division, {leaders, followers, tier_leader, tier_follower, finals_couples})."""
+    div, info = None, {}
+    for row in rows:
+        cells = [_cell(c) for c in row]
+        first = next((c for c in cells if c), "").lower()
+        if first.startswith("contest / division"):
+            div = form_division(next((c for c in cells[1:] if c), None) or "")
+        elif "how many initial competitors" in first:
+            info["leaders"], info["followers"] = _number(_after_label(row, "leader")), _number(_after_label(row, "follower"))
+        elif first.startswith("which tier"):
+            info["tier_leader"], info["tier_follower"] = _tier(_after_label(row, "leader")), _tier(_after_label(row, "follower"))
+        elif "couples danced in a finals" in first:
+            info["finals_couples"] = next((_number(c) for c in row[1:] if _number(c) is not None), None)
+    return div, info
+
+
+def form_divisions(info_rows, path, event_id, event_date, filename):
+    """results_form_divisions rows for one form: per WSDC division held and role, the recap's counts
+    and round format, and the division tab's declared tier (tab counts where the recap has none)."""
+    recap = recap_table(info_rows or [])
+    tabs = {}
+    for rows in division_tabs(path):
+        div, info = division_sheet(rows)
+        if div:
+            tabs[div] = info
+    out = []
+    for div in [d for d in dict.fromkeys(FORM_DIVISIONS.values()) if d in recap or d in tabs]:
+        r, t = recap.get(div, {}), tabs.get(div, {})
+        for role, plural in (("leader", "leaders"), ("follower", "followers")):
+            entrants = r.get(plural) if r.get(plural) is not None else t.get(plural)
+            if not entrants:  # a division not held: 0 or blank on both
+                continue
+            out.append({"filename": filename, "wsdc_event_id": event_id, "wsdc_event_date": event_date,
+                        "division": div, "role": role, "entrants": entrants,
+                        "entrants_from": "recap" if r.get(plural) is not None else "division tab",
+                        "entrants_tab": t.get(plural),
+                        "tier_declared": t.get("tier_" + role),
+                        "prelims": r.get("prelims"), "quarters": r.get("quarters"), "semis": r.get("semis"),
+                        "finals_couples": r.get("finals_couples") if r.get("finals_couples") is not None
+                        else t.get("finals_couples")})
+    return out
+
+
 def load_rosters():
     """(event_id, event_date) -> set of wscids WSDC records placements for."""
     rosters = {}
@@ -461,7 +588,7 @@ def main():
                 files.append((year, os.path.join(full, fn), fn))
     print("found %d spreadsheets across %d year folders" % (len(files), len(set(y for y, _, _ in files))), flush=True)
 
-    matched, unmatched, officials = [], [], []
+    matched, unmatched, officials, divisions = [], [], [], []
     for year, path, fn in files:
         rows = read_info_sheet(path)
         if rows is None:
@@ -502,6 +629,7 @@ def main():
                           "chief_judge": chief, "scoreperson": scoreperson,
                           "judges": [n for n, _ in judges],
                           "judge_rounds": [None if r is None else str(r) for _, r in judges]})
+        divisions.extend(form_divisions(rows, path, event_id, event_date, fn))
         if no_software:
             unmatched.append({"filename": fn, "event_name": event_name, "scoring_software": "",
                                "reason": no_software})
@@ -534,6 +662,12 @@ def main():
             latest[key] = o
     officials = [{k: v for k, v in o.items() if k != "_mtime"} for o in latest.values()]
     catalog.save("results_form_officials", officials)
+    kept = {o["filename"] for o in officials}  # the same form per edition as the officials
+    divisions = [d for d in divisions if d["filename"] in kept]
+    catalog.save("results_form_divisions", divisions)
+    print("divisions: %d division-role rows from %d forms; declared tier on %d, round format on %d" % (
+        len(divisions), len({d["filename"] for d in divisions}), sum(1 for d in divisions if d["tier_declared"]),
+        sum(1 for d in divisions if d["prelims"] is not None)), flush=True)
     print("officials: %d editions; chief judge %d, scoreperson %d, judges listed %d (with round counts %d)" % (
         len(officials), sum(1 for o in officials if o["chief_judge"]), sum(1 for o in officials if o["scoreperson"]),
         sum(1 for o in officials if o["judges"]), sum(1 for o in officials if any(o["judge_rounds"]))), flush=True)

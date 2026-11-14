@@ -29,6 +29,9 @@ Data -- the Competition Results export (export.py) holds all of it:
   wsdc_dancers.parquet / .csv        optional: WSDC's registered names, so
                                      search finds every WSDC dancer by name
   wsdc_aliases.csv                   optional: other names a dancer goes by
+  competitions.parquet               optional (in the Competitions folder): which
+                                     competition each scraped division belongs to,
+                                     and its name; without it, each division is its own
   judge_alignment.parquet            optional: each judge's agreement with the rest of
                                      the panel, per round (the Judging section)
 Looked for in --data (default: this file's folder -- WSDC names and aliases --,
@@ -98,6 +101,7 @@ def find_data(name, required=False):
     # current folder for older layouts
     folders = [ARGS.data] if ARGS.data else [HERE, os.path.join(os.path.dirname(HERE), "Competition Results"),
                                              os.path.join(os.path.dirname(HERE), "Event Editions"),
+                                             os.path.join(os.path.dirname(HERE), "Competitions"),
                                              os.path.dirname(HERE), os.getcwd()]
     for folder in folders:
         for ext in ("parquet", "csv"):
@@ -852,8 +856,7 @@ def competition_entries(rows, extra_key=None):
             "proam_side": next((x["proam_side"] for x in rs if x.get("proam_side")), None),
             "wsdc_division": next((x["wsdc_division"] for x in rs if x["wsdc_division"]), None),
             "divisions": divisions,
-            "name": display_name(last["division"], bool(PRO_AM.search(last["division"] or ""))) if len(divisions) > 1
-                    else (divisions[0] if divisions else ""),
+            "name": COMP_NAME.get(competition_key(last)) or (divisions[0] if divisions else ""),
             "rounds": [((x["round"] or "?").capitalize(),
                         (x["_place"] or x["wsdc_place"] or "") if x["round"] == "final" else (x["callback"] or "–"))
                        for x in rs],
@@ -960,9 +963,13 @@ document.querySelectorAll(".seg-btn").forEach(b => b.addEventListener("click", (
 {% if judging %}
 <h2 class="section-title" id="judging">Judging</h2>
 <p class="meta">{{ judging_summary.events }} event{{ '' if judging_summary.events == 1 else 's' }}{% if judging_summary.timeframe %} &middot; {{ judging_summary.timeframe }}{% endif %}{% if judging_summary.chief %} &middot; chief judge at {{ judging_summary.chief }}{% endif %}{% if judging_summary.competitions %} &middot; marks on {{ judging_summary.competitions }} competition scoresheet{{ '' if judging_summary.competitions == 1 else 's' }}{% endif %}
-  {% if judging_summary.alignment %}<br>Agreement with the panel {{ alignment_chip(judging_summary.alignment) }} over {{ judging_summary.scored_rounds }} round{{ '' if judging_summary.scored_rounds == 1 else 's' }}{% endif %}
-  <br><span class="muted">From WSDC's results forms (2023 on: the panel and chief judge) and the scraped scoresheets that name the judges.</span></p>
+  {% if judging_summary.alignment %}<br>Alignment with the panel {{ alignment_chip(judging_summary.alignment) }} over {{ judging_summary.scored_rounds }} round{{ '' if judging_summary.scored_rounds == 1 else 's' }}{% endif %}</p>
 {% set any_alignment = judging|selectattr('alignment')|list %}
+{% if any_alignment %}<p class="meta align-key">Alignment: the share of competitors this judge put in the same order as the rest of the panel: .50 is a coin toss, 1.00 complete agreement. The difference from the other judges in the same rounds is shown in brackets:
+  {{ alignment_chip({'raw': 0.80, 'rel': 0.10, 'panel': 0.70, 'pairs': 10, 'agreed': 8}, 'above') }}
+  {{ alignment_chip({'raw': 0.70, 'rel': 0, 'panel': 0.70, 'pairs': 10, 'agreed': 7}, 'level') }}
+  {{ alignment_chip({'raw': 0.60, 'rel': -0.10, 'panel': 0.70, 'pairs': 10, 'agreed': 6}, 'below') }}.
+  This measures agreement with colleagues, not correctness.</p>{% endif %}
 <table>
   <tr><th>Date</th><th>Event</th><th>Role</th><th>Competitions scored</th>{% if any_alignment %}<th>Alignment</th>{% endif %}</tr>
   {% for e in judging %}
@@ -971,7 +978,6 @@ document.querySelectorAll(".seg-btn").forEach(b => b.addEventListener("click", (
     <td class="wrapcol">{% if e.linked %}<a href="{{ url_for('event', id=e.event_edition_id) }}">{{ e.event }}</a>{% else %}{{ e.event }}{% endif %}</td>
     <td class="nowrap">{% if e.chief %}<span class="pill">Chief judge</span>{% else %}Judge{% endif %}</td>
     <td class="judged">{% if e.comps %}
-      {% for d in e.divisions %}{{ division_pill(d) }} {% endfor %}{% if e.other_comps %}<span class="muted">+{{ e.other_comps }} other</span>{% endif %}
       <details class="judged-list"><summary>{{ e.comps|length }} scoresheet{{ '' if e.comps|length == 1 else 's' }}</summary>
       {% for c in e.comps %}<div><a href="{{ url_for('competition', event=e.event_edition_id, source=c.source, division=c.division) }}">{{ c.division }}</a>
         {% for r, s in c.scores %}{{ alignment_chip(s, r[0]|upper) }} {% endfor %}</div>{% endfor %}</details>{% endif %}</td>
@@ -979,11 +985,7 @@ document.querySelectorAll(".seg-btn").forEach(b => b.addEventListener("click", (
   </tr>
   {% endfor %}
 </table>
-{% if any_alignment %}<p class="meta align-key">Alignment: the share of head-to-head pairs of competitors this judge put in the same order as the <em>rest</em> of the panel (their marks left out of the consensus): .50 is a coin toss, 1.00 complete agreement. In brackets, the difference from the other judges in the same rounds:
-  {{ alignment_chip({'raw': 0.80, 'rel': 0.10, 'panel': 0.70, 'pairs': 10, 'agreed': 8}, 'above') }}
-  {{ alignment_chip({'raw': 0.70, 'rel': 0, 'panel': 0.70, 'pairs': 10, 'agreed': 7}, 'level') }}
-  {{ alignment_chip({'raw': 0.60, 'rel': -0.10, 'panel': 0.70, 'pairs': 10, 'agreed': 6}, 'below') }}.
-  An event's figure pools its rounds, weighted by pairs. It measures agreement with colleagues, not correctness. Rounds: P prelim, Q quarter, S semi, F final.</p>{% endif %}
+
 {% endif %}
 """
 
@@ -1000,7 +1002,6 @@ COMPETITIONS = """
         ANY_VALUE(wsdc_division) AS wsdc_division,
         ANY_VALUE(competition_bucket) AS bucket,
         LIST(DISTINCT round) AS rounds,
-        LIST(DISTINCT COALESCE(round, '') || ':' || COALESCE(role, '')) AS slots,
         MIN(source_url) AS source_url,
         COUNT(*) AS rows,
         COUNT(judge_marks) AS rows_with_marks,
@@ -1014,30 +1015,32 @@ COMPETITIONS = """
 BUCKET_ORDER = {"wsdc_pointed_leveled": 0, "wsdc_pointed_other": 1, "wsdc_event_other": 2, "non_wsdc_event": 3}
 DANCED_ORDER = {"prelim": 0, "quarter": 1, "semi": 2, "final": 3}
 LEVEL_ORDER = {lvl: i for i, lvl in enumerate(["Newcomer", "Novice", "Intermediate", "Advanced", "All-Stars", "Champions"])}
-# words that name a round or a role rather than the competition itself
-ROUND_WORDS = re.compile(r"\b(prelim\w*|quarter[- ]?\w*|semi[- ]?\w*|final\w*|round \d+)\b", re.I)
-ROLE_WORDS = re.compile(r"\b(leaders?|followers?|[lf])\b", re.I)
-PRO_AM = re.compile(r"pro[\s-]*am", re.I)
-# a level's short forms, so "ProAm Int ... Prelims" and "ProAm Intermediate ... Finals" meet
-LEVEL_WORDS = {"new": "newcomer", "nov": "novice", "int": "intermediate", "inter": "intermediate",
-               "adv": "advanced", "allstar": "all-stars", "allstars": "all-stars", "champ": "champions"}
+# which competition each scraped division belongs to, and its name: the pipeline's competitions
+# dataset (DECISIONS.md [211]), which joins the divisions a source publishes each round (or role) of
+# one competition under (eepro: "Jack & Jill Leader Novice Prelims" ... "Jack & Jill Novice Finals")
+COMP_OF, WSDC_COMP, COMP_NAME = {}, {}, {}  # (edition, source, division) / (edition, wsdc division) -> id; id -> name
+COMPETITIONS_PATH = find_data("competitions")
+if COMPETITIONS_PATH:
+    for cid, eid_, source_, divisions_, wsdc_division_, pointed_, name_ in duckdb.sql("""
+            SELECT DISTINCT competition_id, event_edition_id, source, source_divisions, wsdc_division, wsdc_pointed,
+                   competition
+            FROM %s""" % read_sql(COMPETITIONS_PATH)).fetchall():
+        COMP_NAME[cid] = name_
+        for d in divisions_ or []:
+            COMP_OF[(eid_, source_, d)] = cid
+        if pointed_ and wsdc_division_:
+            WSDC_COMP[(eid_, wsdc_division_)] = cid
+else:
+    print("  (no competitions found -- each scraped division shows as its own competition)")
 
 
-def competition_key(c):
-    """Which competition a division belongs to, so its rounds (and WSDC's
-    record of it) sit together: the WSDC division if there is one, otherwise
-    the division's name without its round words, levels spelled out. Role
-    words go too -- one final takes both roles' prelims -- except in a Pro-Am,
-    where the amateur leaders' and followers' contests are two competitions."""
-    if c["wsdc_division"]:
-        return c["wsdc_division"].lower()
-    name = ROUND_WORDS.sub(" ", c["division"] or "")
-    if not PRO_AM.search(name):
-        name = ROLE_WORDS.sub(" ", name)
-    words = re.findall(r"[a-z0-9]+", name.lower().replace("all star", "allstar").replace("all-star", "allstar"))
-    words = [LEVEL_WORDS.get(w, w) for w in words]
-    return " ".join("leader" if w in ("leaders", "l") else "follower" if w in ("followers", "f") else w
-                    for w in words)
+def competition_key(c, eid=None):
+    """The competition a division (or a row) belongs to: its competition_id from the competitions
+    dataset -- WSDC's own records go with their division's -- else, without it, the division itself."""
+    eid = eid or c.get("event_edition_id")
+    if c["source"] in (None, "wsdc"):
+        return WSDC_COMP.get((eid, c["wsdc_division"])) or "wsdc|%s" % (c["wsdc_division"] or c["division"] or "")
+    return COMP_OF.get((eid, c["source"], c["division"])) or "%s|%s" % (c["source"], c["division"] or "")
 
 
 def order_competitions(comps):
@@ -1045,10 +1048,9 @@ def order_competitions(comps):
     competition's rounds in the order they're danced, WSDC's record last."""
     for c in comps:
         c["rounds"] = sorted((x for x in c["rounds"] if x), key=lambda x: DANCED_ORDER.get(x, 9))
-        c["_key"] = competition_key(c)
     comps.sort(key=lambda c: (BUCKET_ORDER.get(c["bucket"], 9), LEVEL_ORDER.get(c["wsdc_division"], 99),
-                              c["_key"], c["source"] == "wsdc",
-                              min([DANCED_ORDER.get(x, 9) for x in c["rounds"]] or [9]), c["division"] or ""))
+                              c["division"] or "", c["_key"], c["source"] == "wsdc",
+                              min([DANCED_ORDER.get(x, 9) for x in c["rounds"]] or [9])))
     stripe, prev = True, object()
     for c in comps:
         if (c["bucket"], c["_key"]) != prev:
@@ -1057,26 +1059,9 @@ def order_competitions(comps):
     return comps
 
 
-def display_name(division, pro_am):
-    """A competition's name from one of its divisions: its round words dropped
-    ("Jack & Jill Novice Finals" -> "Jack & Jill Novice"), and its role words
-    too where its divisions split by role (not a Pro-Am, whose roles are two
-    competitions)."""
-    name = ROUND_WORDS.sub(" ", division or "")
-    if not pro_am:
-        name = re.sub(r"\b(leaders?|followers?)\b", " ", name, flags=re.I)
-    name = re.sub(r"\s+", " ", name).strip(" -|")
-    return name or division
-
-
 def competition_groups(eid):
-    """The event's competitions: one per source per competition_key(), joining the
-    divisions a source publishes each round (or role) of one competition under
-    (eepro: "Jack & Jill Leader Novice Prelims" ... "Jack & Jill Novice Finals").
-    Two divisions join only if they don't both have the same round and role --
-    two contests of one level stay two (Simply Adelaide 2024's Novice J&J and
-    WSDC Novice J&J). WSDC's unmatched records ride on their scraped final's
-    competition."""
+    """The event's competitions, as the competitions dataset groups its divisions. WSDC's unmatched
+    records ride on their scraped final's competition."""
     res = CON.execute(COMPETITIONS, [eid])
     cols = [c[0] for c in res.description]
     divs = [dict(zip(cols, r)) for r in res.fetchall()]
@@ -1086,25 +1071,21 @@ def competition_groups(eid):
         wsdc_only[homes[d["wsdc_division"]]] = d["rows"]
         wsdc_only_flags[homes[d["wsdc_division"]]] = d["flags"]
         divs.remove(d)
-    groups = []
+    groups = OrderedDict()
     for d in sorted(divs, key=lambda d: (d["source"], min([DANCED_ORDER.get(x, 9) for x in d["rounds"]] or [9]),
                                          d["division"] or "")):
-        key = competition_key(d)
-        g = next((g for g in groups if g["source"] == d["source"] and g["_key"] == key
-                  and not g["_slots"] & set(d["slots"])), None)
-        if g is None:
-            g = {"source": d["source"], "_key": key, "_slots": set(), "parts": [], "wsdc_division": d["wsdc_division"],
-                 "bucket": d["bucket"]}
-            groups.append(g)
+        key = competition_key(d, eid)
+        g = groups.setdefault((d["source"], key), {"source": d["source"], "_key": key, "parts": [],
+                                                   "wsdc_division": d["wsdc_division"], "bucket": d["bucket"]})
         g["parts"].append(d)
-        g["_slots"] |= set(d["slots"])
+        g["wsdc_division"] = g["wsdc_division"] or d["wsdc_division"]
+    groups = list(groups.values())
     for g in groups:
         parts = g["parts"]
         g["divisions"] = [p["division"] for p in parts]
         g["rounds"] = sorted({x for p in parts for x in p["rounds"]}, key=lambda x: DANCED_ORDER.get(x, 9))
         last = max(parts, key=lambda p: max([DANCED_ORDER.get(x, 9) for x in p["rounds"]] or [0]))
-        g["division"] = display_name(last["division"], bool(PRO_AM.search(last["division"] or ""))) \
-            if len(parts) > 1 else last["division"]
+        g["division"] = COMP_NAME.get(g["_key"]) or last["division"]
         g["source_url"] = last["source_url"] or next((p["source_url"] for p in parts if p["source_url"]), None)
         for k in ("rows", "rows_with_marks", "unresolved", "hidden"):
             g[k] = sum(p[k] or 0 for p in parts)

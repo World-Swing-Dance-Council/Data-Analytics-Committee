@@ -394,6 +394,23 @@ One row per WSDC edition with a matched results form (the latest form, as `scori
 | `judges` | list of text | The judging panel: the names under the form's "Judges" heading, left of "Competitions / Divisions Offered". Most rounds judged first where the form counts them, else the form's order. The form holds at most 42 names (two columns of 21), so bigger panels are cut off there. |
 | `judge_rounds` | list of text | Rounds each of `judges` judged, in the same order ("Charles Brown (38 rounds)"); blank where the form doesn't say (hand-filled forms, about 60%). |
 
+### results_form_divisions (`[211]`)
+
+One row per WSDC division held and role on each matched results form (the latest form, as `scoring_software`). Read from the Info Summary's "WSDC Jack & Jill Contestants Recap" (found by its header labels: the templates put it on different rows) and each division's own tab. The counts agree with WSDC's MySQL backup on 99.7% of rows. Contact details on the forms are not read.
+
+| Column | Type | Description |
+|---|---|---|
+| `filename` | text | The form. |
+| `wsdc_event_id` / `wsdc_event_date` | text / date | The matched WSDC edition. |
+| `division` | text | WSDC's name: Newcomer ... Champions, Masters, Juniors, Sophisticated. |
+| `role` | text | `leader` / `follower`. A role with 0 or no entrants isn't listed. |
+| `entrants` | integer | The recap's "Number of Contestants" for the role, else the division tab's "How many initial competitors". |
+| `entrants_from` | text | `recap` or `division tab`. |
+| `entrants_tab` | integer | The division tab's own count, to check against the recap. |
+| `tier_declared` | integer | The tier the division tab says the role was scored in ("Which Tier is this contest"). |
+| `prelims` / `quarters` / `semis` | boolean | The recap's contest format (Yes/No). |
+| `finals_couples` | integer | Couples in the final: the recap's, else the division tab's. |
+
 ### scoring_software_unmatched
 
 One row per results-form file that couldn't be confidently resolved to a single `wsdc_event_id` — logged, not guessed.
@@ -599,6 +616,14 @@ Written to `Data Quality Checks/`. One row per thing to look at: `backup_dates_c
 | `check` | text | Which check. |
 | `event_edition_id` / `event_edition_name` / `start_date` | text / text / date | The edition. |
 | `detail` | text | What was found. |
+
+### competitions (`[211]`)
+
+Written by `03_primary/editions/competitions.py`: one row per competition per role at every event edition. A competition is a WSDC division or any other contest a scraped page shows; however a site splits it (a page per round or per role) its rounds are one competition, and the lookup app reads this grouping. The columns are documented for the shared copy in `analytical_datasets/competitions/schema.md`. Each value's source is in `row_info`, not in columns: entrants from WSDC's backup, else the results form, else the page's largest round; finalists from the backup, form, scraped final, else WSDC's placements; rounds from the form's contest format, else the scrape; tier (WSDC-pointed only) from the winner's points, else the entrant count, else the form's declaration. The three tiers agree almost everywhere (scored = implied on every row with both; the form's declaration differs on 0.8%), so there is one `tier` column. Before 2011 WSDC divisions have no entrant count.
+
+### competitions_review
+
+Written to `Data Quality Checks/`. One row per disagreement between sources: `declared tier differs` (the form against the winner's points), `form and backup counts differ`, `scraped entrants differ from WSDC's count` (by more than 2 and 10%). Columns: `check`, `event_edition_id`, `competition`, `role`, `value`, `compared_with`, `detail`.
 
 ---
 

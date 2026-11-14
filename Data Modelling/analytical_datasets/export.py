@@ -384,12 +384,15 @@ def main():
         shutil.copyfile(os.path.join(HERE, "event_editions", name), os.path.join(EE_DEST, name))
     write_ee_manifest()
 
-    # Lookup App, with its optional inputs: WSDC's registered names, and other names dancers go by
+    # Lookup App, with its optional inputs: WSDC's registered names, other names dancers go by, and
+    # each judge's agreement with the rest of the panel ([210])
     for name in APP_FILES:
         shutil.copyfile(os.path.join(HERE, "lookup_app", name), os.path.join(APP_DEST, name))
     shutil.copyfile(catalog.path("wsdc_dancers"), os.path.join(APP_DEST, "wsdc_dancers.parquet"))
     if catalog.exists("wsdc_aliases"):
         shutil.copyfile(catalog.path("wsdc_aliases"), os.path.join(APP_DEST, "wsdc_aliases.csv"))
+    if catalog.exists("judge_alignment"):
+        shutil.copyfile(catalog.path("judge_alignment"), os.path.join(APP_DEST, "judge_alignment.parquet"))
 
     base = config.dest_dir("Analytical Datasets")
     for folder in FOLDERS:

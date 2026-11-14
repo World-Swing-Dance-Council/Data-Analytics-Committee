@@ -53,7 +53,7 @@ import math
 import re
 import sys
 import unicodedata
-from collections import Counter, defaultdict
+from collections import Counter, OrderedDict, defaultdict
 
 import duckdb
 
@@ -275,6 +275,30 @@ def clean_text(t):
     """Trimmed, single-spaced text without trailing commas; placeholders ("TBD", "N/A") are blank."""
     t = re.sub(r"\s+", " ", (t or "")).strip(" ,;")
     return None if not t or t.lower() in ("tbd", "tba", "tbc", "n/a", "na", "none", "-", "?", "same") else t
+
+
+def panel(official, judge_ids, edition_id):
+    """{judges, judge_rounds, judge_wsdc_ids} for an edition's results-form panel, one entry per judge:
+    the scoring software sometimes lists one judge under several spellings ("Melodie Paletta 9",
+    "Melodie paletta 5", "Mélodie Paletta 1"), each with part of their rounds -- merged when they share
+    a WSDC id or the same name ignoring case and accents, rounds added, the spelling with the most
+    rounds kept ([207])."""
+    merged = OrderedDict()
+    names = official.get("judges") or []
+    rounds = official.get("judge_rounds") or []
+    for i, name in enumerate(names):
+        w = judge_ids.get((edition_id, name))
+        key = ("id", w) if w else ("name", fold(name))
+        rd = int(rounds[i]) if i < len(rounds) and rounds[i] and str(rounds[i]).isdigit() else None
+        m = merged.setdefault(key, {"names": Counter(), "rounds": None, "wscid": w})
+        m["names"][name] += rd or 0
+        if rd is not None:
+            m["rounds"] = (m["rounds"] or 0) + rd
+    out = list(merged.values())
+    out.sort(key=lambda m: -(m["rounds"] or 0))  # stable: forms without counts keep their order
+    return {"judges": [max(m["names"], key=lambda n: (m["names"][n], n)) for m in out],
+            "judge_rounds": [None if m["rounds"] is None else str(m["rounds"]) for m in out],
+            "judge_wsdc_ids": [m["wscid"] for m in out]}
 
 
 def read_manual(name):
@@ -533,6 +557,8 @@ def main():
     software = {(s["wsdc_event_id"], s["wsdc_event_date"]): s["scoring_software"]
                 for s in catalog.load("scoring_software")}
     officials = {(o["wsdc_event_id"], o["wsdc_event_date"]): o for o in catalog.load("results_form_officials")}
+    judge_ids = {(j["event_edition_id"], j["judge_name"]): j["wscid"]   # judge_identity.py ([207])
+                 for j in catalog.load("judge_identity") if j["where_named"] == "results form"}
 
     # ---- 4. manual inputs
     series_of = {r["wsdc_event_id"]: r["event_series_id"] for r in read_manual("event_series.csv")}
@@ -695,8 +721,9 @@ def main():
             # from the edition's WSDC results form (2023 on, [200])
             "chief_judge": officials.get((event_id, month), {}).get("chief_judge"),
             "scoreperson": officials.get((event_id, month), {}).get("scoreperson"),
-            "judges": officials.get((event_id, month), {}).get("judges") or [],
-            "judge_rounds": officials.get((event_id, month), {}).get("judge_rounds") or [],
+            **panel(officials.get((event_id, month), {}), judge_ids, wsdc_edition_id(event_id, month)),
+            "chief_judge_wsdc_id": judge_ids.get((wsdc_edition_id(event_id, month),
+                                                  officials.get((event_id, month), {}).get("chief_judge"))),
             "row_info": json.dumps(info, sort_keys=True) if info else None}
 
     for (event_id, month), reg in sorted(registry.items()):
@@ -730,7 +757,8 @@ def main():
             "edition_status": "occurred", "registry_status": "not_wsdc", "cancelled_covid": None,
             "has_wsdc_results": False, "scraped_sources": sorted(res["sources"]),
             "scoring_software": None, "url": None, "chief_judge": None, "scoreperson": None,
-            "judges": [], "judge_rounds": [], "row_info": None})
+            "judges": [], "judge_rounds": [], "judge_wsdc_ids": [], "chief_judge_wsdc_id": None,
+            "row_info": None})
 
     # a scraped edition the crosswalk can't match (WSDC has no results for it) that is a backup-only
     # edition is one edition: an event whose results WSDC hasn't published yet (Mountain Magic 2026:

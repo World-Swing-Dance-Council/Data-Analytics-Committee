@@ -29,6 +29,8 @@ Data -- the Competition Results export (export.py) holds all of it:
   wsdc_dancers.parquet / .csv        optional: WSDC's registered names, so
                                      search finds every WSDC dancer by name
   wsdc_aliases.csv                   optional: other names a dancer goes by
+  judge_alignment.parquet            optional: each judge's agreement with the rest of
+                                     the panel, per round (the Judging section)
 Looked for in --data (default: this file's folder -- WSDC names and aliases --,
 then the sibling Competition Results folder -- results -- (the app is its own
 "Lookup App" folder beside it, DECISIONS.md [204]), the folder above, then the
@@ -95,6 +97,7 @@ def find_data(name, required=False):
     # (WSDC names, aliases), then the sibling dataset folder (results); the folder above and the
     # current folder for older layouts
     folders = [ARGS.data] if ARGS.data else [HERE, os.path.join(os.path.dirname(HERE), "Competition Results"),
+                                             os.path.join(os.path.dirname(HERE), "Event Editions"),
                                              os.path.dirname(HERE), os.getcwd()]
     for folder in folders:
         for ext in ("parquet", "csv"):
@@ -220,6 +223,63 @@ for rowid, info in CON.execute("SELECT rowid, row_info FROM results WHERE row_in
             x["reason"].replace("_", " ") + (" (%s)" % x["detail"] if x.get("detail") else "") for x in alt["reasons"])))
 CON.execute("CREATE TABLE alternatives (row_id BIGINT, alt_id VARCHAR, reasons VARCHAR)")
 CON.executemany("INSERT INTO alternatives VALUES (?, ?, ?)", ALTERNATIVES)
+
+# ------------------------------------------------------------------ judges (DECISIONS.md [207])
+# who judged what: from the scoresheets (results.judge_wsdc_ids, {judge name: WSDC id}), one row per
+# judge per round of a competition; and from each edition's WSDC results form (event_editions: its
+# panel, rounds judged, chief judge). Either may be missing (an older export, no Event Editions):
+# then there's no judging to show and judges' names stay plain text.
+HAS_JUDGE_IDS = "judge_wsdc_ids" in [c[0] for c in CON.execute("DESCRIBE results").fetchall()]
+CON.execute("""CREATE TABLE judged (judge_name VARCHAR, wscid VARCHAR, event_edition_id VARCHAR, source VARCHAR,
+               division VARCHAR, wsdc_division VARCHAR, round VARCHAR, marks BIGINT)""")
+if HAS_JUDGE_IDS:
+    CON.execute("""INSERT INTO judged
+        SELECT j.key, json_extract_string(j.value, '$'), r.event_edition_id, COALESCE(r.source, 'wsdc'),
+               COALESCE(r.raw_division, r.wsdc_division), r.wsdc_division, r.round, COUNT(*)
+        FROM results r, json_each(r.judge_wsdc_ids) j
+        WHERE r.judge_wsdc_ids IS NOT NULL
+        GROUP BY ALL""")
+PANELS, CHIEFS, FORM_JUDGING = {}, {}, {}   # edition -> [(name, wscid, rounds)]; -> (name, wscid); wscid -> {edition: info}
+for e in load("event_editions"):
+    names, ids = e.get("judges") or [], e.get("judge_wsdc_ids") or []
+    rounds = e.get("judge_rounds") or []
+    if names:
+        PANELS[e["event_edition_id"]] = [(n, ids[i] if i < len(ids) else None, rounds[i] if i < len(rounds) else None)
+                                         for i, n in enumerate(names)]
+    if e.get("chief_judge"):
+        CHIEFS[e["event_edition_id"]] = (e["chief_judge"], e.get("chief_judge_wsdc_id"))
+    for n, w, rd in PANELS.get(e["event_edition_id"], []):
+        if w:
+            FORM_JUDGING.setdefault(w, {})[e["event_edition_id"]] = {
+                "rounds": int(rd) if rd and str(rd).isdigit() else None,
+                "name": e.get("event_edition_name"), "date": e.get("start_date")}
+    w = e.get("chief_judge_wsdc_id")
+    if w:
+        FORM_JUDGING.setdefault(w, {}).setdefault(e["event_edition_id"], {
+            "rounds": None, "name": e.get("event_edition_name"), "date": e.get("start_date")})["chief"] = True
+print("judges: %d scoresheet judgings, %d results-form panels" % (
+    CON.execute("SELECT COUNT(*) FROM judged").fetchone()[0], len(PANELS)), flush=True)
+# how closely each judge's marks agreed with the rest of the panel's, per round (judge_alignment,
+# DECISIONS.md [210]): head-to-head pairs ordered as the other judges' consensus did. Optional.
+CON.execute("""CREATE TABLE alignment (wscid VARCHAR, event_edition_id VARCHAR, source VARCHAR, division VARCHAR,
+               round VARCHAR, pairs BIGINT, agreed BIGINT, rel_x_pairs DOUBLE, panel_x_pairs DOUBLE)""")
+ALIGNMENT_PATH = find_data("judge_alignment")
+if ALIGNMENT_PATH:
+    # a round's panels (a Jack & Jill prelim's leaders and followers) pooled, weighted by pairs
+    CON.execute("""INSERT INTO alignment
+        SELECT judge_wsdc_id, event_edition_id, source, division, round, SUM(pairs), SUM(agreed),
+               SUM(relative * pairs), SUM(panel_alignment * pairs)
+        FROM %s WHERE judge_wsdc_id IS NOT NULL GROUP BY ALL""" % read_sql(ALIGNMENT_PATH))
+else:
+    print("  (no judge_alignment found -- optional, skipped)")
+
+
+def alignment_score(pairs, agreed, rel_x_pairs, panel_x_pairs):
+    """{raw, rel, ...} for display, pooled over rounds by pairs; None without pairs."""
+    if not pairs:
+        return None
+    return {"raw": agreed / pairs, "rel": rel_x_pairs / pairs, "panel": panel_x_pairs / pairs,
+            "pairs": pairs, "agreed": agreed}
 
 # ------------------------------------------------------------------ search
 
@@ -516,6 +576,58 @@ DANCER_QUERY = """
 """
 
 
+def judging_history(ident):
+    """The events a dancer judged, newest first, from the scoresheets and the WSDC results forms:
+    per event, the rounds the form says they judged, whether chief judge, and the competitions
+    whose scoresheets carry their marks (each with its rounds). Plus a summary. ([207])"""
+    by_event = OrderedDict()
+    scores = {}  # (edition, source, division, round) -> pooled sums
+    for eid, source, division, rnd, *sums in CON.execute("""
+            SELECT event_edition_id, source, division, round, SUM(pairs), SUM(agreed), SUM(rel_x_pairs),
+                   SUM(panel_x_pairs)
+            FROM alignment WHERE wscid = ? GROUP BY ALL""", [ident]).fetchall():
+        scores[(eid, source, division, rnd)] = sums
+    for eid, source, division, wsdc_division, rounds, marks in CON.execute("""
+            SELECT event_edition_id, source, division, ANY_VALUE(wsdc_division),
+                   LIST(DISTINCT round ORDER BY round), SUM(marks)
+            FROM judged WHERE wscid = ?
+            GROUP BY ALL""", [ident]).fetchall():
+        ev = by_event.setdefault(eid, {"comps": [], "form_rounds": None, "chief": False})
+        rounds = sorted(rounds, key=lambda r: -ROUND_ORDER.get(r, 9))
+        ev["comps"].append({"source": source, "division": division, "wsdc_division": wsdc_division,
+                            "rounds": rounds, "marks": marks,
+                            "scores": [(r, alignment_score(*scores[(eid, source, division, r)])
+                                        if (eid, source, division, r) in scores else None) for r in rounds]})
+    for eid, info in FORM_JUDGING.get(ident, {}).items():
+        ev = by_event.setdefault(eid, {"comps": [], "form_rounds": None, "chief": False})
+        ev["form_rounds"], ev["chief"] = info.get("rounds"), bool(info.get("chief"))
+        ev.setdefault("_name", info.get("name"))
+        ev.setdefault("_date", info.get("date"))
+    out = []
+    for eid, ev in by_event.items():
+        known = EVENTS_BY_ID.get(eid)
+        date = (datetime.date.fromordinal(known["ord"]) if known and known["ord"] else ev.get("_date"))
+        ev["comps"].sort(key=lambda c: (LEVEL_ORDER.get(c["wsdc_division"], 99), c["division"] or ""))
+        # the WSDC divisions judged, ladder order, as pills; competitions outside them counted
+        ev["divisions"] = sorted({c["wsdc_division"] for c in ev["comps"] if c["wsdc_division"]},
+                                 key=lambda d: (LEVEL_ORDER.get(d, 99), d))
+        ev["other_comps"] = len({c["division"] for c in ev["comps"] if not c["wsdc_division"]})
+        mine = [v for k, v in scores.items() if k[0] == eid]
+        ev["alignment"] = alignment_score(*[sum(v[i] for v in mine) for i in range(4)]) if mine else None
+        ev["scored_rounds"] = len(mine)
+        out.append(dict(ev, event_edition_id=eid, event=(known or {}).get("name") or ev.get("_name") or eid,
+                        _date=date, date=date.strftime("%b %Y") if date else "", linked=bool(known)))
+    out.sort(key=lambda e: -(e["_date"].toordinal() if e["_date"] else 0))
+    dates = [e["_date"] for e in out if e["_date"]]
+    summary = {"events": len(out), "chief": sum(1 for e in out if e["chief"]),
+               "competitions": sum(len(e["comps"]) for e in out),
+               "alignment": alignment_score(*[sum(v[i] for v in scores.values()) for i in range(4)])
+                            if scores else None,
+               "scored_rounds": len(scores),
+               "timeframe": "%s – %s" % (_month(min(dates)), _month(max(dates))) if dates else ""}
+    return out, summary
+
+
 @app.route("/dancer")
 def dancer():
     ident = request.args.get("id", "").strip()
@@ -538,9 +650,14 @@ def dancer():
     d = DANCERS_BY_ID.get(ident)
     names = CON.execute("""SELECT competitor_name, COUNT(*) FROM results WHERE identity = ?
                            GROUP BY 1 ORDER BY 2 DESC""", [ident]).fetchall()
+    judging, judging_summary = judging_history(ident) if is_wscid(ident) else ([], None)
+    summary = dancer_summary(rows, entries)
+    if judging:
+        summary["stats"].append(("Events judged", judging_summary["events"]))
     return render_page((d["name"] if d else ident), DANCER_BODY, ident=ident, dancer=d, rows=rows, names=names,
+                       judging=judging, judging_summary=judging_summary,
                        entries=entries, possible=possible, possible_entries=possible_entries,
-                       summary=dancer_summary(rows, entries), is_wscid=is_wscid,
+                       summary=summary, is_wscid=is_wscid,
                        aliases=WSDC_ALIASES.get(ident, []), candidates=ambiguous_candidates(ident))
 
 
@@ -560,6 +677,28 @@ def division_pill(name):
     if not name:
         return ""
     return Markup('<span class="chip" style="--c: %s">%s</span>') % (DIVISION_COLOUR.get(name, "#8b93a7"), escape(name))
+
+
+ALIGN_STEPS = (0.02, 0.05, 0.10, 0.15)  # |relative| bin edges: neutral below 0.02, darkest at 0.15+
+
+
+def alignment_chip(score, label=""):
+    """Agreement with the panel as "label .75 (+0.05)", shaded by the relative part: blue above the
+    other judges, orange below, grey about level ([210])."""
+    from markupsafe import Markup, escape
+    if not score:
+        return Markup('<span class="align-none">%s</span>') % label if label else ""
+    raw, rel = score["raw"], score["rel"]
+    step = sum(abs(rel) >= s for s in ALIGN_STEPS)
+    cls = "al-0" if step == 0 else ("al-p%d" if rel > 0 else "al-n%d") % step
+    raw_s = "%.2f" % raw
+    raw_s = raw_s[1:] if raw_s.startswith("0") else raw_s
+    rel_s = ("+%.2f" % rel if rel >= 0 else "−%.2f" % -rel)
+    tip = ("Ordered %d of %d head-to-head pairs as the rest of the panel did (%.0f%%); the other judges "
+           "averaged %.0f%%, so %s%.0f points." % (score["agreed"], score["pairs"], 100 * raw, 100 * score["panel"],
+                                                    "+" if rel >= 0 else "−", abs(100 * rel)))
+    return Markup('<span class="align %s" title="%s">%s%s <span class="align-rel">(%s)</span></span>') % (
+        cls, tip, Markup('<b>%s</b> ' % escape(label)) if label else "", raw_s, rel_s)
 
 
 def _month(d):
@@ -818,6 +957,34 @@ document.querySelectorAll(".seg-btn").forEach(b => b.addEventListener("click", (
   {% endfor %}
 </table>
 {% endif %}
+{% if judging %}
+<h2 class="section-title" id="judging">Judging</h2>
+<p class="meta">{{ judging_summary.events }} event{{ '' if judging_summary.events == 1 else 's' }}{% if judging_summary.timeframe %} &middot; {{ judging_summary.timeframe }}{% endif %}{% if judging_summary.chief %} &middot; chief judge at {{ judging_summary.chief }}{% endif %}{% if judging_summary.competitions %} &middot; marks on {{ judging_summary.competitions }} competition scoresheet{{ '' if judging_summary.competitions == 1 else 's' }}{% endif %}
+  {% if judging_summary.alignment %}<br>Agreement with the panel {{ alignment_chip(judging_summary.alignment) }} over {{ judging_summary.scored_rounds }} round{{ '' if judging_summary.scored_rounds == 1 else 's' }}{% endif %}
+  <br><span class="muted">From WSDC's results forms (2023 on: the panel and chief judge) and the scraped scoresheets that name the judges.</span></p>
+{% set any_alignment = judging|selectattr('alignment')|list %}
+<table>
+  <tr><th>Date</th><th>Event</th><th>Role</th><th>Competitions scored</th>{% if any_alignment %}<th>Alignment</th>{% endif %}</tr>
+  {% for e in judging %}
+  <tr>
+    <td class="nowrap">{{ e.date }}</td>
+    <td class="wrapcol">{% if e.linked %}<a href="{{ url_for('event', id=e.event_edition_id) }}">{{ e.event }}</a>{% else %}{{ e.event }}{% endif %}</td>
+    <td class="nowrap">{% if e.chief %}<span class="pill">Chief judge</span>{% else %}Judge{% endif %}</td>
+    <td class="judged">{% if e.comps %}
+      {% for d in e.divisions %}{{ division_pill(d) }} {% endfor %}{% if e.other_comps %}<span class="muted">+{{ e.other_comps }} other</span>{% endif %}
+      <details class="judged-list"><summary>{{ e.comps|length }} scoresheet{{ '' if e.comps|length == 1 else 's' }}</summary>
+      {% for c in e.comps %}<div><a href="{{ url_for('competition', event=e.event_edition_id, source=c.source, division=c.division) }}">{{ c.division }}</a>
+        {% for r, s in c.scores %}{{ alignment_chip(s, r[0]|upper) }} {% endfor %}</div>{% endfor %}</details>{% endif %}</td>
+    {% if any_alignment %}<td class="nowrap">{{ alignment_chip(e.alignment) }}</td>{% endif %}
+  </tr>
+  {% endfor %}
+</table>
+{% if any_alignment %}<p class="meta align-key">Alignment: the share of head-to-head pairs of competitors this judge put in the same order as the <em>rest</em> of the panel (their marks left out of the consensus): .50 is a coin toss, 1.00 complete agreement. In brackets, the difference from the other judges in the same rounds:
+  {{ alignment_chip({'raw': 0.80, 'rel': 0.10, 'panel': 0.70, 'pairs': 10, 'agreed': 8}, 'above') }}
+  {{ alignment_chip({'raw': 0.70, 'rel': 0, 'panel': 0.70, 'pairs': 10, 'agreed': 7}, 'level') }}
+  {{ alignment_chip({'raw': 0.60, 'rel': -0.10, 'panel': 0.70, 'pairs': 10, 'agreed': 6}, 'below') }}.
+  An event's figure pools its rounds, weighted by pairs. It measures agreement with colleagues, not correctness. Rounds: P prelim, Q quarter, S semi, F final.</p>{% endif %}
+{% endif %}
 """
 
 # ------------------------------------------------------------------- event
@@ -972,7 +1139,14 @@ def event():
         (series(ev) and series(e) == series(ev)) or
         e["name_lower"].rstrip("0123456789 '") == ev["name_lower"].rstrip("0123456789 '"))]
     others.sort(key=lambda e: -e["ord"])
-    return render_page(ev["name"], EVENT_BODY, ev=ev, comps=comps, others=others)
+    # its judges: the WSDC results form's panel (with rounds and the chief judge), else the names its
+    # scoresheets give ([207]); each linked where it has a WSDC id
+    panel = PANELS.get(eid, [])
+    chief = CHIEFS.get(eid)
+    sheet = [] if panel else CON.execute("""SELECT judge_name, ANY_VALUE(wscid), SUM(marks) FROM judged
+        WHERE event_edition_id = ? GROUP BY 1 ORDER BY 3 DESC, 1""", [eid]).fetchall()
+    return render_page(ev["name"], EVENT_BODY, ev=ev, comps=comps, others=others, panel=panel, chief=chief,
+                       sheet_judges=sheet)
 
 
 EVENT_BODY = """
@@ -985,6 +1159,12 @@ EVENT_BODY = """
     <span>{{ comps|length }} competition{{ '' if comps|length == 1 else 's' }}</span>
   </div>
   {% if others %}<div class="editions"><span class="foot-l">Other editions</span>{% for o in others %}<a class="chip-link" href="{{ url_for('event', id=o.id) }}">{{ o.date or o.name }}</a>{% endfor %}</div>{% endif %}
+  {% if panel %}<div class="editions"><span class="foot-l" title="from the event's WSDC results form">Judges</span>
+    {% if chief %}<span class="chip-link judge-chip"><b>Chief</b>&nbsp;{{ judge_link(chief[0], {chief[0]: chief[1]}) }}</span>{% endif %}
+    {% for n, w, rd in panel %}{% if not chief or n != chief[0] %}<span class="chip-link judge-chip">{{ judge_link(n, {n: w}) }}{% if rd %}<span class="muted">&nbsp;{{ rd }}</span>{% endif %}</span>{% endif %}{% endfor %}
+    {% if panel|selectattr(2)|list %}<span class="muted judge-note">numbers: rounds judged</span>{% endif %}</div>
+  {% elif sheet_judges %}<div class="editions"><span class="foot-l" title="named on the event's scoresheets">Judges</span>
+    {% for n, w, m in sheet_judges %}<span class="chip-link judge-chip">{{ judge_link(n, {n: w}) }}</span>{% endfor %}</div>{% endif %}
 </section>
 <table>
   <tr><th>Division</th><th>WSDC division</th><th>Rounds</th><th>Source</th></tr>
@@ -1066,6 +1246,7 @@ def load_rounds(edition, source, divisions):
     out = []
     for name, rs in sorted(rounds.items(), key=lambda kv: ROUND_ORDER.get(kv[0], 9)):
         judges, by_role, sizes = [], {}, {}
+        judge_ids = {}
         shared = Counter()
         for r in rs:
             try:
@@ -1078,6 +1259,11 @@ def load_rounds(edition, source, divisions):
                 if info.get(sec, {}).get("method"):
                     shared["%s: %s" % (sec, info[sec]["method"])] += 1
             judges += [j for j in r["_marks"] if j not in judges]
+            if r.get("judge_wsdc_ids"):
+                try:
+                    judge_ids.update(json.loads(r["judge_wsdc_ids"]))
+                except ValueError:
+                    pass
             by_role[r["role"]] = by_role.get(r["role"], 0) + 1
             if r["total_competitors"] is not None:
                 sizes.setdefault(r["role"], set()).add(r["total_competitors"])
@@ -1096,7 +1282,8 @@ def load_rounds(edition, source, divisions):
         else:
             groups = [{"role": None, "rows": rs, "judges": judges}]
         out.append({
-            "name": name, "rows": rs, "judges": judges, "notes": notes, "cols": [c for c in cols if c != "flags"],
+            "name": name, "rows": rs, "judges": judges, "judge_ids": judge_ids, "notes": notes,
+            "cols": [c for c in cols if c != "flags"],
             "couples": pair_couples(rs) if couple else None, "groups": groups,
             "shared_notes": ["%s (%d row%s)" % (n, k, "" if k == 1 else "s") for n, k in shared.most_common()],
             "odd_roles": len({r["role"] for r in rs}) > 1 and any(r["role"] not in ("leader", "follower") for r in rs),
@@ -1185,7 +1372,7 @@ COMPETITION_BODY = """
     <tr>{% if rnd.odd_roles %}<th>Role</th>{% endif %}<th>Place</th><th>Of</th>{% if not final %}<th>Callback</th>{% endif %}
         {% for side in rnd.sides %}<th class="{{ role_class(side) }}">{{ side }}</th>{% if pts %}<th class="{{ role_class(side) }}">Points</th>{% endif %}{% endfor %}
         {% if rnd.proam %}<th>Pro-Am side</th>{% endif %}
-        {% for j in rnd.judges %}<th class="judge{{ ' jstart' if loop.first }}" title="{{ j }}">{{ j }}</th>{% endfor %}</tr>
+        {% for j in rnd.judges %}<th class="judge{{ ' jstart' if loop.first }}" title="{{ j }}">{{ judge_link(j, rnd.judge_ids) }}</th>{% endfor %}</tr>
     {% for c in rnd.couples %}
     <tr class="{{ 'hl' if dancer and ((c.lead and c.lead.identity == dancer) or (c.follow and c.follow.identity == dancer)) }}">
       {% if rnd.odd_roles %}<td>{{ role_tag(c.role) }}</td>{% endif %}
@@ -1212,7 +1399,7 @@ COMPETITION_BODY = """
     <tr>{% if not g.role %}<th>Role</th>{% endif %}<th>Place</th><th>Of</th>{% if not final %}<th>Callback</th>{% endif %}
         <th>Competitor</th>{% if partners %}<th>Partner</th>{% endif %}
         {% if pts %}<th>Points</th>{% endif %}{% if rnd.proam %}<th>Pro-Am side</th>{% endif %}
-        {% for j in g.judges %}<th class="judge{{ ' jstart' if loop.first }}" title="{{ j }}">{{ j }}</th>{% endfor %}</tr>
+        {% for j in g.judges %}<th class="judge{{ ' jstart' if loop.first }}" title="{{ j }}">{{ judge_link(j, rnd.judge_ids) }}</th>{% endfor %}</tr>
     {% for r in g.rows %}
     <tr class="{{ 'hl' if dancer and r.identity == dancer }}">
       {% if not g.role %}<td>{{ role_tag(r.role, r.proam_side) }}</td>{% endif %}
@@ -1278,6 +1465,7 @@ LAYOUT = """
     --line: #e6e8ee; --line-strong: #d5d9e2; --accent: #2563eb; --accent-soft: #e8efff;
     --lead: #0f8f86; --follow: #e0705a; --switch: #8b5cf6;
     --warn: #b45309; --warn-soft: #fff6e8; --bad: #be123c; --bad-soft: #fff0f3;
+    --align-pos: #2563eb; --align-neg: #e8590c;
     --shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 4px 16px rgba(15, 23, 42, .05);
     --radius: 14px; --radius-sm: 8px; --logo-filter: none; --logo-ink: #000; --flag-bad: #c76b7c; --flag-warn: #d2ad55; --flag-doubt: #b3bac6;
     color-scheme: light;
@@ -1289,6 +1477,7 @@ LAYOUT = """
       --line: #232a38; --line-strong: #2e3647; --accent: #6ea8fe; --accent-soft: #1a2640;
       --lead: #3cc9bb; --follow: #f3967f; --switch: #b197fc; --logo-filter: invert(1); --logo-ink: #fff; --flag-bad: #d88d9a; --flag-warn: #d6bd78; --flag-doubt: #5f687a;
       --warn: #f2b155; --warn-soft: #2a2215; --bad: #fb7194; --bad-soft: #2b1820;
+      --align-pos: #5b9bff; --align-neg: #ff8f4d;
       --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 20px rgba(0, 0, 0, .25);
       color-scheme: dark;
     }
@@ -1298,6 +1487,7 @@ LAYOUT = """
     --line: #232a38; --line-strong: #2e3647; --accent: #6ea8fe; --accent-soft: #1a2640;
     --lead: #3cc9bb; --follow: #f3967f; --switch: #b197fc; --logo-filter: invert(1); --logo-ink: #fff; --flag-bad: #d88d9a; --flag-warn: #d6bd78; --flag-doubt: #5f687a;
     --warn: #f2b155; --warn-soft: #2a2215; --bad: #fb7194; --bad-soft: #2b1820;
+      --align-pos: #5b9bff; --align-neg: #ff8f4d;
     --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 20px rgba(0, 0, 0, .25);
     color-scheme: dark;
   }
@@ -1391,6 +1581,34 @@ LAYOUT = """
   /* the judges' marks: one block, set off from the result columns */
   td.judge, th.judge { background-color: color-mix(in srgb, var(--surface-2) 70%, transparent); }
   th.judge { text-align: center; }
+  th.judge a { color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
+  .judge-chip { cursor: default; }
+  td.judged { min-width: 260px; max-width: 460px; }
+  td.judged .chip { margin: 0 2px 4px 0; }
+  .judged-list summary { cursor: pointer; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+  .judged-list div { font-size: 12.5px; line-height: 1.6; }
+  /* judge alignment ([210]): diverging, blue above the other judges, orange below, grey about level */
+  .align { display: inline-block; padding: 0 6px; border-radius: 6px; font-size: 12px; line-height: 1.6;
+           font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text);
+           background: var(--surface-2); border: 1px solid var(--line); cursor: help; }
+  .align b { font-weight: 600; color: var(--muted); }
+  .align-rel { color: var(--muted); }
+  .align.al-p1 { background: color-mix(in srgb, var(--align-pos) 12%, var(--surface)); }
+  .align.al-p2 { background: color-mix(in srgb, var(--align-pos) 24%, var(--surface)); }
+  .align.al-p3 { background: color-mix(in srgb, var(--align-pos) 38%, var(--surface)); }
+  .align.al-p4 { background: color-mix(in srgb, var(--align-pos) 54%, var(--surface)); }
+  .align.al-n1 { background: color-mix(in srgb, var(--align-neg) 12%, var(--surface)); }
+  .align.al-n2 { background: color-mix(in srgb, var(--align-neg) 24%, var(--surface)); }
+  .align.al-n3 { background: color-mix(in srgb, var(--align-neg) 38%, var(--surface)); }
+  .align.al-n4 { background: color-mix(in srgb, var(--align-neg) 54%, var(--surface)); }
+  .align[class*="al-p"], .align[class*="al-n"] { border-color: transparent; }
+  .align[class*="al-p3"] .align-rel, .align[class*="al-p4"] .align-rel,
+  .align[class*="al-n3"] .align-rel, .align[class*="al-n4"] .align-rel,
+  .align.al-p3 b, .align.al-p4 b, .align.al-n3 b, .align.al-n4 b { color: var(--text); }
+  .align-none { display: inline-block; padding: 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .align-key .align { cursor: default; }
+  .judge-chip:hover { text-decoration: none; }
+  .judge-note { font-size: 12px; margin-left: 4px; }
   .jstart { border-left: 2px solid var(--line-strong); }
   td.marks span { white-space: nowrap; font-variant-numeric: tabular-nums; }
   tr.stripe td { background: var(--surface-2); }
@@ -1623,6 +1841,17 @@ LAYOUT = """
 """
 
 
+def judge_link(name, ids):
+    """A judge's name as the scoresheet or form writes it, linked to their page's Judging section
+    where the name has a WSDC id ([207])."""
+    from markupsafe import Markup, escape
+    w = (ids or {}).get(name)
+    if not w:
+        return escape(name)
+    return Markup('<a href="%s" title="%s">%s</a>') % (url_for("dancer", id=w, _anchor="judging"),
+                                                    "%s · WSDC %s" % (WSDC_NAME.get(w, name), w), name)
+
+
 def dancer_link(identity, name):
     """A name linked to that dancer's page -- unless hidden or unknown."""
     from markupsafe import Markup, escape
@@ -1814,7 +2043,8 @@ def render_page(title, body_template=None, body=None, **ctx):
     if body is None:
         body = render_template_string(body_template, dancer_link=dancer_link, role_tag=role_tag,
                                       role_class=role_class, identity_name=identity_name, unresolved=unresolved,
-                                      division_pill=division_pill, flag_dot=flag_dot, event_flags=EVENT_FLAGS, **ctx)
+                                      division_pill=division_pill, flag_dot=flag_dot, event_flags=EVENT_FLAGS,
+                                      judge_link=judge_link, alignment_chip=alignment_chip, **ctx)
     return render_template_string(LAYOUT, title=title, body=body)
 
 

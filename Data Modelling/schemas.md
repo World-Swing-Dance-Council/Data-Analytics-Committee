@@ -473,6 +473,23 @@ Written by `03_primary/merge/normalize_sources.py`, not the crosswalk script: un
 | `recall` | float | Share of the edition's WSDC roster among the instance's finalists. |
 | `n_shared` / `n_wsdc_roster` | integer | The overlap, and the roster size. |
 
+### judge_identity (`[207]`)
+
+`03_primary/crosswalks/judge_identity.py` (after `merge_wsdc.py`): one row per judge's name per edition, as a results form or a scoresheet writes it, with the WSDC id settled for it. Full names are matched on their own, carefully: a name Todd confirmed (`Manual Inputs/confirmed_name_changes.csv`); exactly one dancer's registered name (accents, case, punctuation ignored; Cyrillic transliterated; ł, ø, ß, æ spelled out; umlauts either dropped or German-style, ö = oe; dotted initials as one word, B.J. = BJ); a name results show the dancer using (`wsdc_aliases`, resembling names only); first and last swapped; the whole registered name inside a longer one (an added married surname); one dancer with the surname whose first name is a spelling or nickname of it, or its first initial -- the initial only when that dancer is also matched confidently, by another method, as a judge somewhere (a second pass; Todd's rule); a near spelling (>= 0.9, surname >= 0.85 and first name >= 0.8 alike) of one Advanced-or-above dancer. Several candidates: the only Advanced-or-above one, else none. Short or unmatched scoresheet names (first names, initials) are matched against the edition's known judges -- its results-form panel plus the full-name scoresheet judges matched there -- taking the one known judge the name fits (Todd's idea): a first name the judge goes by (as written, their registered first name, or one they're matched under as a judge anywhere -- `[209]`), a same-letter spelling or 3-4 letter short form of it; never when a known judge without an id could have it too. An initial several dancers fit is settled by a first name among the event's judges ("K Rudd" + "Keerigan"). A name holding two people ("/", "&", "and") is never one judge. Last, a lone first name nothing at the event settles takes the only frequent judge (matched by their own name at 5+ events) who goes by exactly that first name and judged within 2 years of the event (`[209]`); otherwise it stays unmatched.
+
+| Column | Type | Description |
+|---|---|---|
+| `event_edition_id` | text | The edition. |
+| `judge_name` | text | As written. |
+| `where_named` | text | `results form` or `scoresheet`. |
+| `wscid` | text | The WSDC id; blank where none could be settled. |
+| `method` | text | How it was settled; for a known-judge match, the known judge's name in brackets. |
+| `n_marks` | integer | Scoresheet: rows of `judge_marks` naming the judge at the edition. |
+
+### judge_identity_review (`[207]`)
+
+Written to `Data Quality Checks/`: each name left without an id, with why (`no WSDC dancer by that name`, `ambiguous: ...`, `surname and first initial only, and that dancer isn't matched confidently as a judge` (the candidate in `candidates`), `too short to match without known judges`, `short name fits none or several known judges`), how often (`n`), and `candidates` where several dancers fit. A name that is a dancer goes in `confirmed_name_changes.csv` as `same person`.
+
 ### wsdc_aliases (`[135]`)
 
 `03_primary/crosswalks/`, written by `dancer_identity.py`: every name a WSDC dancer is listed under that isn't plainly their registered name (any `name_relation()` but `same`), and whether it's in use. An alias resolves that name to the wscid everywhere it appears. Sorted aliases first.
@@ -569,6 +586,7 @@ Registry editions are matched to backup editions by shared dancers: a backup edi
 | `scoring_software` | text | From the WSDC results form (`scoring_software`). |
 | `url` | text | The backup's URL for the edition, else the registry's. |
 | `chief_judge` / `scoreperson` (`[200]`) | text | From the edition's WSDC results form (`results_form_officials`), 2023 on. |
+| `judge_wsdc_ids` / `chief_judge_wsdc_id` (`[207]`) | list of text / text | Each of `judges`' WSDC id, in the same order, and the chief judge's (`judge_identity`); blank where not matched. A judge the form lists under several spellings ("Melodie Paletta 9", "Melodie paletta 5", "Mélodie Paletta 1") is one entry here: merged on the WSDC id, or the name ignoring case and accents, rounds added, the spelling with most rounds kept. |
 | `judges` / `judge_rounds` (`[200]`) | list of text | The judging panel and rounds each judged, from the same form; see `results_form_officials`. Empty where there's no form or it lists no judges. |
 | `row_info` | text | JSON: `backup` (rows matched, `matched_by` dancers / date / duplicate row / backup only), `dates` (a corrected or unusable backup date; a scraped start date that disagrees), `name` (status notes removed), `location` (nearest edition, a replaced country), `id_history` (ids this edition had in earlier runs, e.g. a scheduled event that moved month, or a scraped id replaced once WSDC published), `wsdc_edition` (a scraped edition's WSDC edition, when WSDC has no results for it, `[201]`). |
 
@@ -692,6 +710,7 @@ The pipeline's final, consumer-facing table (stage 3, `calculated_fields.py`; `[
 | `couple_key` (`[134]`) | text | Shared by the two rows of one couple entry -- a scraped couple's split, or a WSDC-only leader and follower WSDC places together. The partner is the other row with this key; its `identity` is the partner's identity (`partner_identity` was dropped from `results` in `[134]`: resolved separately from the partner's own row, it disagreed with it on 142 rows). Blank when the row has no partner. The partner is the other row with this key -- `results` carries no partner name or id of its own (`[157]`: `partner_name` dropped; it could go stale, e.g. still "******* *******" after the partner's own row was named from a scoresheet). |
 | `proam_side` (`[94]`) | text | Pro-Am only: `"amateur"` or `"pro"` (the pro keeps a row too, in the opposite role); blank otherwise or when unknown. Filter to `"amateur"` for competitor analyses. |
 | `judge_marks` | text | JSON object of `{judge: mark}` where the source carries them. |
+| `judge_wsdc_ids` (`[207]`) | text | JSON object of `{judge, as in judge_marks: WSDC id}` for the judges matched (`judge_identity`); blank when none is. |
 | `source` / `source_url` | text | The scraped platform and page this row came from; blank on WSDC-only rows. |
 | `result_from_wsdc` / `result_from_other_source` | boolean | Whether this row's data includes a WSDC placement / a scraped source; both true where they overlap. |
 | `competition_bucket` (`[39]`/`[72]`) | text | Which of four confirmed-WSDC-evidence categories this row's competition falls into — never decided by division-text guessing alone. See values below. Computed from `wsdc_index` (same source `merge_wsdc.py`'s own identity-conflict resolution uses) independently of which rows happened to join or end up WSDC-only, so a prelim row or an unresolved identity still gets the right bucket by way of any other record in the same (WSDC event, division) competition that does. |
@@ -768,6 +787,28 @@ Written by `export.py` to `Data Quality Checks/analytical_datasets_competition_r
 | `detail` | text | e.g. `2 of 7 pages`. |
 | `on_drive` | integer | Rows (or, for `fewer_wsdc_ids`, ids) in the Drive's copy that the new export lacks; for `fewer_rows`, the Drive copy's rows. |
 | `in_new_export` | integer | The new export's count (0 for missing pages and events). |
+
+## 04_feature/judging/ (`[210]`)
+
+### judge_alignment
+
+Written by `04_feature/judge_alignment.py`: how closely each judge's marks in a round agree with the **rest** of the panel's. One row per judge per panel (a role's competitors in a Jack & Jill round; a couple, counted once, where both partners' rows carry the same marks). For every pair of competitors, did the judge put them in the same order as the mean of the *other* judges' marks? Pairs the judge marked equal, or the others' consensus has level, are left out. Callback marks count Y 10, A1 4.5, A2 4.3, A3 4.2, N 0; ranks and scores are turned so better is higher, by which way round lines them up with the actual placings. Scored where at least 3 judges each have usable marks on at least 4 competitors (about 94% of panels with marks). It measures agreement with colleagues, not correctness.
+
+| Column | Type | Description |
+|---|---|---|
+| `event_edition_id`, `source`, `division`, `wsdc_division`, `round` | text | The round, as in `results` (`division` is `raw_division`). |
+| `panel` | text | `leader` / `follower` (a Jack & Jill round), or `couple`. |
+| `judge_name` | text | As in `results.judge_marks`. |
+| `judge_wsdc_id` | text | From `results.judge_wsdc_ids`; blank where not matched. Every judge is scored, so each consensus is complete. |
+| `mark_type` | text | `callback` (Y/A1-A3/N), `rank` or `score`. |
+| `judges` | integer | Judges scored in the panel. |
+| `competitors` | integer | Competitors the judge gave a usable mark. |
+| `pairs` | integer | Pairs both the judge and the others' consensus put in an order. |
+| `agreed` | integer | Of those, ordered the same way. |
+| `alignment` | float | `agreed / pairs`: 0.5 a coin toss, 1.0 complete agreement. |
+| `panel_alignment` | float | The mean `alignment` of the panel's other judges. |
+| `relative` | float | `alignment - panel_alignment`: above 0, closer to the consensus than colleagues in the same round. |
+| `method_version` | text | Bumped when the method changes. |
 
 ## 04_feature/participation/ (`[193]`)
 

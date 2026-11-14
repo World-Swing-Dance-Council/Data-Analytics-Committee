@@ -205,6 +205,17 @@ DATASETS = {
         "source": STR, "native_id": STR,  # the event the vote came from ("name_match" for plain name matches)
         "note": STR,
         "outcome": STR}),  # kept / outvoted / contested / dropped: <why> (the name check, [127])
+    "judge_identity": ("03_primary", "crosswalks", {  # DECISIONS.md [207]: judges' names -> WSDC ids
+        "event_edition_id": STR,
+        "judge_name": STR,            # as the results form or the scoresheet writes it
+        "where_named": STR,           # results form | scoresheet
+        "wscid": STR,                 # blank where no id could be settled
+        "method": STR,                # how (judge_identity.py); blank with no id
+        "n_marks": INT}),             # scoresheet: rows of judge_marks naming this judge at the edition
+    "judge_identity_review": ("03_primary", "crosswalks", {  # names left without an id, most first
+        "judge_name": STR, "reason": STR,
+        "n": INT,                     # marks (scoresheets) or editions (results forms)
+        "candidates": LIST}),         # "<wscid> <name>" where several dancers fit
     "wsdc_aliases": ("03_primary", "crosswalks", {  # DECISIONS.md [135]: names a WSDC dancer goes by
         "wscid": STR, "wsdc_name": STR, "alias": STR,
         "relation": STR,       # dancer_identity.name_relation() of the alias to the WSDC name
@@ -282,6 +293,8 @@ DATASETS = {
         "chief_judge": STR, "scoreperson": STR,  # from the WSDC results form, 2023 on ([200])
         "judges": LIST,               # the judging panel on the form, most rounds judged first where counted
         "judge_rounds": LIST,         # rounds each of `judges` judged (same order); blank where not given
+        "judge_wsdc_ids": LIST,       # each of `judges`' WSDC id (same order); blank where not matched ([207])
+        "chief_judge_wsdc_id": STR,
         "row_info": STR}),            # JSON: how dates, names and ids were settled ([194])
     "event_editions_review": ("03_primary", "editions", {  # review list ([194])
         "check": STR, "event_edition_id": STR, "event_edition_name": STR, "start_date": DATE,
@@ -304,7 +317,9 @@ DATASETS = {
         "row_info": STR,  # JSON: identity, result, role, round -- how each was settled ([133]/[145])
         "couple_key": STR,  # shared by a couple's two rows; the partner is the other row with this key ([134]/[157])
         "proam_side": STR,  # Pro-Am only: "amateur"/"pro", blank if unknown (DECISIONS.md [94])
-        "judge_marks": STR, "source": STR, "source_url": STR,
+        "judge_marks": STR,
+        "judge_wsdc_ids": STR,  # JSON {judge name as in judge_marks: WSDC id}, the judges matched ([207])
+        "source": STR, "source_url": STR,
         "result_from_wsdc": BOOL, "result_from_other_source": BOOL, "competition_bucket": STR}),
 
     # ---- 04_feature: derived for analysis
@@ -345,6 +360,24 @@ DATASETS = {
         "tier_scraped": INT,          # wsdc_rules.tier_for(entrants): the tier our count implies
         "usable": BOOL,               # the two tiers agree -- our entrant count is trustworthy
         "table_points": INT}),        # wsdc_rules.division_points(entrants, finalists): the table's total
+    # How closely each judge's marks in a round agree with the rest of the panel's: head-to-head
+    # agreement, leave one out (04_feature/judge_alignment.py, [210]). One row per judge per panel.
+    "judge_alignment": ("04_feature", "judging", {
+        "event_edition_id": STR, "source": STR,
+        "division": STR,              # results.raw_division: the scoresheet's own division name
+        "wsdc_division": STR, "round": STR,
+        "panel": STR,                 # leader | follower (a Jack & Jill round), or couple (both partners' rows share marks)
+        "judge_name": STR,            # as in results.judge_marks
+        "judge_wsdc_id": STR,         # from results.judge_wsdc_ids; blank where not matched ([207])
+        "mark_type": STR,             # callback (Y/A1-A3/N) | rank | score
+        "judges": INT,                # judges scored in the panel
+        "competitors": INT,           # competitors the judge marked (usable marks)
+        "pairs": INT,                 # pairs both the judge and the others' consensus put in an order
+        "agreed": INT,                # of those, ordered the same way
+        "alignment": FLOAT,           # agreed / pairs: 0.5 a coin toss, 1.0 complete agreement
+        "panel_alignment": FLOAT,     # the mean alignment of the panel's other judges
+        "relative": FLOAT,            # alignment - panel_alignment
+        "method_version": STR}),
     # Estimated unique competitors per year in the ladder divisions: overall, by role, by division, and
     # by division and role (04_feature/competitor_counts.py, [193]). Slices overlap, so rows don't add up.
     "competitor_counts": ("04_feature", "participation", {
@@ -390,7 +423,7 @@ REVIEW_DATASETS = {
     "eepro_rejections", "dc_rejections", "sd_rejections", "wdr_rejections", "wsdc_rejections",
     "scoring_software_unmatched", "event_crosswalk_unmatched", "dancer_aliases_conflicts",
     "merge_conflicts", "dc_score_failures", "identity_review", "wsdc_aliases",
-    "export_losses", "event_editions_review", "wsdc_source_differences",
+    "export_losses", "event_editions_review", "wsdc_source_differences", "judge_identity_review",
 }
 
 

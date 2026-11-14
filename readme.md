@@ -60,10 +60,10 @@ paths below are relative to it.
 5. `03_primary/crosswalks/event_crosswalk.py` — match scraped events to WSDC editions
 6. `03_primary/crosswalks/dancer_identity.py` — resolve scraped names to WSDC dancer ids
 7. `03_primary/merge/normalize_sources.py` — normalize all 4 scraped sources into one common schema
-8. `03_primary/merge/merge_wsdc.py` — resolve cross-source conflicts, merge in WSDC as a 5th source
+8. `03_primary/merge/merge_wsdc.py` — resolve cross-source conflicts, merge in WSDC as a 5th source; then `03_primary/crosswalks/judge_identity.py` — match judges' names (results forms first, then the scoresheets against each edition's known judges) to WSDC ids ([207])
 9. `03_primary/editions/event_editions.py` — one row per event edition (every WSDC registry edition, every unmatched scraped edition, and WSDC's scheduled, cancelled and result-less editions from its MySQL backup), with dates, location, series and status ([194])
 10. `03_primary/merge/calculated_fields.py` — add `competition_bucket`, take each edition's name and date from `event_editions`, and write the pipeline's final output, `results`
-11. `04_feature/level_spells.py` and `04_feature/division_fields.py` — tables for analysis: each dancer's time at each level (first point to moving up, or censored), from WSDC's records; and each scraped WSDC-pointed division's entrants, finalists and points. Both feed `Analysis/Todd's Scratch/Division Progression.ipynb` ([171]/[173]); and `04_feature/competitor_counts.py` — the estimated number of unique competitors in the ladder divisions each year: overall, by role, by division, and by division and role, each with a range and a quality grade, written only for years whose estimate passes a hide-the-data test ([193])
+11. `04_feature/level_spells.py` and `04_feature/division_fields.py` — tables for analysis: each dancer's time at each level (first point to moving up, or censored), from WSDC's records; and each scraped WSDC-pointed division's entrants, finalists and points. Both feed `Analysis/Todd's Scratch/Division Progression.ipynb` ([171]/[173]); and `04_feature/competitor_counts.py` — the estimated number of unique competitors in the ladder divisions each year: overall, by role, by division, and by division and role, each with a range and a quality grade, written only for years whose estimate passes a hide-the-data test ([193]); and `04_feature/judge_alignment.py` — how closely each judge's marks in each round agree with the rest of the panel's (head-to-head pairs, the judge left out of the consensus), raw and relative to the other judges; the lookup app shows it on a judge's page ([210])
 12. `analytical_datasets/export.py` — package the shareable datasets -- Competition Results (`results`), Event Editions (`event_editions`) and the Lookup App, three sibling folders ([204]) -- and upload them to the shared Drive. Before uploading it backs up the scrape cache to the Drive (`01_raw/raw_cache.py backup`), then checks the new results against the copy already there: if any page, event, year's rows or WSDC ids would be lost, it doesn't upload and lists the losses in `Data Quality Checks/` (`--allow-shrink` uploads anyway, when a loss is intended). `export_manifest.json` records when and from which commit each export was built ([191])
 
 Every stage's data quality output (rejections, unmatched lists, conflicts, review lists) is written to one folder, the data root's `Data Quality Checks/`, named with its provenance — e.g. `03_primary_merge_merge_conflicts.csv` ([DECISIONS.md](DECISIONS.md) [112]).
@@ -396,6 +396,7 @@ py 03_primary/merge/merge_wsdc.py
 py 03_primary/merge/calculated_fields.py
 py 04_feature/level_spells.py
 py 04_feature/division_fields.py
+py 04_feature/judge_alignment.py
 ```
 
 (`py` stands for your Python 3.11, e.g. `python3.11`.) After editing

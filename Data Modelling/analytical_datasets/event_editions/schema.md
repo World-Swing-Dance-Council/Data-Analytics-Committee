@@ -59,7 +59,9 @@ in `results` has a row here. Join on `event_edition_id`.
 | `scraped_sources` | list | Platforms we have results from: `eepro`, `danceconvention`, `scoringdance`, `worlddanceregistry`. |
 | `scoring_software` | text | The scoring software, from WSDC's results form (mostly 2023 on). |
 | `chief_judge` / `scoreperson` | text | From WSDC's results form, 2023 on. |
-| `judges` / `judge_rounds` | list | The judging panel from the results form (2023 on), most rounds first where the form counts them; `judge_rounds[i]` is the rounds `judges[i]` judged (blank on forms that don't say). The form lists at most 42 judges. Names are as the form spells them. |
+| `chief_judge_wsdc_id` | text | The chief judge's WSDC id, where matched. |
+| `judges` / `judge_rounds` | list | The judging panel from the results form (2023 on), most rounds first where the form counts them; `judge_rounds[i]` is the rounds `judges[i]` judged (blank on forms that don't say). The form lists at most 42 judges. Names are as the form spells them; one judge the form lists under several spellings ("Melodie Paletta", "Mélodie Paletta") is one entry, rounds added. |
+| `judge_wsdc_ids` | list | Each judge's WSDC id, in the same order as `judges` -- blank where the name couldn't be matched to one dancer (about 5%). Use it to count or follow judges across events: `unnest(judges)` and `unnest(judge_wsdc_ids)` together give one row per judge. |
 | `url` | text | The event's website. |
 | `row_info` | text | JSON notes on how dates, names and locations were settled, e.g. a corrected WSDC date or a city taken from another edition. |
 

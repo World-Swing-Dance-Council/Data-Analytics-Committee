@@ -96,6 +96,7 @@ RESULTS_COLUMNS = {
     "couple_key": "couple_key",  # the partner is the other row with this key ([134]); partner_identity dropped
     "proam_side": "proam_side",
     "judge_marks": "judge_marks",
+    "judge_wsdc_ids": None,  # computed: {judge name: wscid} from judge_identity ([207])
     "source": "source",
     "source_url": "source_url",
     "result_from_wsdc": "result_from_wsdc",
@@ -162,6 +163,8 @@ def main():
         raise SystemExit("event_editions lacks %d of results' editions (e.g. %s) -- run "
                          "03_primary/editions/event_editions.py first" % (len(missing), sorted(missing)[0]))
     sizes = final_field_sizes(merged_rows)
+    judge_ids = {(j["event_edition_id"], j["judge_name"]): j["wscid"] for j in catalog.load("judge_identity")
+                 if j["where_named"] == "scoresheet" and j["wscid"]}
     results = []
     for r in merged_rows:
         row = {col: r[src] for col, src in RESULTS_COLUMNS.items() if src}
@@ -174,6 +177,14 @@ def main():
         name, start = editions[r["event_edition_id"]]
         row["event_edition_name"] = name or r["event"]
         row["event_edition_date"] = start
+        row["judge_wsdc_ids"] = None
+        if r["judge_marks"] and judge_ids:
+            try:
+                ids = {k: judge_ids[(r["event_edition_id"], k)] for k in json.loads(r["judge_marks"])
+                       if (r["event_edition_id"], k) in judge_ids}
+            except ValueError:
+                ids = {}
+            row["judge_wsdc_ids"] = json.dumps(ids, ensure_ascii=False) if ids else None
         results.append(row)
     print("  finals where WSDC records more finalists than the page lists (noted in row_info): %d" % len(sizes),
           flush=True)

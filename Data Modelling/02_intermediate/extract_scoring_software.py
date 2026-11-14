@@ -80,7 +80,7 @@ def form_officials(rows):
     """(chief judge, scoreperson, [(judge, rounds or None), ...]) from a form's Info Summary. The
     judges sit under the "Judges" heading, in the columns left of "Competitions / Divisions Offered",
     one per cell, down to the form's closing lines; most judged rounds first where counts exist."""
-    clean = lambda v: re.sub(r"\s+", " ", re.sub(r"[\u200b-\u200d\ufeff]", "", v)).strip() if v else v
+    clean = lambda v: re.sub(r"[ \t]+", " ", re.sub(r"[\u200b-\u200d\ufeff]", "", v)).strip() if v else v  # keeps line breaks
     chief = clean(find_label_value(rows, CHIEF_JUDGE_LABELS))
     scoreperson = clean(find_label_value(rows, SCOREPERSON_LABELS))
     judges, start = [], None
@@ -95,7 +95,8 @@ def form_officials(rows):
             continue
         if any(c.lower().startswith(("thank you", "wsdc j&j scores", "send this")) for c in cells):
             break
-        for c in cells[start[1]:start[2]]:
+        # a cell may hold several judges, one per line ([207]): each line is one
+        for c in (line for cell in cells[start[1]:start[2]] for line in cell.splitlines()):
             c = re.sub(r"\s+-\s+.*$", "", re.sub(r"[\u200b-\u200d\ufeff]", "", c)).strip()  # "Name - CJ for ..."
             if not c or c.startswith("(") or len(c) > 45 or "," in c:
                 continue
@@ -103,6 +104,12 @@ def form_officials(rows):
             if m and len(m.group("name").split()) >= 2:
                 name = re.sub(r"\s+", " ", m.group("name")).strip()
                 judges.append((name, int(m.group("rounds")) if m.group("rounds") else None, bool(m.group("crown"))))
+    # co-chiefs, one per line in the "Chief Judge:" cell: the first is the chief judge, the others join
+    # the panel if the form didn't list them there ([207])
+    chiefs = [c.strip() for c in (chief or "").splitlines() if c.strip()]
+    chief = chiefs[0] if chiefs else None
+    listed = {n.lower() for n, _, _ in judges}
+    judges += [(c, None, False) for c in chiefs[1:] if c.lower() not in listed]
     if not chief:
         crowned = [n for n, _, crown in judges if crown]
         chief = crowned[0] if crowned else None

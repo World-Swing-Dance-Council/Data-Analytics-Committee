@@ -6537,3 +6537,138 @@ only swept for new ids; a cached dancer's new results came only with `--refresh`
   `WSDC_SOURCE` switch was dropped in favour of this automatic choice.
 - **`02_intermediate/compare_wsdc_sources.py`** builds both and lists every placement they disagree
   on (`Data Quality Checks/02_intermediate_wsdc_registry_wsdc_source_differences.csv`).
+
+**[207]** 2026-11-13 — **Judges get WSDC ids, beside their names (Todd's call: no separate judges dataset).**
+Judges are named in `event_editions.judges` / `chief_judge` (results forms, 2023 on, full names) and
+in `results.judge_marks` (scoresheets: full names; first names only on eepro, scoring.dance and
+worlddanceregistry; initials on danceconvention). `03_primary/crosswalks/judge_identity.py` (after
+`merge_wsdc.py`) matches them; `event_editions` gains `judge_wsdc_ids` (parallel to `judges`) and
+`chief_judge_wsdc_id`, `results` gains `judge_wsdc_ids` (JSON `{name: id}` beside `judge_marks`).
+- **Full names, careful:** confirmed decisions; exactly one dancer's registered name (Cyrillic
+  transliterated -- `norm_name` drops it); a resembling alias from `wsdc_aliases`; swapped order; the
+  registered name inside a longer one (Sharole Lashe Negrete, Tashina Beckmann-King); surname with a
+  first name that's a spelling or nickname (Chuck Brown -> Charles Brown) or its initial (KP Rutland ->
+  Ken Rutland, labelled separately); a near spelling of one Advanced-or-above dancer. Several
+  candidates: the only Advanced-or-above one, else none. Exact registered names at lower levels are
+  kept (Sharole Lashe, Yvonne Antonacci: judges who rarely competed).
+- **Short names, against the edition's known judges (Todd's idea):** the results-form panel, plus the
+  full-name scoresheet judges matched at the edition. A first name, initials or unmatched full name
+  takes the one known judge it fits. 398 of the 800 editions with scoresheet judges have a panel; the
+  scoresheets' own full names extend it to editions without one ("Sharole Negrete" at one event, from
+  its "Sharole Lashe Negrete").
+- **Fixed on the way:** the first-name rule took judges written with an initial ("D Canziani") as
+  fitting any first name with that letter ("Dawn", "Demery" -> Dani Canziani; "Malia" -> Mia Pastor);
+  now only written-out first names count, and only the same name, a listed nickname or a 0.85
+  spelling. The near-spelling rule matched "Dawn Garrish" to Dean Garrish (0.75 alike); first names
+  now need 0.8. Dawn Garrish has no WSDC registration and stays unmatched.
+- **Coverage:** results forms 95% of names; scoresheets 80% of names, 78% of marks (initials on
+  danceconvention mostly lack a panel: 1 match). The most frequent judges check out by hand (Bryn
+  Anderson, Thibault Ramirez, Robin Smith, Ken Rutland, ...). Unmatched names, most frequent first, are
+  in `Data Quality Checks/03_primary_crosswalks_judge_identity_review.csv`; a name that is a dancer goes
+  in `confirmed_name_changes.csv`.
+- **Without the shared Drive:** no results forms, so no panels -- scoresheet full names still match,
+  and first names where the edition's sheets name the judge in full.
+- **Rules after review (Todd, same day):** the uncertain matches grouped by evidence -- the same
+  dancer matched confidently at the same edition, a known judge elsewhere, a unique surname, none.
+  (1) Letters NFKD doesn't decompose (ł, ø, ß, æ, đ) are spelled out and umlauts also tried the German
+  way (Kölbener = Koelbener); dotted initials are one word (B.J. Woolston = BJ Woolston): 57 more exact
+  matches. (2) Near spellings stand -- every one checked out. (3) A surname-and-first-initial match
+  stands only when that dancer is matched confidently, by another method, as a judge somewhere (a
+  second pass, applied before short names use the edition's known judges): 31 names left blank and
+  listed with their candidate, among them "D Garrish" (Dawn, unregistered -- not Dean), "L Schwimmer"
+  (likely Laurie, not Lacey), "AJ Howard" (15 Howards) and "Oz Hampton" (Oscar? -- to confirm). A
+  unique surname alone isn't enough: unregistered judges often share a surname with a registered
+  relative. Coverage unchanged: results forms 95%, scoresheet marks 78%.
+
+**[208]** 2026-11-13 — **The lookup app links judges and shows judging history (Todd's request).**
+- **Links:** a competition page's judge columns head with the judge's name linked (dotted underline)
+  where `results.judge_wsdc_ids` has an id, to the dancer's page at its Judging section. An event page
+  lists its judges: the results form's panel (chief judge first, rounds judged beside each), else the
+  names on its scoresheets -- each linked where matched.
+- **Judging history:** a dancer's page gains an "Events judged" stat and a **Judging** section: per
+  event, newest first, chief judge or not, the rounds the results form counts, the WSDC divisions
+  scored as pills (others counted), and the scoresheets in a collapsible list linking to each
+  competition. From the scoresheets (`judge_wsdc_ids`, 85,150 judge-round rows) and the results forms
+  (`event_editions`, read from the sibling Event Editions folder, optional). Bryn Anderson: 98 events
+  judged, Dec 2017 - Oct 2026; Sharole Lashe: 25, chief judge at 2.
+- **Without the new columns or Event Editions** (an older export): no links and no Judging section;
+  the app runs as before.
+- **Found on the way:** the results forms list some judges several times under different spellings,
+  each with part of their rounds (BTO 2025: "Melodie Paletta 9", "Melodie paletta 5", "Mélodie
+  Paletta 1"). `event_editions` now merges them -- same WSDC id, or same name ignoring case and accents
+  -- adding the rounds: 11,578 panel entries -> 11,325.
+
+**[209]** 2026-11-13 — **Judge matching: first names through the event's known judges, ambiguous initials settled by the event (Todd's review of Chicago Classic 2026).**
+Todd's example: the Chicago Classic 2026 form lists "B Anderson" (matched: Bryn Anderson) and "K Rudd",
+while the scoresheets say "Bryn", "Keerigan", "KP", "Sharole" -- none matched.
+- **A known judge's first names are their dancer's:** the registered first name, and the first names
+  of every full name they're matched under as a judge (Ken Rutland: ken, kenneth, kp). "Bryn" -> B
+  Anderson, "KP" -> K Rutland. Learned in passes: pass 1, then twice more with what the last added.
+- **An initial several dancers fit, settled by the event:** "K Rudd" is Keerigan (Champions) or Keaton
+  (Advanced); the event's scoresheets name a "Keerigan" -> Keerigan Rudd.
+- **An initial and a longer surname holding the registered one:** "S Lashe Negrete" -> Sharole Lashe.
+- **Not settled when an unmatched judge could be the name too:** a first name stays blank if another
+  known judge without a WSDC id could have it (written with that initial, or an alike first name) --
+  "Dawn" with an unregistered "D Garrish" on the panel.
+- **Fixed:** results-form cells hold several judges one per line -- the extractor collapsed them into
+  one name ("Robert Cordoba Sharole Lashe Negrete David Appel Billy Shaver"; one was matched to Demery
+  Leyva); each line is now one judge, and co-chiefs in the "Chief Judge:" cell join the panel (the
+  first stays chief_judge). A name holding two people ("Dawn Garrish/Doug Rousar", "Paul Warden &
+  Aggi Powell") is never one judge: it had taught the matcher that Doug Rousar goes by "Dawn".
+- **Nicknames, for judges:** the nickname list wasn't loaded in judge_identity.py (dancer_identity
+  loads it in its own main()); loaded, it linked names that aren't one person ("Laurie" -> Lara,
+  "Robin" -> Robert, "Stephanie" -> Steve, "Michael" -> Michelle). Now: a first name alone matches only
+  a first name the judge goes by, a spelling with the same first letter, or a 3-4 letter short form at
+  its start ("Kris" / "Kristopher"; not "Flore" / "Florent"); a full name with the surname also takes
+  a listed nickname sharing the first letter (Charles / Chuck, Thomas / Tommy) or a trusted
+  cross-letter pair (the curated Slavic/Polish list, Liz / Elizabeth, Bill / William, ...) -- not
+  Ivan / Jonathan, Amy / Emily. Spelling variants of a first name need the same first letter (not
+  Ryan / Bryan).
+- **Coverage:** results forms 96% of names (was 95%), scoresheet marks 82% (was 78%); 525,508 results
+  rows carry judge ids (was 487,642).
+- **Still unmatched by design:** first names whose judge isn't on the event's form and isn't named in
+  full on any of its sheets (Chicago Classic 2026: "Chantelle", "Kyle").
+- **Frequent judges (Todd's call, same day):** a lone first name the event's own judges can't settle
+  takes the only *frequent* judge who goes by exactly that first name (registered, or one they're
+  matched under with their surname) and judged within 2 years of the event -- frequent meaning
+  matched confidently as a judge at 5+ events, by their own name. Not when a judge without an id at
+  the event could have the name. "Chantelle" (Chicago Classic 2026) -> Chantelle Pianetta; "Kyle"
+  stays blank (Kyle FitzGerald and Kyle Redd both judge often). Exact first names only: with no
+  evidence from the event, spellings and short forms gave "Marcus" -> Marc Heldt and "Matthew" ->
+  Matt Auclair. On the way: the first names a judge goes by no longer take a word that is their
+  surname, or come from a name matched surname-first ("Martin Maxence" had made "Martin" a first name
+  of Maxence Martin). 890 scoresheet names at their events, 170,644 marks; method "first name of the
+  only frequent judge with it". Coverage: scoresheet marks 87% (was 82%).
+
+
+**[210]** 2026-11-14 — **Judge alignment: head-to-head agreement with the rest of the panel, per round (Todd's choice).**
+Todd asked for an "Alignment" score: how closely a judge's marks for a round match the result, per
+round beside each scoresheet on the judge's page, and an average column. Of the proposals he chose
+(b) the rest of the panel, leave one out, scored by (1) head-to-head agreement; shown as raw and
+relative, ".75 (+0.05)", shaded by the relative part.
+- **Against the rest of the panel, not the result:** a judge's own marks are part of the result (a
+  fifth of a 5-judge final), so comparing with it flatters everyone, small panels most. The consensus
+  is the mean of the *other* judges' marks.
+- **Head-to-head agreement:** for each pair of competitors, did the judge order them as that
+  consensus does? alignment = agreed / pairs (Kendall's tau rescaled to 0-1; 0.5 a coin toss). Pairs
+  the judge marked equal (two N's) or the consensus has level are left out. One measure for finals
+  (ranks) and callback rounds (Y > A1 > A2 > A3 > N, at worlddanceregistry's points 10 / 4.5 / 4.3 /
+  4.2 / 0).
+- **Relative:** alignment minus the mean of the panel's other judges', so a hard-to-call round
+  doesn't count against the judge. The app pools rounds weighted by pairs.
+- **Marks:** numbers are ranks or scores (danceconvention prelims; some finals out of 100) -- turned
+  round per panel by which way lines the panel's mean up with the actual placings; eepro's "7-SV-1"
+  relative-placement codes read as 7; medal letters (G, S, H, GP...) and the "Chiefjudge Adjustment"
+  column are ignored. The panel is a role in a Jack & Jill round, or the couple, once, where both
+  partners' rows carry the same marks.
+- **Minimums:** 3 judges each with usable marks on 4+ competitors. 21,333 panels scored (94% of
+  panels with marks; most of the rest are finals of 1-3 couples); 108,905 judge rows, 86% matched to a
+  WSDC id (1,323 judges). Pooled agreement 0.74 (prelims 0.76, finals 0.70, semis 0.67).
+- **Where:** `04_feature/judge_alignment.py` -> `04_feature/judging/judge_alignment` (every judge
+  scored, matched or not, so each consensus is complete); export.py copies it into the Lookup App
+  folder, where it's optional. The colour scale is diverging: blue above the other judges, orange
+  below, grey within 0.02, darkest at 0.15+ (blue/orange for colour-blind readers; red is the app's
+  flag colour).
+- **Caveat, on the page too:** this is agreement with colleagues, not correctness -- a judge who sees
+  what the others missed scores lower. A round with few ordered pairs (a judge who calls back almost
+  everyone) can read 0.00 or 1.00; pooling by pairs keeps it from swamping the averages.

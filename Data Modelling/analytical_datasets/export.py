@@ -414,14 +414,10 @@ def main():
     ap.add_argument("--allow-shrink", action="store_true",
                     help="upload even if the new export would lose data the Drive copy has")
     args = ap.parse_args()
-    if not catalog.exists("results"):
-        raise SystemExit("no results dataset yet -- run the pipeline through calculated_fields.py first")
-    if not catalog.exists("event_editions"):
-        raise SystemExit("no event_editions dataset yet -- run 03_primary/editions/event_editions.py first")
-    if not catalog.exists("competitions"):
-        raise SystemExit("no competitions dataset yet -- run 03_primary/editions/competitions.py first")
-    if not catalog.exists("dancers"):
-        raise SystemExit("no dancers dataset yet -- run 03_primary/dancers/dancers.py first")
+    # the 05 tables ([219]): each 03 table with its features joined on, under the plain name
+    for name in ("results", "event_editions", "competitions", "dancers"):
+        if not catalog.exists(name):
+            raise SystemExit("no %s dataset yet -- run the pipeline through 05_model_input/model_input.py first" % name)
 
     # Competition Results
     shutil.copyfile(catalog.path("results"), os.path.join(DEST, "results.parquet"))

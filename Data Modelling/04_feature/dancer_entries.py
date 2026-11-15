@@ -2,9 +2,9 @@
 (DECISIONS.md [218]): how far they got, WSDC's place and points, and -- on the ladder divisions --
 the points they held at the level going in and whether the rules then let (or made) them move up.
 
-Built from `results` (every scraped round, plus WSDC's placements that no scraped row carries, so
-WSDC points are complete) and `competitions` (which competition each row belongs to, its entrants and
-tier). Hidden names ("redacted") are left out; name-only dancers (`n:`) and ambiguous identities stay,
+Built from `primary_results` (every scraped round, plus WSDC's placements that no scraped row carries,
+so WSDC points are complete), `competition_divisions` (which competition each row belongs to, [219]) and
+`primary_competitions` (its entrants and tier). Hidden names ("redacted") are left out; name-only dancers (`n:`) and ambiguous identities stay,
 without the eligibility columns, which need WSDC's points.
 
   competition_id   as in competitions; a WSDC record goes with its division's competition
@@ -69,44 +69,16 @@ def load_rules(con):
 
 
 def build(con):
-    for name in ("results", "competitions", "division_fields"):
+    for name, dataset in (("results", "primary_results"), ("competitions", "primary_competitions"),
+                          ("division_fields", "division_fields"), ("competition_divisions", "competition_divisions")):
         con.execute("CREATE VIEW %s AS SELECT * FROM read_parquet('%s')"
-                    % (name, catalog.path(name).replace("'", "''")))
+                    % (name, catalog.path(dataset).replace("'", "''")))
     con.execute("CREATE TABLE lvl AS SELECT * FROM (VALUES %s) t(level, level_name, level_rank)"
                 % ", ".join("('%s', '%s', %d)" % (lv, R.LEVEL_NAMES[lv], i + 1) for i, lv in enumerate(R.LEVELS)))
     load_rules(con)
     con.execute("""
         CREATE TABLE entries AS
         WITH
-            -- which competition each scraped division, and each WSDC division, belongs to
-            scraped_comp AS (
-                SELECT
-                    event_edition_id,
-                    source,
-                    raw_division,
-                    min(competition_id) AS competition_id
-                FROM (
-                    SELECT
-                        event_edition_id,
-                        source,
-                        unnest(source_divisions) AS raw_division,
-                        competition_id
-                    FROM competitions
-                    WHERE source IS NOT NULL
-                )
-                GROUP BY ALL
-            ),
-
-            wsdc_comp AS (
-                SELECT
-                    event_edition_id,
-                    wsdc_division,
-                    min(competition_id) AS competition_id
-                FROM competitions
-                WHERE wsdc_pointed AND wsdc_division IS NOT NULL
-                GROUP BY ALL
-            ),
-
             comp_role AS (
                 SELECT
                     competition_id,
@@ -133,15 +105,14 @@ def build(con):
                     r.points,
                     r.result_from_wsdc,
                     r.source,
-                    coalesce(sc.competition_id, wc.competition_id,
-                             r.event_edition_id || '|' || coalesce(r.wsdc_division, r.raw_division, '')) AS competition_id,
+                    cd.competition_id,  -- which competition the row belongs to (competition_divisions)
                     CASE r.round WHEN 'final' THEN 4 WHEN 'semi' THEN 3 WHEN 'quarter' THEN 2 ELSE 1 END AS stage
                 FROM results AS r
-                LEFT JOIN scraped_comp AS sc
-                    ON sc.event_edition_id = r.event_edition_id AND sc.source = r.source
-                    AND sc.raw_division = r.raw_division
-                LEFT JOIN wsdc_comp AS wc
-                    ON wc.event_edition_id = r.event_edition_id AND wc.wsdc_division = r.wsdc_division
+                JOIN competition_divisions AS cd
+                    ON cd.event_edition_id = r.event_edition_id
+                    AND cd.source IS NOT DISTINCT FROM r.source
+                    AND cd.raw_division IS NOT DISTINCT FROM r.raw_division
+                    AND cd.wsdc_division IS NOT DISTINCT FROM r.wsdc_division
                 WHERE coalesce(r.identity, '') NOT IN ('', 'redacted')
             )
 

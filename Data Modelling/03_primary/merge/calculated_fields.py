@@ -71,7 +71,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from constants import load_wsdc_index, WSDC_POINTED_DIVISIONS  # noqa: E402
 import identity_info as II  # noqa: E402
 
-OUT = catalog.path("results")
+OUT = catalog.path("primary_results")
 
 # results column -> merged_results column it comes from (DECISIONS.md [83]); results' own order.
 # `division` is used above for competition_bucket and dropped here -- wsdc_division carries it.
@@ -110,7 +110,7 @@ def edition_names_and_dates():
     name for the edition (status notes removed), else the name most of its scraped rows carry; the
     start date from WSDC's backup, else a scraped page, else the 1st of WSDC's month. Replaces
     [114]'s majority-of-scraped-rows name and [83]'s scraped-else-WSDC-month date."""
-    return {e["event_edition_id"]: (e["event_edition_name"], e["start_date"]) for e in catalog.load("event_editions")}
+    return {e["event_edition_id"]: (e["event_edition_name"], e["start_date"]) for e in catalog.load("primary_event_editions")}
 
 
 def final_field_sizes(rows):
@@ -190,7 +190,7 @@ def main():
           flush=True)
     print("  event_edition_name/_date from event_editions; %d rows without a date"
           % sum(1 for r in results if not r["event_edition_date"]), flush=True)
-    catalog.save("results", results)
+    catalog.save("primary_results", results)
     review = identity_review(results)
     catalog.save("identity_review", review)
     n_new = append_name_candidates(review)

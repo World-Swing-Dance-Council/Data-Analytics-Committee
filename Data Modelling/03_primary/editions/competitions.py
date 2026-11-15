@@ -26,7 +26,11 @@ Sources, best first for each value (how each row's values were settled is in row
 Without the backup (scrape-only, [206]) or the forms, the other sources fill in; a WSDC record with
 none of backup, form or scrape has no entrant count.
 
-Writes competitions and competitions_review (Data Quality Checks: where the sources disagree).
+Writes primary_competitions (05's `competitions` adds who was in each field, [219]),
+competition_divisions -- which competition each results division belongs to: one row per (edition,
+source, raw division, WSDC division) in primary_results, matched by the scraped division the
+competition was built from, else its WSDC division ([219]); results and dancer_entries take
+competition_id from it -- and competitions_review (Data Quality Checks: where the sources disagree).
 
 Usage: py competitions.py
 """
@@ -179,7 +183,7 @@ def wsdc_records(con):
 
 
 def build(con):
-    results = catalog.path("results").replace("'", "''")
+    results = catalog.path("primary_results").replace("'", "''")
     con.execute("CREATE OR REPLACE VIEW results AS SELECT * FROM read_parquet('%s')" % results)
     con.execute("CREATE OR REPLACE VIEW wsdc_placements AS SELECT * FROM read_parquet('%s')"
                 % catalog.path("wsdc_placements").replace("'", "''"))
@@ -363,13 +367,83 @@ def build(con):
     return out, review
 
 
+def division_competitions(con):
+    """Which competition each (edition, source, raw division, WSDC division) of results belongs to:
+    the competition built from that scraped division, else the edition's WSDC-pointed competition
+    for the WSDC division (a WSDC record alone), else a stand-in id (none expected)."""
+    return con.execute("""
+        WITH
+            keys AS (
+                SELECT DISTINCT
+                    event_edition_id,
+                    source,
+                    raw_division,
+                    wsdc_division
+                FROM results
+            ),
+
+            scraped AS (
+                SELECT
+                    event_edition_id,
+                    source,
+                    raw_division,
+                    min(competition_id) AS competition_id
+                FROM (
+                    SELECT
+                        event_edition_id,
+                        source,
+                        unnest(source_divisions) AS raw_division,
+                        competition_id
+                    FROM c
+                    WHERE source IS NOT NULL
+                )
+                GROUP BY ALL
+            ),
+
+            wsdc AS (
+                SELECT
+                    event_edition_id,
+                    wsdc_division,
+                    min(competition_id) AS competition_id
+                FROM c
+                WHERE wsdc_pointed
+                    AND wsdc_division IS NOT NULL
+                GROUP BY ALL
+            )
+
+        SELECT
+            k.event_edition_id,
+            k.source,
+            k.raw_division,
+            k.wsdc_division,
+            coalesce(s.competition_id, w.competition_id,
+                     k.event_edition_id || '|' || coalesce(k.wsdc_division, k.raw_division, '')) AS competition_id,
+            CASE
+                WHEN s.competition_id IS NOT NULL THEN 'scraped'
+                WHEN w.competition_id IS NOT NULL THEN 'wsdc'
+                ELSE 'fallback'
+            END AS matched_by
+        FROM keys AS k
+        LEFT JOIN scraped AS s
+            ON s.event_edition_id = k.event_edition_id AND s.source = k.source AND s.raw_division = k.raw_division
+        LEFT JOIN wsdc AS w
+            ON w.event_edition_id = k.event_edition_id AND w.wsdc_division = k.wsdc_division
+    """).df().to_dict("records")
+
+
 def main():
     con = duckdb.connect()
     rows, review = build(con)
-    catalog.save("competitions", rows)
+    catalog.save("primary_competitions", rows)
     catalog.save("competitions_review", review)
-    t = catalog.to_table("competitions", rows)
+    t = catalog.to_table("primary_competitions", rows)
     con.register("c", t)
+    crosswalk = division_competitions(con)
+    catalog.save("competition_divisions", crosswalk)
+    matched = {}
+    for r in crosswalk:
+        matched[r["matched_by"]] = matched.get(r["matched_by"], 0) + 1
+    print("competition_divisions: %d results divisions, matched by %s" % (len(crosswalk), matched))
     print(con.execute("""
         SELECT
             competition_type,
@@ -391,7 +465,7 @@ def main():
         ORDER BY n DESC
     """).df().to_string(index=False))
     print("review: %d rows -> %s" % (len(review), catalog.path("competitions_review")))
-    print("wrote %s" % catalog.path("competitions"))
+    print("wrote %s" % catalog.path("primary_competitions"))
 
 
 if __name__ == "__main__":

@@ -78,9 +78,10 @@ PASS_SHARE = 0.9            # ... and a slice-year is published when 90% of its 
 
 def connect():
     con = duckdb.connect()
-    for name in ("results", "wsdc_placements", "competitions"):
+    for name, dataset in (("results", "primary_results"), ("wsdc_placements", "wsdc_placements"),
+                          ("competitions", "primary_competitions")):
         con.execute("CREATE VIEW %s AS SELECT * FROM read_parquet('%s')"
-                    % (name, catalog.path(name).replace("'", "''")))
+                    % (name, catalog.path(dataset).replace("'", "''")))
     con.execute("CREATE TABLE lvl AS SELECT * FROM (VALUES %s) t(level, level_name, rank)"
                 % ", ".join("('%s', '%s', %d)" % (lv, R.LEVEL_NAMES[lv], i) for i, lv in enumerate(R.LEVELS)))
     return con

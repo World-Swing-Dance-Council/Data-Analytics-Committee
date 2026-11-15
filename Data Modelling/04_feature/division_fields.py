@@ -42,9 +42,9 @@ LADDER_NAMES = [R.LEVEL_NAMES[lv] for lv in R.LEVELS]
 
 def build():
     con = duckdb.connect()
-    for name in ("competitions", "wsdc_placements"):
+    for name, dataset in (("competitions", "primary_competitions"), ("wsdc_placements", "wsdc_placements")):
         con.execute("CREATE VIEW %s AS SELECT * FROM read_parquet('%s')"
-                    % (name, catalog.path(name).replace("'", "''")))
+                    % (name, catalog.path(dataset).replace("'", "''")))
     res = con.execute("""
         WITH
             pointed AS (

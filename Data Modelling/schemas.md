@@ -564,9 +564,9 @@ One row per scraped name where different evidence pointed at genuinely different
 
 ## 03_primary/editions/ (`[194]`)
 
-### event_editions
+### primary_event_editions
 
-One row per time an event ran or is scheduled to (`03_primary/editions/event_editions.py`, run after `merge_wsdc.py` and before `calculated_fields.py`). Every `results` row's `event_edition_id` has a row here. The editions are every WSDC registry edition, every scraped edition never matched to WSDC, and every edition in WSDC's MySQL backup (`competitionevents`) with no registry results yet: future, cancelled, on hiatus, or without results.
+`event_editions` until `[219]`; 05's `event_editions` is this table plus each edition's WCS region (see `05_model_input/analytical/`). One row per time an event ran or is scheduled to (`03_primary/editions/event_editions.py`, run after `merge_wsdc.py` and before `calculated_fields.py`). Every `results` row's `event_edition_id` has a row here. The editions are every WSDC registry edition, every scraped edition never matched to WSDC, and every edition in WSDC's MySQL backup (`competitionevents`) with no registry results yet: future, cancelled, on hiatus, or without results.
 
 Registry editions are matched to backup editions by shared dancers: a backup edition of the same WSDC event that holds at least 80% of the registry edition's dancers (or 80% of its own), dated within a month of it. Anything left is matched by date (the registry month is the backup's start or end month). WSDC's registry dates an event that crosses a month boundary by the month it **ends**, so a backup-only edition's id uses its end month.
 
@@ -617,9 +617,13 @@ Written to `Data Quality Checks/`. One row per thing to look at: `backup_dates_c
 | `event_edition_id` / `event_edition_name` / `start_date` | text / text / date | The edition. |
 | `detail` | text | What was found. |
 
-### competitions (`[211]`)
+### primary_competitions (`[211]`)
 
-Written by `03_primary/editions/competitions.py`: one row per competition per role at every event edition. A competition is a WSDC division or any other contest a scraped page shows; however a site splits it (a page per round or per role) its rounds are one competition, and the lookup app reads this grouping. The columns are documented for the shared copy in `analytical_datasets/competitions/schema.md`. Each value's source is in `row_info`, not in columns: entrants from WSDC's backup, else the results form, else the page's largest round; finalists from the backup, form, scraped final, else WSDC's placements; rounds from the form's contest format, else the scrape; tier (WSDC-pointed only) from the winner's points, else the entrant count, else the form's declaration. The three tiers agree almost everywhere (scored = implied on every row with both; the form's declaration differs on 0.8%), so there is one `tier` column. Before 2011 WSDC divisions have no entrant count.
+`competitions` until `[219]`; 05's `competitions` adds who was in each field. Written by `03_primary/editions/competitions.py`: one row per competition per role at every event edition. A competition is a WSDC division or any other contest a scraped page shows; however a site splits it (a page per round or per role) its rounds are one competition, and the lookup app reads this grouping. The columns are documented for the shared copy in `analytical_datasets/competitions/schema.md`. Each value's source is in `row_info`, not in columns: entrants from WSDC's backup, else the results form, else the page's largest round; finalists from the backup, form, scraped final, else WSDC's placements; rounds from the form's contest format, else the scrape; tier (WSDC-pointed only) from the winner's points, else the entrant count, else the form's declaration. The three tiers agree almost everywhere (scored = implied on every row with both; the form's declaration differs on 0.8%), so there is one `tier` column. Before 2011 WSDC divisions have no entrant count.
+
+### competition_divisions (`[219]`)
+
+Written by `03_primary/editions/competitions.py`: which competition each results division belongs to. One row per distinct (`event_edition_id`, `source`, `raw_division`, `wsdc_division`) in `primary_results`, with its `competition_id`, `matched_by` `scraped` (the competition built from that scraped division) or `wsdc` (a WSDC record alone: the edition's WSDC-pointed competition for its division), or `fallback` (neither: a stand-in id, none so far). Every results row matches exactly one. 05's `results` and `dancer_entries` take `competition_id` from it, so the matching lives in one place.
 
 ### competitions_review
 
@@ -629,9 +633,9 @@ Written to `Data Quality Checks/`. One row per disagreement between sources: `de
 
 ## 03_primary/dancers/
 
-### dancers (`[218]`)
+### primary_dancers (`[218]`)
 
-Written by `03_primary/dancers/dancers.py`: one row per person -- every identity in `results` (a WSDC id, `n:<name>`, `ambiguous:<name>`; hidden names left out) and every WSDC id in `wsdc_dancers`, `wsdc_placements` or `judge_identity`. One name per person (WSDC's registered name, else the name their rows use most), other names, WSDC's registry as a snapshot (dominant role, highest level per role, required and allowed level), first/last WSDC placement and appearance, roles, events competed and judged. The columns are documented for the shared copy in `analytical_datasets/dancers/schema.md`. Without the registry (scrape-only) the registry columns are blank.
+`dancers` until `[219]`; 05's `dancers` adds each dancer's home region. Written by `03_primary/dancers/dancers.py`: one row per person -- every identity in `results` (a WSDC id, `n:<name>`, `ambiguous:<name>`; hidden names left out) and every WSDC id in `wsdc_dancers`, `wsdc_placements` or `judge_identity`. One name per person (WSDC's registered name, else the name their rows use most), other names, WSDC's registry as a snapshot (dominant role, highest level per role, required and allowed level), first/last WSDC placement and appearance, roles, events competed and judged. The columns are documented for the shared copy in `analytical_datasets/dancers/schema.md`. Without the registry (scrape-only) the registry columns are blank.
 
 ### dancers_review
 
@@ -722,9 +726,9 @@ Cases dropped from `merged_results.csv` rather than guessed: two sources disagre
 | `other_place` | integer | *(place conflicts only)* The scraped source's numeric place. |
 | `other_source` / `other_source_url` | text | *(place conflicts only)* Which scraped source disagreed, and its URL. |
 
-### results
+### primary_results
 
-The pipeline's final, consumer-facing table (stage 3, `calculated_fields.py`; `[72]`, renamed from `competitions` in `[83]`). One row per competitor per round, every `merged_results` row, with columns renamed and reordered for readers, `division` dropped once it has decided `competition_bucket` (`wsdc_division` carries the division), and `event_edition_name` / `event_edition_date` taken from `event_editions` (`[194]`).
+`results` until `[219]`; 05's `results` is this table plus `competition_id`. The merge's final table (stage 3, `calculated_fields.py`; `[72]`, renamed from `competitions` in `[83]`). One row per competitor per round, every `merged_results` row, with columns renamed and reordered for readers, `division` dropped once it has decided `competition_bucket` (`wsdc_division` carries the division), and `event_edition_name` / `event_edition_date` taken from `event_editions` (`[194]`).
 
 | Column | Type | Description |
 |---|---|---|
@@ -798,6 +802,19 @@ One row per dancer, role and point-ladder level (Newcomer → Champions): the da
 
 One row per dancer, role and competition entered at an edition (`results` joined to `competitions`; hidden names left out). `furthest_round`, `reached_final`, `final_place` (the scoresheet's, else WSDC's), `wsdc_place`, `points` (WSDC's; they sum to `results`' total), `in_wsdc`, `scraped` (the dancer is on a scraped page), `division_scraped` (the competition was scraped in this role: filter on it to count entries, as an unscraped division shows only WSDC's finalists), `division_scraped_complete`, `entrants`, `tier`. On the ladder, for WSDC ids: `points_at_level_before` (WSDC points at the level from editions with an earlier date), `points_36_months_before` (the same in 36 active months, the April 2020 - June 2021 pause excluded), `next_level_points_before`, the rule in force on the entry's date (`rule_period`, `rule_allowed`, `rule_required`, `rule_window_months`, `rule_advisory`), `points_counted` (window or all-time, as the rule says), `allowed_to_move` / `required_to_move` going in (the required mark, or the rule's next-level points), `allowed_after_entry` (with the entry's own points: the last entry before a move says whether they held the points when they moved). Champions has no move-up flags.
 
+### competition_eligibility (`[219]`)
+
+Written by `04_feature/competition_eligibility.py` (after `dancer_entries.py`): one row per competition per role, who was in the field on the point ladder, from `dancer_entries`. 05's `competitions` joins it on.
+
+| Column | Type | Description |
+|---|---|---|
+| `competition_id` / `role` | text | As in `competitions`. |
+| `ladder_entrants` | integer | Entrants with a WSDC id at a ladder level below Champions (Newcomer to All-Stars, the levels with move-up marks). Blank for a competition with none (Champions, Strictly, Pro-Am, ...). Name-only dancers aren't counted: they have no WSDC points. |
+| `entrants_allowed_to_move` / `entrants_required_to_move` | integer | Of them, how many were allowed / required to move up going in (`dancer_entries.allowed_to_move` / `required_to_move`). |
+| `winner_identity` | text | 1st in the final (`dancer_entries.final_place = 1`); blank if no one, or a tie for 1st. |
+| `winner_allowed_to_move` / `winner_required_to_move` | boolean | The winner's, going in; blank for a winner off the ladder or without a WSDC id. |
+| `winner_points_at_level_before` / `winner_points_counted` | integer | The winner's points at the level going in, all-time and as the rule counts them (`dancer_entries`). |
+
 ### division_fields (`[173]`, `[213]`)
 
 One row per WSDC-pointed leveled division (Newcomer → Champions) at an event edition, per role: how many entered, how many reached the final and earned points, and the points handed out. Built from `competitions` and `wsdc_placements`. Since `[213]` every division WSDC recorded is here, scraped or not, with WSDC's own entrant count (every division from 2011); before, only scraped divisions were, with our scraped counts. Used by `Analysis/Todd's Scratch/Division Progression.ipynb`, `Entrants Per Division.ipynb`, `Promotion Rates.ipynb` and `Points System Proposals.ipynb`.
@@ -818,6 +835,41 @@ One row per WSDC-pointed leveled division (Newcomer → Champions) at an event e
 | `tier_entrants` | integer | `wsdc_rules.tier_for(entrants)`: the tier the entrant count implies (was `tier_scraped`). Tiers counted couples (the smaller role) until 2011. |
 | `usable` | boolean | WSDC's own count, its tier matching the winner's, from 2009. 99% of divisions since 2018. (Before `[213]`: a scraped count in WSDC's tier.) |
 | `table_points` | integer | `wsdc_rules.division_points(entrants, finalists)`: the total the table in force hands out for that size of division and final. |
+
+## 04_feature/regions/ (`[219]`)
+
+WCS regions (North America, Europe, Asia-Pacific, Russia) and sub-regions (US Northeast, Canada, Nordic & Baltic, ...), found from where the same dancers go: `04_feature/regions.py` (after `dancer_entries.py`). Explored and tested in `Analysis/Todd's Scratch/Regions.ipynb`. Names come from `Manual Inputs/subregion_names.csv`.
+
+### subregion_map
+
+One row per WSDC event series (`event_series_id`). Series held in the map's window (`map_from`-`map_to`, pinned: 2022-2026) with 30+ dancers are grouped by their crowd: the cosine similarity of their dancer lists, each dancer weighted by ln(series / series they went to), clustered (average linkage) and cut twice -- regions at distance 0.97, sub-regions at 0.905, a sub-region of fewer than 5 series joining the one in its region it shares most dancers with. No location goes in. Other series are placed by their place (US state, else country), else the nearest grouped series within 800 km (one in the same country first). Columns: `event_series_id`, `series_name`, `place` (where it's held now: a US state code, else the country), `country`, `latitude` / `longitude`, `region`, `subregion`, `placed_by` (`crowd` / `place` / `nearest`; blank: unplaced), `dancers` (distinct dancers in the window, crowd-placed series), `map_from` / `map_to`.
+
+### event_edition_regions
+
+One row per WSDC event edition: its own region and sub-region, so an event that moved is placed where it was each year. In order: `map` (in the map's window, a crowd-grouped series: the series' sub-region); `vote` (its entrants' entries at other series in the 24 months before it vote among the sub-regions -- each entrant's vote divided by the other series they went to, each sub-region's total by the square root of its share of all votes -- taken with 10+ voters and half the votes); `previous_edition` (its previous edition's, if held in the same place); `vote` again with 10+ voters and any share; `place`; `series`. Columns: `event_edition_id`, `event_series_id`, `start_date`, `place`, `region`, `subregion`, `assigned_by`, `vote_subregion` (the vote's winner, taken or not), `vote_share`, `voters`.
+
+### dancer_regions
+
+One row per dancer with an entry (`identity`). `home_region` / `home_subregion`: the sub-region of most of their entries in their latest two years of competing (ties: the most recent), from `event_edition_regions`; `home_share` (the share of those entries there), `recent_entries`; `career_home_region` / `career_home_subregion`: the same over all their years. Homes follow the editions' sub-regions -- where a dancer's events' crowds belong, usually but not always where the events are (SwingCouver's Vancouver editions vote US West).
+
+### subregion_map_review
+
+Written to `Data Quality Checks/`. `a group no name fits`, `two groups take one name` (add a row to `Manual Inputs/subregion_names.csv`), `sub-region changed since the last run` (a series that moved between runs: expected only after the window changes). Columns: `check`, `event_series_id`, `series_name`, `detail`.
+
+---
+
+## 05_model_input/analytical/ (`[219]`)
+
+The tables people use: each 03 table with its 04 features joined on, under the plain name (`05_model_input/model_input.py`). The notebooks, the lookup app and the export read these; the pipeline's own stages read the `primary_` tables. Each keeps its primary table's rows and columns in the same order, with the new columns at the end; a row with nothing to join gets blanks.
+
+| Table | Is | Adds |
+|---|---|---|
+| `event_editions` | `primary_event_editions` | `wcs_region`, `wcs_subregion`, `wcs_subregion_by` (`event_edition_regions`: `region`, `subregion`, `assigned_by`; `region` is already the state or province). Blank for editions outside WSDC. |
+| `dancers` | `primary_dancers` | `home_region`, `home_subregion` (`dancer_regions`). Blank for a dancer with no entry. |
+| `results` | `primary_results` | `competition_id` (`competition_divisions`): the competition each row belongs to, as in `competitions`. |
+| `competitions` | `primary_competitions` | `competition_eligibility`'s columns: `ladder_entrants`, `entrants_allowed_to_move`, `entrants_required_to_move`, `winner_identity`, `winner_allowed_to_move`, `winner_required_to_move`, `winner_points_at_level_before`, `winner_points_counted`. |
+
+---
 
 ## analytical_datasets/competition_results/ (`[191]`)
 

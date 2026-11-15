@@ -566,8 +566,8 @@ def main():
 
     previous = {}  # backup id -> the edition id it had last run ([194]: an id change is recorded, not hidden)
     previous_history = {}
-    if catalog.exists("event_editions"):
-        for r in catalog.load("event_editions"):
+    if catalog.exists("primary_event_editions"):
+        for r in catalog.load("primary_event_editions"):
             info = json.loads(r["row_info"]) if r["row_info"] else {}
             previous_history[r["event_edition_id"]] = info.get("id_history", [])
             for cid in r["wsdc_competitionevent_ids"] or []:
@@ -1039,7 +1039,7 @@ def main():
         r["event_series_name"] = latest.get(r["event_series_id"], r["event_edition_name"])
 
     rows.sort(key=lambda r: (r["start_date"] or datetime.date.max, r["event_edition_id"]))
-    catalog.save("event_editions", rows)
+    catalog.save("primary_event_editions", rows)
     catalog.save("event_editions_review", review)
 
     print("  editions: %d -- %s" % (len(rows), ", ".join(
@@ -1047,7 +1047,7 @@ def main():
     print("  dates: " + ", ".join("%s %d" % kv for kv in Counter(r["date_source"] for r in rows).most_common()))
     print("  locations: " + ", ".join("%s %d" % kv for kv in Counter(r["location_source"] for r in rows).most_common()))
     print("  review: " + ", ".join("%s %d" % kv for kv in Counter(r["check"] for r in review).most_common()))
-    print("wrote %s" % catalog.path("event_editions"))
+    print("wrote %s" % catalog.path("primary_event_editions"))
 
 
 if __name__ == "__main__":

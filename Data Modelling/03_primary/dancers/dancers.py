@@ -48,10 +48,12 @@ LEVEL_NAMES = {"NEW": "Newcomer", "NOV": "Novice", "INT": "Intermediate", "ADV":
 REGISTRY_LEVELS = {"Advance": "Advanced", "All Star": "All-Stars", "All Stars": "All-Stars", "Champion": "Champions"}
 
 
-def _view(con, name, empty_cols):
-    """A view over a catalog dataset, or an empty table with `empty_cols` when it isn't built."""
-    if catalog.exists(name):
-        p = catalog.path(name).replace("'", "''")
+def _view(con, name, empty_cols, dataset=None):
+    """A view `name` over a catalog dataset (`dataset`, else `name`), or an empty table with
+    `empty_cols` when it isn't built."""
+    dataset = dataset or name
+    if catalog.exists(dataset):
+        p = catalog.path(dataset).replace("'", "''")
         reader = "read_parquet('%s')" % p if p.endswith(".parquet") else "read_csv('%s', all_varchar=true)" % p
         con.execute("CREATE VIEW %s AS SELECT * FROM %s" % (name, reader))
         return True
@@ -69,7 +71,7 @@ def _title(name):
 def build():
     con = duckdb.connect()
     _view(con, "results", ["identity", "competitor_name", "role", "event_edition_id", "event_edition_date",
-                           "row_info"])
+                           "row_info"], dataset="primary_results")
     has_registry = _view(con, "wsdc_dancers", ["wscid", "first_name", "last_name", "dominate_role",
                                                "non_dominate_role", "dominate_required", "dominate_allowed",
                                                "dominate_role_highest_level", "non_dominate_role_highest_level",
@@ -291,7 +293,7 @@ def build():
 def main():
     print("dancers: building from results, wsdc_dancers, wsdc_placements and judge_identity ...", flush=True)
     rows, review, has_registry = build()
-    path = catalog.save("dancers", rows)
+    path = catalog.save("primary_dancers", rows)
     catalog.save("dancers_review", review)
     by_type = {}
     for r in rows:

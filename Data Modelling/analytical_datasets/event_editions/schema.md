@@ -27,6 +27,9 @@ in `results` has a row here. Join on `event_edition_id`.
   `metro` groups neighbouring towns under the main city (Chicago, Boston).
 - **Maps:** `latitude` / `longitude`; `coordinates_precision` says whether the point is the
   venue or only the city.
+- **Regions:** `wcs_region` (North America, Europe, Asia-Pacific, Russia) and `wcs_subregion` (US
+  Northeast, Canada, Nordic & Baltic, ...): groups of events that share their dancers, found from who
+  goes where, not drawn on a map. `region` is the state or province.
 
 ## Columns
 
@@ -64,9 +67,15 @@ in `results` has a row here. Join on `event_edition_id`.
 | `judge_wsdc_ids` | list | Each judge's WSDC id, in the same order as `judges` -- blank where the name couldn't be matched to one dancer (about 5%). Use it to count or follow judges across events: `unnest(judges)` and `unnest(judge_wsdc_ids)` together give one row per judge. |
 | `url` | text | The event's website. |
 | `row_info` | text | JSON notes on how dates, names and locations were settled, e.g. a corrected WSDC date or a city taken from another edition. |
+| `wcs_region` | text | The WCS region the edition belongs to: North America, Europe, Asia-Pacific or Russia. Blank for events outside WSDC. |
+| `wcs_subregion` | text | Its sub-region: US West, US Northeast, US Southeast, US Midwest, Texas, Canada; Central & Eastern Europe; France, Belgium & Iberia; Germany, Netherlands & Switzerland; Nordic & Baltic; UK & Ireland; Australia & New Zealand; East & Southeast Asia; Russia. |
+| `wcs_subregion_by` | text | How it was decided: `map` (2022-2026: the event's crowd, grouped with the events sharing its dancers), `vote` (other years: where this edition's dancers competed in the two years before it), `previous_edition` (held in the same place as the edition before, and the vote wasn't clear), `place` or `series` (no vote to go on). |
 
 ## Things to know
 
+- **Regions follow the dancers, not the border.** A sub-region is the events whose crowds overlap, so
+  an event usually, not always, sits in its own area's sub-region: SwingCouver's Vancouver editions are
+  in US West, where its dancers also compete. An event that moves takes its new crowd's sub-region.
 - **Before 2018, locations are mostly inferred.** WSDC's records only name each edition's city from
   2018; earlier editions take the city of the nearest edition with the same name
   (`location_source`). Events that moved before 2018 can show their later city.

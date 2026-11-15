@@ -145,11 +145,11 @@ def build():
 
     # last appearance per dancer and role: WSDC's records, and any scraped round
     con.execute("CREATE TABLE seen AS SELECT wscid, role, max(event_date) AS last_seen_wsdc FROM p GROUP BY ALL")
-    if catalog.exists("results"):
+    if catalog.exists("primary_results"):
         con.execute("CREATE TABLE seen_scraped AS SELECT identity AS wscid, role, "
                     "max(event_edition_date) AS last_seen_scraped FROM read_parquet(?) "
                     "WHERE source IS NOT NULL AND role IN ('leader', 'follower') "
-                    "AND regexp_full_match(identity, '[0-9]+') GROUP BY ALL", [catalog.path("results")])
+                    "AND regexp_full_match(identity, '[0-9]+') GROUP BY ALL", [catalog.path("primary_results")])
     else:
         con.execute("CREATE TABLE seen_scraped (wscid VARCHAR, role VARCHAR, last_seen_scraped DATE)")
     data_end = con.execute("SELECT max(event_date) FROM p").fetchone()[0]

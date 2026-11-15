@@ -30,6 +30,10 @@ It goes with **Competition Results** and **Event Editions** (the sibling folders
   pointed separately. A couples contest (a Strictly, a routine) has both rows with the same counts:
   take one role when counting couples.
 - **Tiers:** `tier`, for WSDC-pointed competitions. It's the tier WSDC scored the role in.
+- **Joining to results:** `results.competition_id` (Competition Results folder) is this table's
+  `competition_id`; join on it and `role`.
+- **Who was in the field:** `ladder_entrants` and `entrants_allowed_to_move` (dancers who already held
+  enough points to move up), and the winner's: `winner_allowed_to_move`, `winner_points_at_level_before`.
 - **Counting dancers:** this dataset counts entries, not people. A dancer in two divisions is in two
   rows' `entrants`. For people, use the results.
 
@@ -58,6 +62,13 @@ It goes with **Competition Results** and **Event Editions** (the sibling folders
 | `source_divisions` | list | The site's division names joined into this competition (`results.raw_division`). |
 | `sources` | list | Where the row's values came from: `wsdc_backup`, `results_form`, `wsdc_registry` (WSDC's placements), and the site. |
 | `row_info` | text | JSON: which source each value came from, and other sources' values where they differ. E.g. `{"entrants": {"source": "wsdc_backup", "scraped": 41}}`. |
+| `ladder_entrants` | integer | Entrants with a WSDC id at a point-ladder level below Champions (Newcomer to All-Stars). Blank for a competition with none (Champions, Strictly, Pro-Am, ...). Dancers without a WSDC id aren't counted: they have no points. |
+| `entrants_allowed_to_move` | integer | Of them, how many already held enough points to move up, under the rules on the day. |
+| `entrants_required_to_move` | integer | Of them, how many held enough to be required to move up. |
+| `winner_identity` | text | The winner (1st in the final), as in `results.identity`; blank if no one placed 1st, or a tie. |
+| `winner_allowed_to_move` / `winner_required_to_move` | boolean | Whether the winner was allowed / required to move up going in; blank for a winner off the ladder or without a WSDC id. |
+| `winner_points_at_level_before` | integer | The winner's WSDC points at the level from earlier events. |
+| `winner_points_counted` | integer | The same, as the rule then in force counts them (within its window, where it has one). |
 
 ## Things to know
 

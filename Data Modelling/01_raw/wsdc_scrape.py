@@ -229,7 +229,7 @@ def likely_changed():
         print("  no WSDC backup at %s -- backup check skipped" % BACKUP_DB, flush=True)
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))  # catalog.py
     import catalog
-    if catalog.exists("results"):
+    if catalog.exists("primary_results"):
         con = duckdb.connect()
         rows = con.execute("""
             SELECT DISTINCT
@@ -241,7 +241,7 @@ def likely_changed():
                 AND wsdc_place IS NULL                -- ... but no WSDC record of this final yet
                 AND regexp_full_match(identity, '[0-9]+')
                 AND event_edition_date >= current_date - INTERVAL (?) DAY
-        """, [catalog.path("results"), RECENT_DAYS]).fetchall()
+        """, [catalog.path("primary_results"), RECENT_DAYS]).fetchall()
         for (wscid,) in rows:
             if int(wscid) in cached:
                 why.setdefault(int(wscid), "in a scraped WSDC final of the last %d days with no WSDC record" % RECENT_DAYS)

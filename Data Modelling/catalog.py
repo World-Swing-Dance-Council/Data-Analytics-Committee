@@ -8,8 +8,12 @@ Kedro's layer convention, as applied here:
                    never typed, never edited.
   02_intermediate  cleaned AND TYPED: every value is cast to its proper type
                    here, once, by save() below. Nothing downstream casts again.
-  03_primary       built from typed 02 data; also saved typed.
-  04_feature       tables derived from 03 for analysis (e.g. level_spells); also saved typed.
+  03_primary       built from typed 02 data: one clean table per thing (a dancer, an event edition,
+                   a result, a competition); also saved typed. Where a 05 table extends one, the 03
+                   table is named primary_<name> and the 05 table takes the plain name ([219]).
+  04_feature       tables derived from 03 for analysis (e.g. level_spells, regions); also saved typed.
+  05_model_input   the tables people use: a 03 table with its 04 features joined on, under the plain
+                   name (dancers, event_editions, results, competitions); the export copies these ([219]).
 
 Each dataset is written twice: <name>.parquet, the real, typed output every
 script reads, and <name>.csv, a plain-text copy for eyeballing only (lists
@@ -270,7 +274,7 @@ DATASETS = {
     # ---- 03_primary: editions
     # One row per time an event ran or is scheduled to (03_primary/editions/event_editions.py, [194]).
     # Every results row's event_edition_id is here; results takes its name and date from it.
-    "event_editions": ("03_primary", "editions", {
+    "primary_event_editions": ("03_primary", "editions", {
         "event_edition_id": STR,      # as in results: wsdc:<event_id>:<Month YYYY>, else <source>:<native id>
         "wsdc_event_id": STR,         # WSDC's event id, as WSDC gives it; blank for events outside WSDC
         "event_series_id": STR,       # one id across an event's legacy/duplicate WSDC ids (Manual Inputs/event_series.csv)
@@ -308,7 +312,7 @@ DATASETS = {
         "row_info": STR}),            # JSON: how dates, names and ids were settled ([194])
     # One row per competition per role at every edition: WSDC divisions and every scraped contest, its
     # rounds joined (03_primary/editions/competitions.py, [211]). How each value was settled: row_info.
-    "competitions": ("03_primary", "editions", {
+    "primary_competitions": ("03_primary", "editions", {
         "event_edition_id": STR, "wsdc_event_id": STR, "event_edition_name": STR, "event_edition_date": DATE,
         "competition_id": STR,        # <event_edition_id>|<competition key>; "#2" on a second contest of one name
         "competition": STR,           # the scraped name without round and role words, else "<division> Jack & Jill"
@@ -326,6 +330,13 @@ DATASETS = {
         "source_divisions": LIST,     # the scraped divisions (results.raw_division) joined into it
         "sources": LIST,              # wsdc_backup | results_form | wsdc_registry | the scraped source
         "row_info": STR}),            # JSON: each value's source, and other sources' values where they differ
+    # Which competition each results division belongs to: one row per (edition, source, raw division,
+    # WSDC division) in primary_results (03_primary/editions/competitions.py, [219]). results and
+    # dancer_entries take competition_id from it.
+    "competition_divisions": ("03_primary", "editions", {
+        "event_edition_id": STR, "source": STR, "raw_division": STR, "wsdc_division": STR,
+        "competition_id": STR,
+        "matched_by": STR}),          # scraped (its source division) | wsdc (its WSDC division) | fallback (neither)
     "competitions_review": ("03_primary", "editions", {  # where the sources disagree ([211])
         "check": STR, "event_edition_id": STR, "competition": STR, "role": STR,
         "value": STR, "compared_with": STR, "detail": STR}),
@@ -335,7 +346,7 @@ DATASETS = {
     # ---- 03_primary: dancers
     # One row per person: every identity in results, and every WSDC id in the registry, placements or
     # judge_identity (03_primary/dancers/dancers.py, [218]).
-    "dancers": ("03_primary", "dancers", {
+    "primary_dancers": ("03_primary", "dancers", {
         "identity": STR,              # as in results: a WSDC id, n:<name> (name only) or ambiguous:<name>
         "wscid": STR,                 # blank for name-only and ambiguous identities
         "name": STR,                  # WSDC's registered name, else the name their results rows use most
@@ -354,9 +365,9 @@ DATASETS = {
     "dancers_review": ("03_primary", "dancers", {  # identities worth a look ([218])
         "check": STR, "identity": STR, "name": STR, "detail": STR}),
 
-    # The pipeline's final, consumer-facing table (DECISIONS.md [83]): merged_results with
-    # competition_bucket added, columns renamed and reordered for readers, `division` dropped.
-    "results": ("03_primary", "merge", {
+    # merged_results with competition_bucket added, columns renamed and reordered for readers,
+    # `division` dropped (DECISIONS.md [83]); 05's `results` adds competition_id ([219]).
+    "primary_results": ("03_primary", "merge", {
         "event_edition_id": STR, "wsdc_event_id": STR,
         "event_edition_date": DATE,  # the event's actual start date where a scraped source has it, else
                                      # the 1st of WSDC's event month; blank when neither exists
@@ -504,6 +515,61 @@ DATASETS = {
         "passed": BOOL}),
 }
 
+# ---- 04_feature: regions ([219]) -- 04_feature/regions.py
+DATASETS.update({
+    # One row per WSDC event series: its region and sub-region. Series held in the map's window are
+    # grouped by their crowd (the dancers they share); the rest by their place, else the nearest.
+    "subregion_map": ("04_feature", "regions", {
+        "event_series_id": STR, "series_name": STR,
+        "place": STR,                 # where it's held now: US state code, else country
+        "country": STR, "latitude": FLOAT, "longitude": FLOAT,
+        "region": STR,                # North America | Europe | Asia-Pacific | Russia (names: Manual Inputs/subregion_names.csv)
+        "subregion": STR,             # e.g. US Northeast, Canada, Nordic & Baltic
+        "placed_by": STR,             # crowd | place | nearest
+        "dancers": INT,               # distinct dancers in the map's window (crowd-placed series)
+        "map_from": DATE, "map_to": DATE}),
+    # One row per WSDC event edition: its sub-region, from its own entrants' other events in the 24
+    # months before it (a vote among subregion_map's sub-regions)
+    "event_edition_regions": ("04_feature", "regions", {
+        "event_edition_id": STR, "event_series_id": STR, "start_date": DATE, "place": STR,
+        "region": STR, "subregion": STR,
+        "assigned_by": STR,           # map | vote | previous_edition | place | series
+        "vote_subregion": STR,        # the vote's winner, taken or not
+        "vote_share": FLOAT,          # its share of the votes
+        "voters": INT}),              # entrants with an entry at another series in the 24 months before
+    # One row per dancer with entries: their home sub-region
+    "dancer_regions": ("04_feature", "regions", {
+        "identity": STR,
+        "home_region": STR, "home_subregion": STR,  # most entries in their latest two years of competing
+        "home_share": FLOAT,          # the share of those entries in it
+        "recent_entries": INT,        # entries in those two years
+        "career_home_region": STR, "career_home_subregion": STR}),  # most entries over all their years
+    "subregion_map_review": ("04_feature", "regions", {
+        "check": STR, "event_series_id": STR, "series_name": STR, "detail": STR}),
+    # One row per competition per role: who was in the field, on the ladder ([219]) -- 04_feature/competition_eligibility.py
+    "competition_eligibility": ("04_feature", "progression", {
+        "competition_id": STR, "role": STR,
+        "ladder_entrants": INT,       # entrants with a WSDC id on a ladder level below Champions (dancer_entries)
+        "entrants_allowed_to_move": INT,   # of them, allowed to move up going in
+        "entrants_required_to_move": INT,  # of them, required to move up going in
+        "winner_identity": STR,       # 1st in the final (dancer_entries.final_place = 1); blank if none or a tie
+        "winner_allowed_to_move": BOOL, "winner_required_to_move": BOOL,
+        "winner_points_at_level_before": INT, "winner_points_counted": INT}),
+})
+
+# ---- 05_model_input: the tables people use ([219]) -- 05_model_input/model_input.py
+DATASETS.update({
+    "event_editions": ("05_model_input", "analytical", dict(DATASETS["primary_event_editions"][2], **{
+        "wcs_region": STR, "wcs_subregion": STR,  # event_edition_regions (`region` is the state/province)
+        "wcs_subregion_by": STR})),   # event_edition_regions.assigned_by
+    "dancers": ("05_model_input", "analytical", dict(DATASETS["primary_dancers"][2], **{
+        "home_region": STR, "home_subregion": STR})),  # dancer_regions
+    "results": ("05_model_input", "analytical", dict(DATASETS["primary_results"][2], **{
+        "competition_id": STR})),     # competition_divisions
+    "competitions": ("05_model_input", "analytical", dict(DATASETS["primary_competitions"][2], **{
+        k: v for k, v in DATASETS["competition_eligibility"][2].items() if k not in ("competition_id", "role")})),
+})
+
 
 def schema(name):
     return DATASETS[name][2]
@@ -519,7 +585,7 @@ REVIEW_DATASETS = {
     "scoring_software_unmatched", "event_crosswalk_unmatched", "dancer_aliases_conflicts",
     "merge_conflicts", "dc_score_failures", "identity_review", "wsdc_aliases",
     "export_losses", "event_editions_review", "competitions_review", "wsdc_source_differences", "judge_identity_review",
-    "dancers_review",
+    "dancers_review", "subregion_map_review",
 }
 
 

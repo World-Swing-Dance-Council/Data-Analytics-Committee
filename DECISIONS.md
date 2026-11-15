@@ -6880,3 +6880,65 @@ does: Novice 2015-26 total 6,238 -> 6,216, mostly Novices holding 15-19 when the
 it used to count when they next earned a point). Promotion Rates §4 and Division Progression §5 keep
 their own crossing logic: they replay hypothetical points. Judge Alignment §8 needs levels as of each
 judging date, which neither table holds.
+
+**[219]** 2026-11-15 — **Regions, a 05_model_input layer, results ↔ competitions, and who was in each field
+(Todd's requests).**
+- **Layers ([82] extended):** 03_primary holds one clean table per thing; values derived from other data or
+  from a modelling choice are 04 features, in narrow tables keyed by the same ids; a new **05_model_input**
+  layer holds the tables people use -- a 03 table with its features joined on, under the plain name. Where
+  one exists, the 03 table is renamed `primary_<name>` (Todd's naming; the dbt pattern of plain names for
+  the finished tables): `primary_dancers`, `primary_event_editions`, `primary_results`,
+  `primary_competitions`. The pipeline's stages read the `primary_` tables (they run first); the notebooks,
+  the lookup app and the export read the plain names and get the extra columns, with no code change. Only
+  tables with a 05 version are renamed (prefixing all twenty 03 tables would touch ~40 scripts for nothing);
+  `results`-only readers inside 03/04 moved to `primary_results`. Files on disk were renamed, not rebuilt.
+  Every rebuilt table matches the previous run exactly, except judge_alignment, whose last build predated
+  the current results (one Pro-Am panel moved 0.0001; deterministic on rebuild).
+- **competition_divisions (03):** which competition each results division belongs to (edition, source, raw
+  division, WSDC division -> competition_id; by the scraped division, else the WSDC division). The matching
+  `dancer_entries` and the lookup app did separately now lives in `competitions.py`. Every one of the 736,268
+  results rows matches exactly one competition (no fallbacks). 05 `results` gains `competition_id`, so the
+  shared Competition Results and Competitions files join directly. dancer_entries is unchanged row for row.
+- **competition_eligibility (04):** per competition and role, from dancer_entries: ladder entrants (WSDC ids,
+  Newcomer-All-Stars), how many were allowed / required to move up going in, the winner (a tie for 1st:
+  blank) and the winner's eligibility and points. Joined onto 05 `competitions`. 9.1% of ladder winners
+  were already allowed to move up, against 6.3% of ladder entrants.
+- **regions (04, `04_feature/regions.py`; explored in `Analysis/Todd's Scratch/Regions.ipynb`):** WCS regions
+  and sub-regions found from where the same dancers go, not from geography (Todd: "where similar dancers
+  tend to cluster"; his earlier hand-made state lists put Texas in the West and Chicago in the South).
+  - *The map (`subregion_map`)*: WSDC series in a pinned window (2022-2026: scraped coverage 87-98%, so every
+    entrant) with 30+ dancers; cosine similarity of their dancer lists, each dancer weighted
+    ln(series / series they went to); average-linkage clustering cut at 0.97 (regions) and 0.905
+    (sub-regions; a group under 5 series joins its region's most similar sub-region). Bachata, Ceroc and
+    hustle events (other communities, which formed their own clusters) are left out by using WSDC series
+    only. Result: 4 regions (North America, Europe, Asia-Pacific, Russia), 14 sub-regions, each a contiguous
+    patch of map though no location went in. Held up: the same regions on 2019+/2023+ windows and other
+    size floors (2024+ alone splits Canada off as a region); sub-regions 93-100% agreement (adjusted Rand);
+    83-100% kept together over 30 runs on 70% of dancers (least settled: Italy, Spain/Portugal). Texas is
+    at the line on 2022+ (joins the Southeast at 0.908) and alone from 2023+: the cut keeps it alone.
+    Names from `Manual Inputs/subregion_names.csv` (the place with most of a group's series); other series
+    by place, else the nearest grouped series within 800 km (same country first); 15 unplaced (Brazil,
+    Tahiti, no location). A refresh is a deliberate change of the window; `subregion_map_review` lists
+    unnamed or doubly-named groups and series whose sub-region changed since the last run.
+  - *Each edition (`event_edition_regions`)*, so regions are stable and still update: re-clustering each
+    year's trailing window was too noisy (year-on-year agreement 0.6-0.9 even with full data). Instead: in
+    the map's window, the series' map sub-region; otherwise the edition's entrants vote with their entries
+    at other series in the 24 months before it. Each voter's vote is divided by the other series they went
+    to, and each sub-region's total by sqrt(its share of all votes): unweighted, heavy travellers' trips to
+    the big US sub-regions outvoted the locals (14.5% of Canada's editions voted Canada; 98 dancers had
+    Canada as home). Weighted, editions since 2022 match their series' map sub-region 94.3% (92.6%
+    unweighted), 91% match their place's sub-region, 65% of Canada's stay Canada; powers 0.4-0.5 are flat,
+    so the square root. Taken with 10+ voters and half the vote; else the previous edition's if held in the
+    same place (cuts same-place flips from ~7% to ~1%); else a weaker vote; else the place's. Enough data
+    back to 2000: 87-100% of editions have 10+ voters (WSDC finalists before 2015). Moved events come out
+    right (Spotlight: US Midwest in Detroit, US Southeast in Nashville; Global Grand Prix in France).
+    The vote follows the crowd, not the address: SwingCouver's Vancouver editions are US West.
+  - *Dancers (`dancer_regions`)*: home = the sub-region of most entries in their latest two years of
+    competing (and over the career), following the editions' sub-regions. WSDC holds no home location
+    (the backup's `members` table is 8 association members). 05 `dancers` gains home_region/home_subregion;
+    05 `event_editions` gains wcs_region/wcs_subregion/wcs_subregion_by (`region` is the state/province).
+- **Travel over time** (notebook §9) uses geography, not the vote: an edition's place and a career home by
+  place, on WSDC's own recorded results (consistent every year). Canadians' results at US events fell
+  from 37-56% a year (2013-19) to 10-14% (2025-26); the same 84 Canadians went from 52% to 24%. Europe's
+  events went from 19-22% outsiders (2010-12) to 3-6%.
+- requirements.txt gains pandas and scipy.

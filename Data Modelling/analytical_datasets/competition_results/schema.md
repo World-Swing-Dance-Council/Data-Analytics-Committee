@@ -65,6 +65,7 @@ local web app for browsing these results).
 | `result_from_wsdc` | boolean | True when the row includes WSDC's own record of this result. |
 | `result_from_other_source` | boolean | True when the row includes a scraped result. |
 | `competition_bucket` | text | What kind of competition the row belongs to (see below). |
+| `competition_id` | text | The competition the row belongs to: join to `competitions.competition_id` (and `role`) in the sibling Competitions folder. Every row has one. |
 
 ### `competition_bucket`
 

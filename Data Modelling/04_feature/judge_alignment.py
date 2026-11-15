@@ -221,7 +221,7 @@ def build(con):
 
 def main():
     con = duckdb.connect()
-    con.execute("CREATE VIEW results AS SELECT * FROM read_parquet('%s')" % catalog.path("results").replace("'", "''"))
+    con.execute("CREATE VIEW results AS SELECT * FROM read_parquet('%s')" % catalog.path("primary_results").replace("'", "''"))
     rows = build(con)
     catalog.save("judge_alignment", rows)
     t = catalog.to_table("judge_alignment", rows)

@@ -332,6 +332,27 @@ DATASETS = {
     "event_editions_review": ("03_primary", "editions", {  # review list ([194])
         "check": STR, "event_edition_id": STR, "event_edition_name": STR, "start_date": DATE,
         "detail": STR}),
+    # ---- 03_primary: dancers
+    # One row per person: every identity in results, and every WSDC id in the registry, placements or
+    # judge_identity (03_primary/dancers/dancers.py, [218]).
+    "dancers": ("03_primary", "dancers", {
+        "identity": STR,              # as in results: a WSDC id, n:<name> (name only) or ambiguous:<name>
+        "wscid": STR,                 # blank for name-only and ambiguous identities
+        "name": STR,                  # WSDC's registered name, else the name their results rows use most
+        "other_names": LIST,          # accepted wsdc_aliases, then other spellings in their rows, most used first
+        "identity_type": STR,         # wsdc_id | name_only | ambiguous
+        "dominant_role": STR,         # leader | follower: WSDC's registry
+        "leader_level": STR, "follower_level": STR,  # the registry's highest level in each role (Newcomer ... Champions)
+        "required_level": STR, "allowed_level": STR,  # the registry's, for the dominant role
+        "is_pro": BOOL,
+        "first_wsdc_date": DATE, "last_wsdc_date": DATE,   # first / last WSDC placement (West Coast Swing)
+        "first_seen_date": DATE, "last_seen_date": DATE,   # first / last appearance: WSDC's or any scraped round
+        "roles": LIST,                # roles competed in (results): leader / follower / switch
+        "events": INT,                # event editions competed at (results)
+        "events_judged": INT,         # event editions judged (judge_identity)
+        "row_info": STR}),            # JSON: where the name came from; results rows by identity method
+    "dancers_review": ("03_primary", "dancers", {  # identities worth a look ([218])
+        "check": STR, "identity": STR, "name": STR, "detail": STR}),
 
     # The pipeline's final, consumer-facing table (DECISIONS.md [83]): merged_results with
     # competition_bucket added, columns renamed and reordered for readers, `division` dropped.
@@ -377,7 +398,40 @@ DATASETS = {
         "rule_period": STR, "rule_allowed": INT, "rule_required": INT, "rule_window_months": INT,
                                       # wsdc_rules.advancement_rule() on first_point_date
         "rule_changed_during": BOOL,  # that rule ended before the spell did
-        "data_end": DATE}),           # the latest WSDC record month: the data's horizon
+        "data_end": DATE,             # the latest WSDC record month: the data's horizon
+        # when the dancer became eligible to move on ([218]); blank for Champions
+        "allowed_date": DATE,         # first month their points reached the allowed mark in force
+        "allowed_by": STR,            # points | rule_change
+        "allowed_mark": INT,
+        "allowed_advisory": BOOL,     # the mark was a recommendation (most levels before 2015)
+        "required_date": DATE, "required_by": STR}),
+    # One row per dancer, role and competition entered at an edition, with the points held at the level
+    # going in and whether the rules then let / made them move up (04_feature/dancer_entries.py, [218])
+    "dancer_entries": ("04_feature", "progression", {
+        "identity": STR, "wscid": STR, "role": STR,
+        "event_edition_id": STR, "event_edition_name": STR, "event_edition_date": DATE, "year": INT,
+        "competition_id": STR,        # as in competitions; a WSDC record goes with its division's
+        "competition": STR, "wsdc_division": STR,
+        "level": STR, "level_rank": INT,  # ladder divisions only: NEW ... CHMP, 1 ... 6
+        "competition_bucket": STR,
+        "furthest_round": STR,        # prelim | quarter | semi | final
+        "reached_final": BOOL,
+        "final_place": INT,           # the final's place: the scoresheet's, else WSDC's
+        "wsdc_place": STR,            # WSDC's record: a number or "F"
+        "points": INT,                # WSDC's points (0 if none)
+        "in_wsdc": BOOL,              # WSDC recorded it
+        "scraped": BOOL,              # a scraped page shows the dancer in it
+        "division_scraped": BOOL,     # the competition was scraped in this role at all
+        "entrants": INT, "tier": INT, # the competition's, in this role (competitions)
+        "division_scraped_complete": BOOL,  # division_fields.scraped_complete
+        "points_at_level_before": INT,     # WSDC points at the level from earlier editions (ladder, WSDC ids)
+        "points_36_months_before": INT,    # the same within 36 active months (pandemic pause excluded)
+        "next_level_points_before": INT,   # WSDC points one level up, earlier
+        "rule_period": STR, "rule_allowed": INT, "rule_required": INT, "rule_window_months": INT,
+        "rule_advisory": BOOL,        # the mark was a recommendation (before 2015 at most levels)
+        "points_counted": INT,        # the window total where the rule has one, else all-time
+        "allowed_to_move": BOOL, "required_to_move": BOOL,  # going in; blank for Champions
+        "allowed_after_entry": BOOL}),  # the entry's own points reach the allowed mark
     # One row per scraped WSDC-pointed leveled division, per role: entrants, finalists and points
     # (04_feature/division_fields.py, [173])
     "division_fields": ("04_feature", "progression", {
@@ -465,6 +519,7 @@ REVIEW_DATASETS = {
     "scoring_software_unmatched", "event_crosswalk_unmatched", "dancer_aliases_conflicts",
     "merge_conflicts", "dc_score_failures", "identity_review", "wsdc_aliases",
     "export_losses", "event_editions_review", "competitions_review", "wsdc_source_differences", "judge_identity_review",
+    "dancers_review",
 }
 
 

@@ -56,8 +56,7 @@ Other options:
 | File | Needed? | Used for |
 |---|---|---|
 | `results.parquet` (or `results.csv`) | Yes | Everything |
-| `wsdc_dancers.parquet` | No | Searching every WSDC dancer by their registered name. Without it, names come from the results. |
-| `wsdc_aliases.csv` | No | Other names a dancer competes under: the "Also competes as" line on their page, and search by those names too. |
+| `dancers.parquet` (in the Dancers folder) | Yes | Search: every dancer by their name and the other names they go by (maiden and married names, other spellings), and the "Also competes as" line on a dancer's page. |
 | `wsdc_logo.png` | No | The WSDC logo at the top left of every page. |
 | `competitions.parquet` (in the Competitions folder) | No | Which competition each scraped division belongs to, and its name -- so a competition's rounds (an eepro page per round and role) show together. Without it, each scraped division shows as its own competition. |
 | `judge_alignment.parquet` | No | Each judge's agreement with the rest of the panel, per round -- the Alignment figures in a dancer's Judging section. Without it, they're left out. |

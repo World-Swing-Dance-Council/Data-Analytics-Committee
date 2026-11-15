@@ -26,18 +26,17 @@ local, single-user use; it listens on this machine only.
 
 Data -- the Competition Results export (export.py) holds all of it:
   results.parquet (or results.csv)   required
-  wsdc_dancers.parquet / .csv        optional: WSDC's registered names, so
-                                     search finds every WSDC dancer by name
-  wsdc_aliases.csv                   optional: other names a dancer goes by
+  dancers.parquet                    required (in the Dancers folder): one row per person --
+                                     name, other names, WSDC id -- so search finds every
+                                     dancer by any name they go by
   competitions.parquet               optional (in the Competitions folder): which
                                      competition each scraped division belongs to,
                                      and its name; without it, each division is its own
   judge_alignment.parquet            optional: each judge's agreement with the rest of
                                      the panel, per round (the Judging section)
-Looked for in --data (default: this file's folder -- WSDC names and aliases --,
-then the sibling Competition Results folder -- results -- (the app is its own
-"Lookup App" folder beside it, DECISIONS.md [204]), the folder above, then the
-current folder);
+Looked for in --data (default: this file's folder, then the sibling dataset
+folders -- Competition Results, Dancers, ... -- (the app is its own "Lookup App"
+folder beside them, DECISIONS.md [204]), the folder above, then the current folder);
 --results points at the results file directly. Run inside the repo with no
 data alongside, it reads the pipeline's own outputs (catalog.py).
 
@@ -78,7 +77,7 @@ def unresolved(identity):
 
 def parse_args():
     ap = argparse.ArgumentParser(description="Competition Results lookup app")
-    ap.add_argument("--data", help="folder holding results.parquet (and optionally wsdc_dancers, wsdc_aliases)")
+    ap.add_argument("--data", help="folder holding results.parquet and dancers.parquet")
     ap.add_argument("--results", help="the results file itself (.parquet or .csv)")
     ap.add_argument("--port", type=int, default=8050, help="port to serve on (default 8050; a free one if taken)")
     ap.add_argument("--no-browser", action="store_true", help="don't open a browser tab")
@@ -96,12 +95,13 @@ def find_data(name, required=False):
         if not os.path.exists(ARGS.results):
             raise SystemExit("no file at %s" % ARGS.results)
         return ARGS.results
-    # the app is its own "Lookup App" folder beside "Competition Results" ([204]): its own folder
-    # (WSDC names, aliases), then the sibling dataset folder (results); the folder above and the
-    # current folder for older layouts
+    # the app is its own "Lookup App" folder beside the dataset folders ([204]): its own folder
+    # (judge alignment), then the sibling dataset folders; the folder above and the current folder
+    # for older layouts
     folders = [ARGS.data] if ARGS.data else [HERE, os.path.join(os.path.dirname(HERE), "Competition Results"),
                                              os.path.join(os.path.dirname(HERE), "Event Editions"),
                                              os.path.join(os.path.dirname(HERE), "Competitions"),
+                                             os.path.join(os.path.dirname(HERE), "Dancers"),
                                              os.path.dirname(HERE), os.getcwd()]
     for folder in folders:
         for ext in ("parquet", "csv"):
@@ -117,8 +117,8 @@ def find_data(name, required=False):
     except (ImportError, KeyError, SystemExit):
         pass
     if required:
-        raise SystemExit("can't find %s.parquet or %s.csv in %s -- point --data at the Competition Results "
-                         "folder, or --results at the file" % (name, name, " or ".join(folders)))
+        raise SystemExit("can't find %s.parquet or %s.csv in %s -- point --data at the folder holding it"
+                         % (name, name, " or ".join(f for f in folders if f)))
     return None
 
 
@@ -130,9 +130,9 @@ def read_sql(path):
     return "read_csv('%s', header = true, sample_size = -1)" % quoted  # types from the whole file, not a sample
 
 
-def load(name):
-    """A dataset's rows as dicts, or [] when it isn't there."""
-    path = find_data(name)
+def load(name, required=False):
+    """A dataset's rows as dicts, or [] when an optional one isn't there."""
+    path = find_data(name, required)
     if not path:
         print("  (no %s found -- optional, skipped)" % name)
         return []
@@ -310,27 +310,20 @@ for eid, name, date, sources in CON.execute("""
                    "date": date.strftime("%B %Y") if date else "", "sources": sources})
 EVENTS_BY_ID = {e["id"]: e for e in EVENTS}
 
-# WSDC's registry (real names behind real ids), plus the provisional n:
-# identities results still carries -- those are often what's being hunted
+# every person (the dancers dataset, [218]): WSDC dancers and the provisional n: identities results
+# still carries -- those are often what's being hunted -- with every other name they go by
 DANCERS = []
-for r in load("wsdc_dancers"):
-    name = ("%s %s" % (r["first_name"] or "", r["last_name"] or "")).strip()
-    if name:
-        DANCERS.append({"id": r["wscid"], "name": name, "name_lower": name.lower(), "detail": "WSDC %s" % r["wscid"]})
-# without WSDC's registry, a WSDC dancer's name is the one their rows use most
-KNOWN = {d["id"] for d in DANCERS}
-for ident, name, n in CON.execute("""
-    SELECT identity, MODE(competitor_name), COUNT(*) FROM results
-    WHERE identity NOT IN ('redacted', '') GROUP BY 1""").fetchall():
-    if ident in KNOWN:
-        continue
-    if is_wscid(ident):
-        DANCERS.append({"id": ident, "name": (name or "").title(), "name_lower": (name or "").lower(),
-                        "detail": "WSDC %s" % ident})
-        continue
-    kind = "ambiguous: several WSDC dancers share this name" if ident.startswith("ambiguous:") else "no WSDC id"
-    DANCERS.append({"id": ident, "name": name, "name_lower": (name or "").lower(),
-                    "detail": "%s, %d row%s" % (kind, n, "" if n == 1 else "s")})
+for r in load("dancers", required=True):
+    if r["identity_type"] == "wsdc_id":
+        detail = "WSDC %s" % r["identity"]
+    elif r["identity_type"] == "ambiguous":
+        detail = "ambiguous: several WSDC dancers share this name"
+    else:
+        detail = "no WSDC id, %d event%s" % (r["events"] or 0, "" if r["events"] == 1 else "s")
+    name = r["name"] or r["identity"]
+    DANCERS.append({"id": r["identity"], "name": name, "name_lower": name.lower(), "detail": detail,
+                    "other_names": [a for a in (r["other_names"] or []) if a.lower() != name.lower()]})
+    DANCERS[-1]["aliases"] = [a.lower() for a in DANCERS[-1]["other_names"]]
 DANCERS_BY_ID = {d["id"]: d for d in DANCERS}
 
 # "Might be another WSDC dancer", spelled out: one line per other id the row's evidence names
@@ -471,15 +464,6 @@ if _updates:
     CON.executemany("INSERT INTO flag_updates VALUES (?, ?)", _updates)
     CON.execute("UPDATE results SET flags = u.flags FROM flag_updates u WHERE results.rowid = u.rid")
 EVENT_FLAGS = dict(CON.execute("SELECT event_edition_id, flatten(LIST(flags)) FROM results WHERE len(flags) > 0 GROUP BY 1").fetchall())
-# names a WSDC dancer goes by besides their registered one (DECISIONS.md [135])
-WSDC_ALIASES = {}
-for a in load("wsdc_aliases"):
-    if a.get("status") == "alias":
-        a["wscid"] = str(a["wscid"])
-        WSDC_ALIASES.setdefault(a["wscid"], []).append(a)
-# search finds a dancer by an alias too -- a maiden or married name ([168])
-for _d in DANCERS:
-    _d["aliases"] = [a["alias"].lower() for a in WSDC_ALIASES.get(_d["id"], ()) if a["alias"].lower() != _d["name_lower"]]
 
 
 def _prefix_index(items):
@@ -663,6 +647,15 @@ def dancer():
     entries = competition_entries(rows)
     possible_entries = competition_entries(possible, extra_key=lambda r: r["identity"])
     d = DANCERS_BY_ID.get(ident)
+    # the other names they go by (a maiden or married name, [135]/[168], or another spelling), with
+    # the years and events their results rows use each
+    used = {n: (e, y0, y1) for n, e, y0, y1 in CON.execute("""
+        SELECT lower(competitor_name), COUNT(DISTINCT event_edition_id), min(year(event_edition_date)),
+               max(year(event_edition_date))
+        FROM results WHERE identity = ? GROUP BY 1""", [ident]).fetchall()}
+    aliases = [{"alias": a.title() if a in (a.lower(), a.upper()) else a, "n_events": used.get(a.lower(), (0,))[0],
+                "first_year": used.get(a.lower(), (0, None))[1], "last_year": used.get(a.lower(), (0, None, None))[2]}
+               for a in (d["other_names"] if d else [])]
     names = CON.execute("""SELECT competitor_name, COUNT(*) FROM results WHERE identity = ?
                            GROUP BY 1 ORDER BY 2 DESC""", [ident]).fetchall()
     judging, judging_summary = judging_history(ident) if is_wscid(ident) else ([], None)
@@ -673,7 +666,7 @@ def dancer():
                        judging=judging, judging_summary=judging_summary,
                        entries=entries, possible=possible, possible_entries=possible_entries,
                        summary=summary, is_wscid=is_wscid,
-                       aliases=WSDC_ALIASES.get(ident, []), candidates=ambiguous_candidates(ident))
+                       aliases=aliases, candidates=ambiguous_candidates(ident))
 
 
 # WSDC's point-ladder levels: short label and colour (chart lines, chips)
@@ -923,7 +916,7 @@ DANCER_BODY = """
   <div class="stats">{% for label, n in summary.stats %}<div class="stat"><div class="stat-n">{{ n }}</div><div class="stat-l">{{ label }}</div></div>{% endfor %}</div>
   {% if aliases %}
   <div class="profile-foot">
-    {% if aliases %}<div><span class="foot-l">Also competes as</span> {% for a in aliases %}<span class="pill pill-muted" title="{{ a.relation }}, {{ a.n_events }} event{{ '' if a.n_events == 1 else 's' }}">{{ a.alias|title }}{% if a.first_year %} · {{ a.first_year }}{% if a.last_year != a.first_year %}–{{ a.last_year }}{% endif %}{% endif %}</span> {% endfor %}</div>{% endif %}
+    {% if aliases %}<div><span class="foot-l">Also competes as</span> {% for a in aliases %}<span class="pill pill-muted" title="{{ a.n_events }} event{{ '' if a.n_events == 1 else 's' }} in these results">{{ a.alias }}{% if a.first_year %} · {{ a.first_year }}{% if a.last_year != a.first_year %}–{{ a.last_year }}{% endif %}{% endif %}</span> {% endfor %}</div>{% endif %}
   </div>
   {% endif %}
 </section>
@@ -1404,7 +1397,7 @@ def event():
 EVENT_BODY = """
 <section class="page-head">
   <div class="eyebrow">Event</div>
-  <div class="title-row"><h1>{{ ev.name }}{{ flag_dot(event_flags.get(ev.id), summary=True) }}</h1>
+  <div class="title-row"><h1>{{ ev.name }}</h1>
     {% if where and where.series %}<a class="btn btn-sm" href="{{ url_for('series', id=where.series) }}">Every edition of {{ where.series_name }}</a>{% endif %}</div>
   <div class="profile-sub">
     {% if where and where.dates %}<span class="pill">{{ where.dates }}</span>{% elif ev.date %}<span class="pill">{{ ev.date }}</span>{% endif %}
@@ -1640,7 +1633,7 @@ def competition():
 
 COMPETITION_BODY = """
 <section class="page-head">
-  <h1>{{ division }}{{ flag_dot(flags, summary=True) }}</h1>
+  <h1>{{ division }}</h1>
   <div class="profile-sub">
     {% if wsdc_division %}<span class="pill">{{ wsdc_division }}</span>{% endif %}
     <span class="pill pill-muted">{{ comp_source }}</span>

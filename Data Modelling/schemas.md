@@ -627,6 +627,18 @@ Written to `Data Quality Checks/`. One row per disagreement between sources: `de
 
 ---
 
+## 03_primary/dancers/
+
+### dancers (`[218]`)
+
+Written by `03_primary/dancers/dancers.py`: one row per person -- every identity in `results` (a WSDC id, `n:<name>`, `ambiguous:<name>`; hidden names left out) and every WSDC id in `wsdc_dancers`, `wsdc_placements` or `judge_identity`. One name per person (WSDC's registered name, else the name their rows use most), other names, WSDC's registry as a snapshot (dominant role, highest level per role, required and allowed level), first/last WSDC placement and appearance, roles, events competed and judged. The columns are documented for the shared copy in `analytical_datasets/dancers/schema.md`. Without the registry (scrape-only) the registry columns are blank.
+
+### dancers_review
+
+Written to `Data Quality Checks/`. `one WSDC id, two registered names`; `name-only identity with a registered dancer's name` (an `n:` key whose name is exactly a registered dancer's: the identity pipeline left them apart, worth a look). Columns: `check`, `identity`, `name`, `detail`.
+
+---
+
 ## 03_primary/merge/
 
 Three stages of the merge pipeline (`[49]`/`[72]` — split out of what used to be one file, `Modelling/merge_sources.py`). `constants.py` in this folder holds the small set of things genuinely shared between them (the WSDC division-set constants, and loader helpers) — it writes no CSV of its own.
@@ -777,6 +789,14 @@ One row per dancer, role and point-ladder level (Newcomer → Champions): the da
 | `rule_period` / `rule_allowed` / `rule_required` / `rule_window_months` | text / integer | `wsdc_rules.advancement_rule(level, first_point_date)`: the rule in force when the spell started (blank: no rule then, or set by each event). Before 2015 `rule_allowed` was a recommended or minimum stay, not a cap (`wsdc_rules` `advisory`). |
 | `rule_changed_during` | boolean | That rule ended before the spell did (moved up or censored). |
 | `data_end` | date | The latest WSDC record month: the data's horizon. |
+| `allowed_date` | date | The first month the dancer's points at the level reached the allowed mark of the rule then in force (the required mark where there's no allowed one), checked at every month they earned points there and at every later rule change; points all-time, or within 36 active months where the rule has a window. Over all their records at the level, so it can fall after `advanced_date`. Blank for Champions (its marks are for entering it) and where never reached (`[218]`). |
+| `allowed_by` | text | `points` or `rule_change`: a rule change counts the points held before its month, and wins a tie (the dancer was already over the mark). |
+| `allowed_mark` / `allowed_advisory` | integer / boolean | The mark reached; it was a recommendation, not a cap (most levels before 2015). |
+| `required_date` / `required_by` | date / text | The same for the required mark (not the 2023 rules' "1 point one level up", which is the move itself). |
+
+### dancer_entries (`[218]`)
+
+One row per dancer, role and competition entered at an edition (`results` joined to `competitions`; hidden names left out). `furthest_round`, `reached_final`, `final_place` (the scoresheet's, else WSDC's), `wsdc_place`, `points` (WSDC's; they sum to `results`' total), `in_wsdc`, `scraped` (the dancer is on a scraped page), `division_scraped` (the competition was scraped in this role: filter on it to count entries, as an unscraped division shows only WSDC's finalists), `division_scraped_complete`, `entrants`, `tier`. On the ladder, for WSDC ids: `points_at_level_before` (WSDC points at the level from editions with an earlier date), `points_36_months_before` (the same in 36 active months, the April 2020 - June 2021 pause excluded), `next_level_points_before`, the rule in force on the entry's date (`rule_period`, `rule_allowed`, `rule_required`, `rule_window_months`, `rule_advisory`), `points_counted` (window or all-time, as the rule says), `allowed_to_move` / `required_to_move` going in (the required mark, or the rule's next-level points), `allowed_after_entry` (with the entry's own points: the last entry before a move says whether they held the points when they moved). Champions has no move-up flags.
 
 ### division_fields (`[173]`, `[213]`)
 

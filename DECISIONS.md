@@ -6838,3 +6838,45 @@ scoringdance's "(name not provided)" is anonymous, like danceconvention's "*****
 Team names and couples written in one cell are left alone: they're entries in team and routine
 divisions. Result: rows under name keys 56,755 -> 56,482; 146 more rows matched to a WSDC id; 129
 placeholder rows now anonymous instead of one fake dancer.
+
+**[218]** 2026-11-14 — **Dancers: a person table, each dancer's entries, and when they became eligible
+to move up (Todd's request).** The notebooks and the lookup app each rebuilt the same per-dancer logic:
+an `entries` table (identical in Competitions Per Year, No-Point Rates and Competition Frequency,
+another version in Division Advancement Times), and a chain from running points at a level to
+eligibility in Promotions by Division, Division Advancement Times and Division Progression (four
+copies, each slightly different). Three pieces replace them:
+- **`dancers` (03_primary/dancers):** one row per person: every identity in `results` (WSDC ids,
+  name-only `n:` keys, `ambiguous:` names) and every WSDC id in the registry, placements or
+  `judge_identity`; 45,348 people (28,323 WSDC ids, 16,977 name only, 48 ambiguous). One name each
+  (WSDC's registered name, else the name the rows use most), other names (accepted `wsdc_aliases`, then
+  spellings in their rows), WSDC's registry (dominant role, highest level per role, required and allowed
+  level: a snapshot), first/last WSDC placement and appearance, roles, events competed and judged. In 03,
+  not 04: it describes who someone is, not something calculated from their results, so it can't read
+  04 tables. `dancers_review` lists name-only keys carrying a registered dancer's exact name (8) and ids
+  with two registry names. Exported as its own analytical dataset ("Dancers": schema.md, examples
+  notebook); the lookup app needs it (Todd: the export always has it): search and a dancer's "Also competes as"
+  line read `name`/`other_names`, and the app's copies of `wsdc_dancers` and `wsdc_aliases` are no longer
+  exported (an export removes earlier copies).
+- **`dancer_entries` (04_feature/progression):** one row per dancer, role and competition at an edition,
+  from `results` joined to `competitions`: furthest round, final place, WSDC place and points, scraped /
+  division scraped / scraped complete, entrants and tier. WSDC points sum to the same total as `results`.
+  On the ladder (WSDC ids) it adds the points held at the level going in, from editions with an EARLIER
+  date (day precision; WSDC-only editions are dated the 1st of their month), in 36 active months (the
+  pandemic pause excluded), and one level up; the rule in force on the entry's date; and whether the
+  dancer was allowed / required to move up going in, and after the entry's own points
+  (`allowed_after_entry`, for "did they hold the points when they moved"). Champions has no move-up
+  flags: its marks are for entering it. Built with as-of joins on running totals (24 s).
+- **`level_spells` + allowed/required dates:** the first month a dancer's WSDC points reached the
+  allowed (and required) mark in force, checked at every month they earned points at the level and at
+  every later rule change; `allowed_by` says which. Promotions by Division's definition, now shared.
+  A rule-change check counts only points from earlier months, and wins a tie with a points check in the
+  same month (the dancer was already over the mark): this moves 9 All-Stars from "became eligible in
+  2020" to "made eligible by the rule" (13 -> 22), and 1 Novice in 2015 (455 -> 454).
+Notebooks moved onto them, outputs checked against the previous run: Competitions Per Year, No-Point
+Rates, Competition Frequency (unchanged); Division Advancement Times §6 (1 dancer: the rule taken at
+the last entry rather than at the move); Promotions by Division (the corrections above); Division
+Progression §4 (now leaves out dancers already past a line when a rule began, as Promotions by Division
+does: Novice 2015-26 total 6,238 -> 6,216, mostly Novices holding 15-19 when the cap began in 2015 whom
+it used to count when they next earned a point). Promotion Rates §4 and Division Progression §5 keep
+their own crossing logic: they replay hypothetical points. Judge Alignment §8 needs levels as of each
+judging date, which neither table holds.

@@ -1,6 +1,6 @@
 """Export the analytical datasets for sharing with other analysts.
 
-Writes four sibling folders under <data root>/Analytical Datasets/:
+Writes five sibling folders under <data root>/Analytical Datasets/:
   Competition Results/
     results.parquet / results.csv           the pipeline's final `results` table (typed / plain text)
     schema.md, Competition Results Examples.ipynb      from competition_results/ (this folder)
@@ -13,10 +13,14 @@ Writes four sibling folders under <data root>/Analytical Datasets/:
     competitions.parquet / .csv             one row per competition per role at every edition
     schema.md, Competitions Examples.ipynb             from competitions/ (this folder)
     export_manifest.json
+  Dancers/                                  DECISIONS.md [218]
+    dancers.parquet / .csv                  one row per person
+    schema.md, Dancers Examples.ipynb                  from dancers/ (this folder)
+    export_manifest.json
   Lookup App/                               the lookup app (lookup_app/ here), run from it:
                                               pip install -r requirements.txt; python lookup_app.py
-    + wsdc_dancers.parquet, wsdc_aliases.csv  WSDC's registered names and known aliases, for the app;
-                                              it reads results from ../Competition Results
+    + judge_alignment.parquet                 for the app's Judging section; it reads results and
+                                              dancers from ../Competition Results and ../Dancers
 
 The data stays out of the repo (it lives only under the configured data
 root, like every other pipeline output); schema.md and the example notebook
@@ -26,7 +30,7 @@ needs no repo, config.py or catalog.py. Re-run after the pipeline whenever
 the shared copy should be refreshed. DECISIONS.md [84]; the folder layout, [204] and [211].
 
 When config.py sets WSDC_SHARED_DRIVE, the export is also uploaded there, to
-<shared drive>/Analytical Datasets/<folder>/ for each of the four ([169]): each folder is
+<shared drive>/Analytical Datasets/<folder>/ for each folder ([169]): each folder is
 made to match the export (files the export no longer has are removed from it; nothing
 else under Analytical Datasets, such as Raw Cache, is touched),
 and Google Drive's own sync carries it to the committee. --no-drive skips it.
@@ -71,14 +75,16 @@ import config  # noqa: E402
 import catalog  # noqa: E402
 import raw_cache  # noqa: E402
 
-FOLDERS = ["Competition Results", "Event Editions", "Competitions", "Lookup App"]  # under Analytical Datasets/
+FOLDERS = ["Competition Results", "Event Editions", "Competitions", "Dancers", "Lookup App"]  # under Analytical Datasets/
 DEST = config.dest_dir("Analytical Datasets", "Competition Results")
 EE_DEST = config.dest_dir("Analytical Datasets", "Event Editions")
 COMP_DEST = config.dest_dir("Analytical Datasets", "Competitions")
+DANCERS_DEST = config.dest_dir("Analytical Datasets", "Dancers")
 APP_DEST = config.dest_dir("Analytical Datasets", "Lookup App")
 CR_DOCS = ["schema.md", "Competition Results Examples.ipynb"]       # from competition_results/
 EE_DOCS = ["schema.md", "Event Editions Examples.ipynb"]            # from event_editions/
 COMP_DOCS = ["schema.md", "Competitions Examples.ipynb"]             # from competitions/
+DANCERS_DOCS = ["schema.md", "Dancers Examples.ipynb"]                # from dancers/
 APP_FILES = ["lookup_app.py", "requirements.txt", "Lookup App.md", "wsdc_logo.png"]  # from lookup_app/
 
 
@@ -308,6 +314,28 @@ def write_comp_manifest():
         json.dump(manifest, f, indent=2)
 
 
+def write_dancers_manifest():
+    """Dancers' export_manifest.json: when and from which commit, and its counts."""
+    con = duckdb.connect()
+    con.execute("create view d as select * from read_parquet(%s)"
+                % sql_text(os.path.join(DANCERS_DEST, "dancers.parquet")))
+    people, wsdc, name_only, ambiguous, judges, last = con.execute("""
+        select
+            count(*),
+            count(*) filter (where identity_type = 'wsdc_id'),
+            count(*) filter (where identity_type = 'name_only'),
+            count(*) filter (where identity_type = 'ambiguous'),
+            count(*) filter (where events_judged > 0),
+            max(last_seen_date)::varchar
+        from d
+    """).fetchone()
+    manifest = {"built_at": datetime.datetime.now().isoformat(timespec="seconds"), "git_commit": git_commit(),
+                "people": people, "wsdc_ids": wsdc, "name_only": name_only, "ambiguous": ambiguous,
+                "judges": judges, "last_seen_date": last}
+    with open(os.path.join(DANCERS_DEST, "export_manifest.json"), "w") as f:
+        json.dump(manifest, f, indent=2)
+
+
 def write_manifest(results_path):
     """Competition Results' export_manifest.json: when and from which commit, and its counts."""
     con = duckdb.connect()
@@ -392,6 +420,8 @@ def main():
         raise SystemExit("no event_editions dataset yet -- run 03_primary/editions/event_editions.py first")
     if not catalog.exists("competitions"):
         raise SystemExit("no competitions dataset yet -- run 03_primary/editions/competitions.py first")
+    if not catalog.exists("dancers"):
+        raise SystemExit("no dancers dataset yet -- run 03_primary/dancers/dancers.py first")
 
     # Competition Results
     shutil.copyfile(catalog.path("results"), os.path.join(DEST, "results.parquet"))
@@ -421,13 +451,20 @@ def main():
         shutil.copyfile(os.path.join(HERE, "competitions", name), os.path.join(COMP_DEST, name))
     write_comp_manifest()
 
-    # Lookup App, with its optional inputs: WSDC's registered names, other names dancers go by, and
-    # each judge's agreement with the rest of the panel ([210])
+    # Dancers ([218])
+    shutil.copyfile(catalog.path("dancers"), os.path.join(DANCERS_DEST, "dancers.parquet"))
+    shutil.copyfile(catalog.path("dancers", "csv"), os.path.join(DANCERS_DEST, "dancers.csv"))
+    for name in DANCERS_DOCS:
+        shutil.copyfile(os.path.join(HERE, "dancers", name), os.path.join(DANCERS_DEST, name))
+    write_dancers_manifest()
+
+    # Lookup App, with each judge's agreement with the rest of the panel ([210]); names and other
+    # names come from ../Dancers, so earlier exports' copies of WSDC's registry and aliases go ([218])
     for name in APP_FILES:
         shutil.copyfile(os.path.join(HERE, "lookup_app", name), os.path.join(APP_DEST, name))
-    shutil.copyfile(catalog.path("wsdc_dancers"), os.path.join(APP_DEST, "wsdc_dancers.parquet"))
-    if catalog.exists("wsdc_aliases"):
-        shutil.copyfile(catalog.path("wsdc_aliases"), os.path.join(APP_DEST, "wsdc_aliases.csv"))
+    for name in ["wsdc_dancers.parquet", "wsdc_aliases.csv"]:
+        if os.path.exists(os.path.join(APP_DEST, name)):
+            os.remove(os.path.join(APP_DEST, name))
     if catalog.exists("judge_alignment"):
         shutil.copyfile(catalog.path("judge_alignment"), os.path.join(APP_DEST, "judge_alignment.parquet"))
 

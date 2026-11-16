@@ -6942,3 +6942,24 @@ judging date, which neither table holds.
   from 37-56% a year (2013-19) to 10-14% (2025-26); the same 84 Canadians went from 52% to 24%. Europe's
   events went from 19-22% outsiders (2010-12) to 3-6%.
 - requirements.txt gains pandas and scipy.
+
+**[220]** 2026-11-15 — **The regions notebook split in two (Todd's request).** `Analysis/Todd's Scratch/Regions.ipynb`
+([219]) is now `Region Determination.ipynb` -- how the regions are found, tested, named and assigned to
+editions and dancers, with the maps of the groups and the ties behind them -- and a new `Regional Trends.ipynb`
+holds the analysis: who shares dancers with whom since 2022 (map), and travel over time (away from home,
+Canada and the US, each region's outsiders, explore a pair, the year-slider map). Each has its own findings;
+the trends notebook reads the pipeline's region tables and doesn't depend on the other notebook.
+
+**[221]** 2026-11-16 — **`region` means the WCS region; the state or province is `state_province` (Todd's
+call).** `event_editions` had `region` for the state or province and `wcs_region` / `wcs_subregion` /
+`wcs_subregion_by` for ours ([219]). Now `primary_event_editions` (03) calls the state or province
+`state_province`, and 05's `event_editions` adds `region` and `subregion`; how the sub-region was decided
+(`event_edition_regions.assigned_by`) goes into `row_info` as `row_info.subregion.source`, beside the
+table's other notes on how values were settled, rather than a column of its own (`model_input.py`'s
+`ROW_INFO`). Readers changed with it: `04_feature/regions.py`, the lookup app, the region notebooks and
+`Event Editions Examples.ipynb`. Also: a dancer's home now breaks ties (the same entries, last on the same
+day) by sub-region name, so reruns agree -- 4 dancers' homes had flipped between runs.
+
+The lookup app shows them: a dancer's home sub-region and the sub-regions of the events they enter; an
+edition's and a series' sub-region; and a Region filter on the events list.
+

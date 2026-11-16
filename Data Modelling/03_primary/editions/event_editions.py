@@ -705,7 +705,7 @@ def main():
             "event_edition_name": name, "event_series_name": None, "wsdc_event_name": raw_name,
             "start_date": start, "end_date": end if precision == "day" else None,
             "date_source": date_source, "date_precision": precision,
-            "city": city, "region": region, "country": country, "latitude": lat, "longitude": lon,
+            "city": city, "state_province": region, "country": country, "latitude": lat, "longitude": lon,
             "coordinates_source": "wsdc_backup" if lat is not None else None,
             "location_raw": location_raw, "location_source": location_source, "metro": None,
             # the venue, from the edition's own backup row only (never copied from another year)
@@ -750,7 +750,7 @@ def main():
             "event_edition_name": name, "event_series_name": None, "wsdc_event_name": None,
             "start_date": start, "end_date": None,
             "date_source": "scraped_page" if start else None, "date_precision": "day" if start else None,
-            "city": None, "region": None, "country": None, "latitude": None, "longitude": None,
+            "city": None, "state_province": None, "country": None, "latitude": None, "longitude": None,
             "coordinates_source": None, "location_raw": None, "location_source": None, "metro": None,
             "venue_name": None, "venue_address": None, "venue_type": None, "venue_url": None,
             "accommodation_hotel": None,
@@ -840,11 +840,11 @@ def main():
         if not r["city"] or not r["country"]:
             return []
         c = fold(r["city"])
-        if (r["region"] and US_STATES.get(c) == r["region"] and c not in ("new york", "washington")) or (
+        if (r["state_province"] and US_STATES.get(c) == r["state_province"] and c not in ("new york", "washington")) or (
                 c in COUNTRY_NAMES and c != fold(r["country"])):
             return []  # "Michigan, MI" names a state, "Sweden" a country -- not a city to place
         country = GEONAMES_COUNTRY.get(r["country"], r["country"])
-        state = r["region"] if r["country"] == "United States" and r["region"] in US_STATE_BOXES else None
+        state = r["state_province"] if r["country"] == "United States" and r["state_province"] in US_STATE_BOXES else None
         for n in lookup_names(r["city"]):
             cands = geonames.get((n, country), [])
             if state_only and state:
@@ -913,8 +913,8 @@ def main():
         info = json.loads(r["row_info"]) if r["row_info"] else {}
         info.setdefault("location", {})["nearest_edition"] = n["event_edition_id"]
         if (r["city"] or "") != (n["city"] or ""):
-            info["location"]["event_current"] = ", ".join(x for x in (r["city"], r["region"], r["country"]) if x)
-        for k in ("city", "region", "country", "latitude", "longitude", "coordinates_source"):
+            info["location"]["event_current"] = ", ".join(x for x in (r["city"], r["state_province"], r["country"]) if x)
+        for k in ("city", "state_province", "country", "latitude", "longitude", "coordinates_source"):
             r[k] = n[k]
         r["location_source"] = "nearest_edition"
         r["row_info"] = json.dumps(info, sort_keys=True)
@@ -926,10 +926,10 @@ def main():
     places = defaultdict(Counter)
     for r in rows:
         if r["city"] and r["country"]:
-            places[(r["event_series_id"], fold(r["city"]))][(r["region"], r["country"])] += 1
+            places[(r["event_series_id"], fold(r["city"]))][(r["state_province"], r["country"])] += 1
     for r in rows:
         if r["city"] and not r["country"] and places.get((r["event_series_id"], fold(r["city"]))):
-            r["region"], r["country"] = places[(r["event_series_id"], fold(r["city"]))].most_common(1)[0][0]
+            r["state_province"], r["country"] = places[(r["event_series_id"], fold(r["city"]))].most_common(1)[0][0]
             info = json.loads(r["row_info"]) if r["row_info"] else {}
             info.setdefault("location", {})["country"] = "none given; %s, as the event's other %s editions" % (
                 r["country"], r["city"])
@@ -986,7 +986,7 @@ def main():
     groups = defaultdict(list)
     for r in rows:
         if r["city"]:
-            groups[(fold(r["city"]), r["region"], r["country"])].append(r)
+            groups[(fold(r["city"]), r["state_province"], r["country"])].append(r)
     points = {}
     for key, rs in groups.items():
         pts = [(r["latitude"], r["longitude"]) for r in rs if r["latitude"] is not None]
@@ -1027,7 +1027,7 @@ def main():
         name = re.split(r"\s*/\s*", name)[0].strip(" ,")
         name_of[centre] = re.sub(r"\bD\.?c\.?$", "DC", name.title() if name in (name.lower(), name.upper()) else name)
     for r in rows:
-        r["metro"] = name_of[metro_of[(fold(r["city"]), r["region"], r["country"])]] if r["city"] else None
+        r["metro"] = name_of[metro_of[(fold(r["city"]), r["state_province"], r["country"])]] if r["city"] else None
     print("  metros: %d cities -> %d metros" % (len(groups), len({metro_of[k] for k in groups})), flush=True)
 
     # series name: the name at the series' latest edition that ran (else its latest at all)

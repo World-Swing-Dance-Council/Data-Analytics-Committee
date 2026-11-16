@@ -214,7 +214,7 @@ def build_map(con):
             event_series_id AS series_id,
             arg_max(event_series_name, start_date) AS series_name,
             arg_max(country, start_date) FILTER (WHERE country IS NOT NULL) AS country,
-            arg_max(CASE WHEN country = 'United States' THEN region ELSE country END, start_date)
+            arg_max(CASE WHEN country = 'United States' THEN state_province ELSE country END, start_date)
                 FILTER (WHERE country IS NOT NULL) AS place,
             arg_max(latitude, start_date) FILTER (WHERE latitude IS NOT NULL) AS lat,
             arg_max(longitude, start_date) FILTER (WHERE latitude IS NOT NULL) AS lon
@@ -368,7 +368,7 @@ def build_editions(con):
                     event_edition_id,
                     event_series_id,
                     start_date,
-                    CASE WHEN country = 'United States' THEN region ELSE country END AS place
+                    CASE WHEN country = 'United States' THEN state_province ELSE country END AS place
                 FROM event_editions
                 WHERE wsdc_event_id IS NOT NULL
             ),
@@ -539,11 +539,12 @@ def build_dancers(con):
                 WHERE e.d > l.last_d - INTERVAL 2 YEAR
             ),
 
+            -- ties (the same entries, last on the same day): the sub-region first by name, so a rerun agrees
             recent_home AS (
                 SELECT
                     identity,
-                    arg_max(region, (n, last_d)) AS home_region,
-                    arg_max(subregion, (n, last_d)) AS home_subregion,
+                    arg_max(region, (n, last_d, subregion)) AS home_region,
+                    arg_max(subregion, (n, last_d, subregion)) AS home_subregion,
                     max(n) / sum(n) AS home_share,
                     sum(n) AS recent_entries
                 FROM (SELECT identity, region, subregion, count(*) AS n, max(d) AS last_d FROM recent GROUP BY ALL)
@@ -553,8 +554,8 @@ def build_dancers(con):
             career_home AS (
                 SELECT
                     identity,
-                    arg_max(region, (n, last_d)) AS career_home_region,
-                    arg_max(subregion, (n, last_d)) AS career_home_subregion
+                    arg_max(region, (n, last_d, subregion)) AS career_home_region,
+                    arg_max(subregion, (n, last_d, subregion)) AS career_home_subregion
                 FROM (SELECT identity, region, subregion, count(*) AS n, max(d) AS last_d FROM entries GROUP BY ALL)
                 GROUP BY identity
             )

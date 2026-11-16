@@ -322,7 +322,8 @@ for r in load("dancers", required=True):
         detail = "no WSDC id, %d event%s" % (r["events"] or 0, "" if r["events"] == 1 else "s")
     name = r["name"] or r["identity"]
     DANCERS.append({"id": r["identity"], "name": name, "name_lower": name.lower(), "detail": detail,
-                    "other_names": [a for a in (r["other_names"] or []) if a.lower() != name.lower()]})
+                    "other_names": [a for a in (r["other_names"] or []) if a.lower() != name.lower()],
+                    "home_region": r.get("home_region"), "home_subregion": r.get("home_subregion")})
     DANCERS[-1]["aliases"] = [a.lower() for a in DANCERS[-1]["other_names"]]
 DANCERS_BY_ID = {d["id"]: d for d in DANCERS}
 
@@ -660,13 +661,15 @@ def dancer():
                            GROUP BY 1 ORDER BY 2 DESC""", [ident]).fetchall()
     judging, judging_summary = judging_history(ident) if is_wscid(ident) else ([], None)
     summary = dancer_summary(rows, entries)
+    home = dancer_home(ident, d, entries)
+    subregions = subregion_counts(entries)
     if judging:
         summary["stats"].append(("Events judged", judging_summary["events"]))
     return render_page((d["name"] if d else ident), DANCER_BODY, ident=ident, dancer=d, rows=rows, names=names,
                        judging=judging, judging_summary=judging_summary,
                        entries=entries, possible=possible, possible_entries=possible_entries,
                        summary=summary, is_wscid=is_wscid,
-                       aliases=aliases, candidates=ambiguous_candidates(ident))
+                       aliases=aliases, candidates=ambiguous_candidates(ident), home=home, subregions=subregions)
 
 
 # WSDC's point-ladder levels: short label and colour (chart lines, chips)
@@ -894,6 +897,7 @@ DANCER_BODY = """
         {% if is_wscid(ident) %}<span class="pill">WSDC {{ ident }}</span>{% elif ident.startswith('ambiguous:') %}<span class="pill pill-warn">Ambiguous name</span>{% elif ident.startswith('n:') %}<span class="pill pill-muted">No WSDC id</span>{% endif %}
         {% if summary.timeframe %}<span>{{ summary.timeframe }}</span>{% endif %}
         <span>{{ rows|length }} result{{ '' if rows|length == 1 else 's' }}</span>
+        <span class="pill pill-muted"{% if home[1] %} title="{{ home[1] }}"{% endif %}>{{ home[0] }}</span>
       </div>
     </div>
   </div>
@@ -914,8 +918,9 @@ DANCER_BODY = """
   </div>
   {% endif %}
   <div class="stats">{% for label, n in summary.stats %}<div class="stat"><div class="stat-n">{{ n }}</div><div class="stat-l">{{ label }}</div></div>{% endfor %}</div>
-  {% if aliases %}
+  {% if aliases or subregions %}
   <div class="profile-foot">
+    {% if subregions %}<div><span class="foot-l">Events by sub-region</span> {% for sub, n, placed in subregions %}<span class="pill pill-muted"{% if not placed %} style="font-style: italic"{% endif %}>{{ sub }} · {{ n }}</span> {% endfor %}</div>{% endif %}
     {% if aliases %}<div><span class="foot-l">Also competes as</span> {% for a in aliases %}<span class="pill pill-muted" title="{{ a.n_events }} event{{ '' if a.n_events == 1 else 's' }} in these results">{{ a.alias }}{% if a.first_year %} · {{ a.first_year }}{% if a.last_year != a.first_year %}–{{ a.last_year }}{% endif %}{% endif %}</span> {% endfor %}</div>{% endif %}
   </div>
   {% endif %}
@@ -1147,16 +1152,70 @@ def edition_header(eid):
     e = EDITION_INFO.get(eid)
     if not e:
         return None
-    place = ", ".join(x for x in (e.get("city"), e.get("region"), e.get("country")) if x)
+    place = ", ".join(x for x in (e.get("city"), e.get("state_province"), e.get("country")) if x)
     lat, lon = e.get("latitude"), e.get("longitude")
     series = e.get("event_series_id")
-    return {"dates": edition_dates(e), "place": place, "venue": e.get("venue_name"),
+    region, subregion, how = edition_region(eid)
+    return {"dates": edition_dates(e), "place": place, "region": region, "subregion": subregion, "subregion_how": how, "venue": e.get("venue_name"),
             "venue_address": e.get("venue_address"), "hotel": e.get("accommodation_hotel"), "url": e.get("url"),
             "map": ("https://www.openstreetmap.org/?mlat=%.5f&mlon=%.5f#map=%d/%.5f/%.5f"
                     % (lat, lon, 15 if e.get("coordinates_precision") == "venue" else 11, lat, lon)) if lat and lon else None,
             "map_precision": e.get("coordinates_precision"),
             "series": series if series and len(SERIES.get(series, ())) > 1 else None,
             "series_name": e.get("event_series_name"), "status": e.get("edition_status")}
+
+
+# WCS regions and sub-regions ([219]/[221]): an edition's, from event_editions (region, subregion, and how
+# the sub-region was decided in row_info.subregion.source); a dancer's home, from dancers
+REGION_ORDER = ["North America", "Europe", "Asia-Pacific", "Russia"]
+SUBREGION_HOW = {
+    "map": "Sub-region from the clustering of events by their shared dancers (2022-2026)",
+    "vote": "Sub-region from where this edition's entrants competed in the 24 months before it",
+    "previous_edition": "Sub-region as its previous edition, held in the same place",
+    "place": "Sub-region from where it was held (too few entrants to go on)",
+    "series": "Sub-region as the event's other editions (too few entrants to go on)",
+}
+
+
+def edition_region(eid):
+    """(region, sub-region, how it was decided) for an edition; Nones outside WSDC."""
+    e = EDITION_INFO.get(eid) or {}
+    try:
+        how = (json.loads(e["row_info"]) if e.get("row_info") else {}).get("subregion", {}).get("source")
+    except ValueError:
+        how = None
+    return e.get("region"), e.get("subregion"), SUBREGION_HOW.get(how, "")
+
+
+def dancer_home(ident, d, entries):
+    """The profile's home pill: (text, tooltip, known). Home is where most of their entries were in their
+    latest two years of competing; without one, why not."""
+    if d and d.get("home_subregion"):
+        return ("Home: %s · %s" % (d["home_subregion"], d["home_region"]),
+                "Where most of their entries were in their latest two years of competing", True)
+    if ident.startswith("ambiguous:"):
+        why = "several dancers share this name"
+    elif not entries:
+        why = "no competition entries"
+    elif not any(edition_region(e["event_edition_id"])[1] for e in entries):
+        why = ("only events outside WSDC, which have no region"
+               if not any((EDITION_INFO.get(e["event_edition_id"]) or {}).get("wsdc_event_id") for e in entries)
+               else "only events without a sub-region")
+    else:
+        why = "not enough dated entries at WSDC events"
+    return "Home: unknown (%s)" % why, "", False
+
+
+def subregion_counts(entries):
+    """[(label, events, placed)] for the sub-regions a dancer entered, most first; then WSDC events
+    without one (a few unplaced series) and events outside WSDC."""
+    by = Counter()
+    for eid in {e["event_edition_id"] for e in entries}:
+        sub = edition_region(eid)[1]
+        by[sub or ("no sub-region" if (EDITION_INFO.get(eid) or {}).get("wsdc_event_id") else "outside WSDC")] += 1
+    unplaced = ("no sub-region", "outside WSDC")
+    return sorted(((k, n, k not in unplaced) for k, n in by.items()),
+                  key=lambda x: (not x[2], unplaced.index(x[0]) if not x[2] else 0, -x[1], x[0]))
 
 
 # tiers: yellow (Tier 1, smallest) to deep red (Tier 6), as in Analysis/Colour Guidelines.md
@@ -1321,6 +1380,7 @@ def series():
                 if n:
                     entries[info["wsdc_division"]] = entries.get(info["wsdc_division"], 0) + n
         rows.append({"id": eid, "name": e.get("event_edition_name") or eid, "date": e.get("start_date"),
+                     "subregion": e.get("subregion"),
                      "dates": edition_dates(e), "place": ", ".join(x for x in (e.get("city"), e.get("country")) if x),
                      "venue": e.get("venue_name"), "status": STATUS_LABEL.get(e.get("edition_status"), e.get("edition_status") or ""),
                      "linked": eid in EVENTS_BY_ID, "entries": entries, "total": sum(entries.values()) or None})
@@ -1332,8 +1392,12 @@ def series():
                "url": (site if "://" in site else "https://" + site) if site else None,
                "years": "%s – %s" % (held[0]["date"].year, held[-1]["date"].year) if held and held[0]["date"] else "",
                "places": places, "biggest": biggest}
+    # its sub-region: the latest edition's; a column too when its editions differ
+    latest = next((e for e in reversed(eds) if e.get("subregion")), None)
+    summary["region"] = (latest["subregion"], latest["region"]) if latest else None
+    show_sub = len({r["subregion"] for r in rows if r["subregion"]}) > 1
     chart = series_chart([r for r in rows if r["entries"] and r["date"]])
-    return render_page(summary["name"], SERIES_BODY, s=summary, rows=list(reversed(rows)), chart=chart,
+    return render_page(summary["name"], SERIES_BODY, s=summary, rows=list(reversed(rows)), chart=chart, show_sub=show_sub,
                        divisions=[d for d in LADDER_NAMES if any(d in r["entries"] for r in rows)])
 
 
@@ -1345,19 +1409,20 @@ SERIES_BODY = """
   <div class="profile-sub">
     <span class="pill">{{ s.held }} edition{{ '' if s.held == 1 else 's' }} held{% if s.years %}, {{ s.years }}{% endif %}</span>
     {% if s.listed > s.held %}<span class="muted">{{ s.listed - s.held }} more cancelled, scheduled or without results</span>{% endif %}
+    {% if s.region %}<span class="pill pill-muted" title="The latest edition's sub-region">{{ s.region[0] }} · {{ s.region[1] }}</span>{% endif %}
     {% if s.places %}<span>{{ s.places[:4]|join(" · ") }}{% if s.places|length > 4 %} <span class="muted">+{{ s.places|length - 4 }} more</span>{% endif %}</span>{% endif %}
     {% if s.biggest %}<span><span class="foot-l">Largest</span>{{ s.biggest.dates or s.biggest.name }}: {{ s.biggest.total }} entries</span>{% endif %}
   </div>
 </section>
 {% if chart %}<div class="card chart-card"><div class="chart-title"><span>WSDC entries per division, by edition</span><span>leaders + followers</span></div>{{ chart }}</div>{% endif %}
 <table>
-  <tr><th>Dates</th><th>Edition</th><th>Place</th><th>Venue</th>
+  <tr><th>Dates</th><th>Edition</th><th>Place</th>{% if show_sub %}<th>Sub-region</th>{% endif %}<th>Venue</th>
       {% for d in divisions %}<th class="num">{{ d }}</th>{% endfor %}<th class="num" title="WSDC's recorded entries in its ladder divisions, leaders and followers">Entries</th></tr>
   {% for r in rows %}
   <tr>
     <td class="nowrap">{{ r.dates }}</td>
     <td class="wrapcol">{% if r.linked %}<a href="{{ url_for('event', id=r.id) }}">{{ r.name }}</a>{% else %}{{ r.name }}{% endif %}{% if r.status %} <span class="pill pill-muted">{{ r.status }}</span>{% endif %}</td>
-    <td>{{ r.place }}</td><td class="wrapcol">{{ r.venue or "" }}</td>
+    <td>{{ r.place }}</td>{% if show_sub %}<td>{{ r.subregion or "" }}</td>{% endif %}<td class="wrapcol">{{ r.venue or "" }}</td>
     {% for d in divisions %}<td class="num">{{ r.entries.get(d, "") }}</td>{% endfor %}
     <td class="num"><b>{{ r.total or "" }}</b></td>
   </tr>
@@ -1402,6 +1467,7 @@ EVENT_BODY = """
   <div class="profile-sub">
     {% if where and where.dates %}<span class="pill">{{ where.dates }}</span>{% elif ev.date %}<span class="pill">{{ ev.date }}</span>{% endif %}
     {% if where and where.place %}<span>{{ where.place }}</span>{% endif %}
+    {% if where and where.subregion %}<span class="pill pill-muted"{% if where.subregion_how %} title="{{ where.subregion_how }}"{% endif %}>{{ where.subregion }} · {{ where.region }}</span>{% endif %}
     {% for src in ev.sources.split(", ") %}<span class="pill pill-muted">{{ src }}</span>{% endfor %}
     <span>{{ comps|length }} competition{{ '' if comps|length == 1 else 's' }}</span>
   </div>
@@ -1977,11 +2043,11 @@ LAYOUT = """
   .events-head .section-title { margin: 0; }
   .years { display: flex; flex-wrap: wrap; gap: 6px; }
   /* the events list's filter pills -- one style for year, WSDC results and issues */
-  .year, .sevf, .wsdcf { font: inherit; font-size: 13px; display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px;
+  .year, .sevf, .wsdcf, .regf { font: inherit; font-size: 13px; display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px;
                          border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface);
                          color: var(--text); cursor: pointer; }
-  .year:hover, .sevf:hover, .wsdcf:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line-strong)); }
-  .year.on, .sevf.on, .wsdcf.on { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  .year:hover, .sevf:hover, .wsdcf:hover, .regf:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line-strong)); }
+  .year.on, .sevf.on, .wsdcf.on, .regf.on { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent);
                                   color: var(--accent); }
   .events-wrap { max-width: 900px; margin: 0 auto; }
   table.events { display: table; width: 100%; }
@@ -1995,7 +2061,8 @@ LAYOUT = """
   .year-menu[hidden] { display: none; }
   .year-menu .decade { padding-top: 5px; font-size: 11.5px; font-weight: 600; letter-spacing: .06em; color: var(--muted); }
   .year-menu .decade-years { display: flex; flex-wrap: wrap; gap: 5px; }
-  .year-menu .year { font-size: 12.5px; padding: 3px 9px; }
+  .year-menu .year, .year-menu .regf { font-size: 12.5px; padding: 3px 9px; }
+  .reg-more[aria-expanded="true"] { border-color: var(--accent); }
   @media (max-width: 720px) { .year-menu { left: auto; right: 0; } }
   /* the events list's filters: a label, then its pills */
   .filter-row { display: grid; grid-template-columns: 104px 1fr; gap: 10px; align-items: start; }
@@ -2366,8 +2433,16 @@ def index():
             earlier.setdefault("%s0s" % y[:3], []).append(y)
     if "Undated" in years:
         earlier.setdefault("", []).append("Undated")
+    # the Region filter: each region, and its sub-regions for the menu, most events first
+    subs = OrderedDict((r, Counter()) for r in REGION_ORDER)
+    for e in EVENTS:
+        region, sub, _ = edition_region(e["id"])
+        e["region"], e["subregion"] = region or "", sub or ""
+        if sub:
+            subs.setdefault(region, Counter())[sub] += 1
+    regions = [(r, [s for s, _ in c.most_common()]) for r, c in subs.items() if c]
     return render_page(None, HOME_BODY, years=years, shown=shown, recent=recent, earlier=earlier,
-                       sev=event_severity(), sev_filters=SEV_FILTERS)
+                       sev=event_severity(), sev_filters=SEV_FILTERS, regions=regions)
 
 
 RECENT_YEARS = 6  # year pills on the events list; older years are in its "Earlier" menu
@@ -2417,6 +2492,19 @@ HOME_BODY = """
     <span class="pill-item"><button type="button" class="wsdcf" data-wsdc="no" aria-pressed="false">Without WSDC results</button><span class="sevf-n"></span></span>
   </div>
   </div>
+  {% if regions %}<div class="filter-row"><span class="filter-label" id="fl-reg">Region</span>
+  <div class="sev-filter" role="group" aria-labelledby="fl-reg">
+    <span class="pill-item"><button type="button" class="regf on" data-reg="" aria-pressed="true">All</button><span class="sevf-n"></span></span>
+    {% for r, subs in regions %}<span class="pill-item"><button type="button" class="regf" data-reg="{{ r }}" aria-pressed="false">{{ r }}</button><span class="sevf-n"></span></span>{% endfor %}
+    <span class="year-more-wrap">
+      <button type="button" class="regf reg-more" aria-haspopup="true" aria-expanded="false" aria-controls="reg-menu"><span class="reg-more-label">Sub-region</span> <span aria-hidden="true">&#9662;</span></button>
+      <div class="year-menu" id="reg-menu" role="menu" hidden>
+        {% for r, subs in regions %}<div class="decade">{{ r }}</div>
+        <div class="decade-years">{% for x in subs %}<button type="button" class="regf" role="menuitem" data-reg="{{ x }}">{{ x }}</button>{% endfor %}</div>{% endfor %}
+      </div>
+    </span>
+  </div>
+  </div>{% endif %}
   <div class="filter-row"><span class="filter-label" id="fl-dot">Issues</span>
   <div class="sev-filter" role="group" aria-labelledby="fl-dot">
     <span class="pill-item"><button type="button" class="sevf on" data-sev="" aria-pressed="true">All</button><span class="sevf-n"></span></span>
@@ -2429,7 +2517,7 @@ HOME_BODY = """
   <tbody data-year="{{ y }}"{{ ' hidden' if y != shown }}>
     <tr class="year-row"><th colspan="3">{{ y }} <span class="muted">· <span class="yr-n">{{ evs|length }}</span></span></th></tr>
     {% for e in evs %}
-    <tr data-sev="{{ sev.get(e.id, 'none') }}" data-wsdc="{{ 'yes' if 'wsdc' in e.sources.split(', ') else 'no' }}"><td class="nowrap muted">{{ e.date[:-5] if e.date else "" }}</td>
+    <tr data-sev="{{ sev.get(e.id, 'none') }}" data-wsdc="{{ 'yes' if 'wsdc' in e.sources.split(', ') else 'no' }}" data-region="{{ e.region }}" data-subregion="{{ e.subregion }}"><td class="nowrap muted">{{ e.date[:-5] if e.date else "" }}</td>
         <td><a href="{{ url_for('event', id=e.id) }}">{{ e.name }}</a>{{ flag_dot(event_flags.get(e.id), summary=True) }}</td>
         <td class="src-pills">{% for src in e.sources.split(", ") %}<span class="pill pill-muted">{{ src }}</span>{% endfor %}</td></tr>
     {% endfor %}
@@ -2445,7 +2533,8 @@ HOME_BODY = """
   var btns = document.querySelectorAll(".year"), sevs = document.querySelectorAll(".sevf");
   var wsdcs = document.querySelectorAll(".wsdcf"), bodies = document.querySelectorAll("table.events tbody");
   var count = document.getElementById("ev-count"), dflt = document.querySelector(".years").dataset.default;
-  var year = dflt, sev = "", wsdc = "yes";
+  var regs = document.querySelectorAll(".regf[data-reg]");
+  var year = dflt, sev = "", wsdc = "yes", reg = "";  // reg: a region or a sub-region's name; "" all
   function press(list, attr, value) {
     list.forEach(function (b) { var on = b.dataset[attr] === value; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
   }
@@ -2459,16 +2548,26 @@ HOME_BODY = """
     }
     press(sevs, "sev", sev);
     press(wsdcs, "wsdc", wsdc);
-    var all = year === "all", n = {"": 0}, w = {yes: 0, no: 0, all: 0}, total = 0;
+    press(regs, "reg", reg);
+    var regMore = document.querySelector(".reg-more");
+    if (regMore) {  // a sub-region chosen from the menu shows on the menu's own pill
+      var isSub = !!document.querySelector('#reg-menu .regf[data-reg="' + CSS.escape(reg) + '"]');
+      regMore.classList.toggle("on", isSub);
+      regMore.querySelector(".reg-more-label").textContent = isSub ? reg : "Sub-region";
+    }
+    var all = year === "all", n = {"": 0}, w = {yes: 0, no: 0, all: 0}, g = {"": 0}, total = 0;
     bodies.forEach(function (t) {
       t.hidden = !all && t.dataset.year !== year;
       if (t.hidden) return;
       var rows = t.querySelectorAll("tr[data-sev]"), shown = 0;
       rows.forEach(function (r) {
         var okW = wsdc === "all" || r.dataset.wsdc === wsdc, okS = !sev || r.dataset.sev === sev;
-        if (okW) { n[""]++; n[r.dataset.sev] = (n[r.dataset.sev] || 0) + 1; }  // dot counts: within the WSDC filter
-        if (okS) { w.all++; w[r.dataset.wsdc]++; }                            // WSDC counts: within the dot filter
-        r.hidden = !(okW && okS);
+        var okR = !reg || r.dataset.region === reg || r.dataset.subregion === reg;
+        // each filter's counts: within the other filters
+        if (okW && okR) { n[""]++; n[r.dataset.sev] = (n[r.dataset.sev] || 0) + 1; }
+        if (okS && okR) { w.all++; w[r.dataset.wsdc]++; }
+        if (okW && okS) { g[""]++; if (r.dataset.region) g[r.dataset.region] = (g[r.dataset.region] || 0) + 1; }
+        r.hidden = !(okW && okS && okR);
         if (!r.hidden) shown++;
       });
       t.querySelector(".yr-n").textContent = shown;
@@ -2478,8 +2577,12 @@ HOME_BODY = """
     });
     sevs.forEach(function (b) { b.parentNode.querySelector(".sevf-n").textContent = n[b.dataset.sev] || 0; });
     wsdcs.forEach(function (b) { b.parentNode.querySelector(".sevf-n").textContent = w[b.dataset.wsdc] || 0; });
+    regs.forEach(function (b) { var c = b.parentNode.querySelector(".sevf-n"); if (c) c.textContent = g[b.dataset.reg] || 0; });
     count.textContent = total;
-    var h = (year === dflt ? "" : year) + (sev || wsdc !== "yes" ? ":" + sev : "") + (wsdc !== "yes" ? ":" + wsdc : "");
+    // year:dot:wsdc:region, trailing defaults left out
+    var parts = [year === dflt ? "" : year, sev, wsdc === "yes" ? "" : wsdc, reg];
+    while (parts.length && !parts[parts.length - 1]) parts.pop();
+    var h = parts.map(encodeURIComponent).join(":");
     history.replaceState(null, "", h ? "#" + h : location.pathname);
   }
   btns.forEach(function (b) {
@@ -2511,10 +2614,24 @@ HOME_BODY = """
   }
   sevs.forEach(function (b) { b.addEventListener("click", function () { sev = b.dataset.sev === sev ? "" : b.dataset.sev; render(); }); });
   wsdcs.forEach(function (b) { b.addEventListener("click", function () { wsdc = b.dataset.wsdc; render(); }); });
-  var h = decodeURIComponent(location.hash.slice(1)).split(":");
+  // the Region pills, and the "Sub-region" menu (opens below its pill; Esc or a click elsewhere closes it)
+  var regMenu = document.getElementById("reg-menu"), regMoreBtn = document.querySelector(".reg-more");
+  function closeReg() { if (regMenu && !regMenu.hidden) { regMenu.hidden = true; regMoreBtn.setAttribute("aria-expanded", "false"); } }
+  regs.forEach(function (b) { b.addEventListener("click", function () { reg = b.dataset.reg; closeReg(); render(); }); });
+  if (regMoreBtn) {
+    regMoreBtn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      if (regMenu.hidden) { regMenu.hidden = false; regMoreBtn.setAttribute("aria-expanded", "true");
+        (regMenu.querySelector(".regf.on") || regMenu.querySelector(".regf")).focus(); } else closeReg();
+    });
+    document.addEventListener("click", function (e) { if (!regMenu.contains(e.target)) closeReg(); });
+    regMenu.addEventListener("keydown", function (e) { if (e.key === "Escape") { e.preventDefault(); closeReg(); regMoreBtn.focus(); } });
+  }
+  var h = location.hash.slice(1).split(":").map(function (x) { try { return decodeURIComponent(x); } catch (err) { return x; } });
   if (h[0] && document.querySelector('.year[data-year="' + h[0] + '"]')) year = h[0];
   if (h[1] && document.querySelector('.sevf[data-sev="' + h[1] + '"]')) sev = h[1];
   if (h[2] && document.querySelector('.wsdcf[data-wsdc="' + h[2] + '"]')) wsdc = h[2];
+  if (h[3] && document.querySelector('.regf[data-reg="' + CSS.escape(h[3]) + '"]')) reg = h[3];
   render();
 })();
 </script>

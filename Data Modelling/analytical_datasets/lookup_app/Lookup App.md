@@ -2,12 +2,13 @@
 
 WSDC Lookup is a small local web app for browsing the Competition Results data:
 
-- browse the events newest first, a year at a time (starting at the current one) or all at once -- by default those with WSDC results, or those without, or all -- and filtered by kind of dot if you like (the home page);
+- browse the events newest first, a year at a time (starting at the current one) or all at once -- by default those with WSDC results, or those without, or all -- and filtered by kind of dot or by WCS region or sub-region if you like (the home page);
 - search for a dancer, by name or WSDC id, or for an event;
 - see a dancer's history, one row per competition;
 - see every competition at an event;
 - see each competition round by round, with judges' marks and WSDC's own record of the final;
 - see where and when each event ran (dates, city, venue, hotel, website, map), how big each competition was (WSDC's own entrant counts, tiers, finals), and every edition of an event on one page, with its size over the years;
+- see where in the WCS world each event and dancer sits: an event's region and sub-region, an event's on its every-edition page (by edition where they differ), and a dancer's home sub-region (where most of their entries were in their latest two years of competing) with how many events they entered in each sub-region;
 - see who judged: judges' names link to their page wherever they're matched to a WSDC dancer, an event lists its judging panel, and a dancer's page shows their judging history.
 
 It runs on your own computer, and only you can reach it.
@@ -56,11 +57,11 @@ Other options:
 | File | Needed? | Used for |
 |---|---|---|
 | `results.parquet` (or `results.csv`) | Yes | Everything |
-| `dancers.parquet` (in the Dancers folder) | Yes | Search: every dancer by their name and the other names they go by (maiden and married names, other spellings), and the "Also competes as" line on a dancer's page. |
+| `dancers.parquet` (in the Dancers folder) | Yes | Search: every dancer by their name and the other names they go by (maiden and married names, other spellings), the "Also competes as" line on a dancer's page, and a dancer's home sub-region. |
 | `wsdc_logo.png` | No | The WSDC logo at the top left of every page. |
 | `competitions.parquet` (in the Competitions folder) | No | Which competition each scraped division belongs to, and its name -- so a competition's rounds (an eepro page per round and role) show together. Without it, each scraped division shows as its own competition. |
 | `judge_alignment.parquet` | No | Each judge's agreement with the rest of the panel, per round -- the Alignment figures in a dancer's Judging section. Without it, they're left out. |
-| `event_editions.parquet` (in the Event Editions folder) | No | Each event's judging panel from its WSDC results form (2023 on), with rounds judged and the chief judge -- on the event page and in a dancer's judging history. Without it, judges come from the scoresheets alone. |
+| `event_editions.parquet` (in the Event Editions folder) | No | Each event's judging panel from its WSDC results form (2023 on), with rounds judged and the chief judge -- on the event page and in a dancer's judging history. Also each edition's place and WCS region and sub-region (the event pages, the events list's Region filter, a dancer's events by sub-region). Without it, judges come from the scoresheets alone and regions are left out. |
 
 When a new export arrives, replace the files and restart the app.
 

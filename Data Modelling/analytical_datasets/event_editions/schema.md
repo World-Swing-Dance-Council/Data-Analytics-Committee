@@ -27,9 +27,9 @@ in `results` has a row here. Join on `event_edition_id`.
   `metro` groups neighbouring towns under the main city (Chicago, Boston).
 - **Maps:** `latitude` / `longitude`; `coordinates_precision` says whether the point is the
   venue or only the city.
-- **Regions:** `wcs_region` (North America, Europe, Asia-Pacific, Russia) and `wcs_subregion` (US
+- **Regions:** `region` (North America, Europe, Asia-Pacific, Russia) and `subregion` (US
   Northeast, Canada, Nordic & Baltic, ...): groups of events that share their dancers, found from who
-  goes where, not drawn on a map. `region` is the state or province.
+  goes where, not drawn on a map. The state or province is `state_province`.
 
 ## Columns
 
@@ -45,7 +45,7 @@ in `results` has a row here. Join on `event_edition_id`.
 | `start_date` / `end_date` | date | When it ran. |
 | `date_precision` | text | `day`, or `month` when only the month is known (mostly before 2014): `start_date` is then the 1st and `end_date` blank. |
 | `date_source` | text | `wsdc_backup` (WSDC's database), `scraped_page`, or `wsdc_month` (only WSDC's month). |
-| `city` / `region` / `country` | text | Where it was held that year. `region` is the state or province (US states as 2-letter codes). |
+| `city` / `state_province` / `country` | text | Where it was held that year (US states as 2-letter codes). |
 | `metro` | text | `city` grouped with neighbouring cities within 40 km, named after the main city (Newton, Waltham, Framingham -> `Boston`). Use it to count events per city. |
 | `location_source` | text | How `city` was found: `wsdc_backup` (WSDC's record for that edition, 2018 on); `nearest_edition` (WSDC's record for the nearest other edition with the same name -- most editions before 2018); `event_current` (only where the event is held now was known). Blank for events outside WSDC, which have no location. |
 | `location_raw` | text | WSDC's location text, untouched. |
@@ -66,10 +66,9 @@ in `results` has a row here. Join on `event_edition_id`.
 | `judges` / `judge_rounds` | list | The judging panel from the results form (2023 on), most rounds first where the form counts them; `judge_rounds[i]` is the rounds `judges[i]` judged (blank on forms that don't say). The form lists at most 42 judges. Names are as the form spells them; one judge the form lists under several spellings ("Melodie Paletta", "Mélodie Paletta") is one entry, rounds added. |
 | `judge_wsdc_ids` | list | Each judge's WSDC id, in the same order as `judges` -- blank where the name couldn't be matched to one dancer (about 5%). Use it to count or follow judges across events: `unnest(judges)` and `unnest(judge_wsdc_ids)` together give one row per judge. |
 | `url` | text | The event's website. |
-| `row_info` | text | JSON notes on how dates, names and locations were settled, e.g. a corrected WSDC date or a city taken from another edition. |
-| `wcs_region` | text | The WCS region the edition belongs to: North America, Europe, Asia-Pacific or Russia. Blank for events outside WSDC. |
-| `wcs_subregion` | text | Its sub-region: US West, US Northeast, US Southeast, US Midwest, Texas, Canada; Central & Eastern Europe; France, Belgium & Iberia; Germany, Netherlands & Switzerland; Nordic & Baltic; UK & Ireland; Australia & New Zealand; East & Southeast Asia; Russia. |
-| `wcs_subregion_by` | text | How it was decided: `map` (2022-2026: the event's crowd, grouped with the events sharing its dancers), `vote` (other years: where this edition's dancers competed in the two years before it), `previous_edition` (held in the same place as the edition before, and the vote wasn't clear), `place` or `series` (no vote to go on). |
+| `row_info` | text | JSON notes on how dates, names, locations and the sub-region were settled, e.g. a corrected WSDC date or a city taken from another edition. `row_info.subregion.source` says how `subregion` was decided: `map` (2022-2026: the event's crowd, grouped with the events sharing its dancers), `vote` (other years: where this edition's dancers competed in the two years before it), `previous_edition` (held in the same place as the edition before, and the vote wasn't clear), `place` or `series` (no vote to go on). |
+| `region` | text | The WCS region the edition belongs to: North America, Europe, Asia-Pacific or Russia. Blank for events outside WSDC. |
+| `subregion` | text | Its sub-region: US West, US Northeast, US Southeast, US Midwest, Texas, Canada; Central & Eastern Europe; France, Belgium & Iberia; Germany, Netherlands & Switzerland; Nordic & Baltic; UK & Ireland; Australia & New Zealand; East & Southeast Asia; Russia. How it was decided: `row_info.subregion.source`. |
 
 ## Things to know
 

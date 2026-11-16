@@ -286,7 +286,7 @@ DATASETS = {
         "start_date": DATE, "end_date": DATE,
         "date_source": STR,           # wsdc_backup | scraped_page | wsdc_month
         "date_precision": STR,        # day | month (start_date is then the 1st, end_date blank)
-        "city": STR, "region": STR, "country": STR,  # region: state/province; US states as 2-letter codes
+        "city": STR, "state_province": STR, "country": STR,  # US states as 2-letter codes
         "latitude": FLOAT, "longitude": FLOAT,
         "coordinates_source": STR,    # wsdc_backup (checked against geonames) | geonames; blank if none
         "coordinates_precision": STR, # venue (WSDC's point for the edition's own venue) | city; blank if none
@@ -560,8 +560,8 @@ DATASETS.update({
 # ---- 05_model_input: the tables people use ([219]) -- 05_model_input/model_input.py
 DATASETS.update({
     "event_editions": ("05_model_input", "analytical", dict(DATASETS["primary_event_editions"][2], **{
-        "wcs_region": STR, "wcs_subregion": STR,  # event_edition_regions (`region` is the state/province)
-        "wcs_subregion_by": STR})),   # event_edition_regions.assigned_by
+        # event_edition_regions: the WCS region and sub-region; how it was decided is in row_info.subregion.source
+        "region": STR, "subregion": STR})),
     "dancers": ("05_model_input", "analytical", dict(DATASETS["primary_dancers"][2], **{
         "home_region": STR, "home_subregion": STR})),  # dancer_regions
     "results": ("05_model_input", "analytical", dict(DATASETS["primary_results"][2], **{

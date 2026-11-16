@@ -693,8 +693,14 @@ def division_pill(name):
 ALIGN_STEPS = (0.02, 0.05, 0.10, 0.15)  # |relative| bin edges: neutral below 0.02, darkest at 0.15+
 
 
+def pts(rel):
+    """A relative alignment (a share, e.g. 0.049) in percentage points: "+4.9 pts", "−4.9 pts", "+0.0 pts"."""
+    v = round(100 * rel, 1)
+    return "%s%.1f pts" % ("−" if v < 0 else "+", abs(v))
+
+
 def alignment_chip(score, label=""):
-    """Agreement with the panel as "label .75 (+0.05)", shaded by the relative part: blue above the
+    """Agreement with the panel as "label 75% (+4.9 pts)", shaded by the relative part: blue above the
     other judges, orange below, grey about level ([210])."""
     from markupsafe import Markup, escape
     if not score:
@@ -702,12 +708,10 @@ def alignment_chip(score, label=""):
     raw, rel = score["raw"], score["rel"]
     step = sum(abs(rel) >= s for s in ALIGN_STEPS)
     cls = "al-0" if step == 0 else ("al-p%d" if rel > 0 else "al-n%d") % step
-    raw_s = "%.2f" % raw
-    raw_s = raw_s[1:] if raw_s.startswith("0") else raw_s
-    rel_s = ("+%.2f" % rel if rel >= 0 else "−%.2f" % -rel)
-    tip = ("Ordered %d of %d head-to-head pairs as the rest of the panel did (%.0f%%); the other judges "
-           "averaged %.0f%%, so %s%.0f points." % (score["agreed"], score["pairs"], 100 * raw, 100 * score["panel"],
-                                                    "+" if rel >= 0 else "−", abs(100 * rel)))
+    raw_s = "%.0f%%" % (100 * raw)
+    rel_s = pts(rel)
+    tip = ("Ordered %d of %d head-to-head pairs as the other judges' average did (%.1f%%); the other judges "
+           "averaged %.1f%%, so %s." % (score["agreed"], score["pairs"], 100 * raw, 100 * score["panel"], pts(rel)))
     return Markup('<span class="align %s" title="%s">%s%s <span class="align-rel">(%s)</span></span>') % (
         cls, tip, Markup('<b>%s</b> ' % escape(label)) if label else "", raw_s, rel_s)
 
@@ -978,7 +982,7 @@ document.querySelectorAll(".seg-btn").forEach(b => b.addEventListener("click", (
 <p class="meta">{{ judging_summary.events }} event{{ '' if judging_summary.events == 1 else 's' }}{% if judging_summary.timeframe %} &middot; {{ judging_summary.timeframe }}{% endif %}{% if judging_summary.chief %} &middot; chief judge at {{ judging_summary.chief }}{% endif %}{% if judging_summary.competitions %} &middot; marks on {{ judging_summary.competitions }} competition scoresheet{{ '' if judging_summary.competitions == 1 else 's' }}{% endif %}
   {% if judging_summary.alignment %}<br>Alignment with the panel {{ alignment_chip(judging_summary.alignment) }} over {{ judging_summary.scored_rounds }} round{{ '' if judging_summary.scored_rounds == 1 else 's' }}{% endif %}</p>
 {% set any_alignment = judging|selectattr('alignment')|list %}
-{% if any_alignment %}<p class="meta align-key">Alignment: the share of competitors this judge put in the same order as the rest of the panel: .50 is a coin toss, 1.00 complete agreement. The difference from the other judges in the same rounds is shown in brackets:
+{% if any_alignment %}<p class="meta align-key">Alignment: the share of pairs of competitors this judge put in the same order as the other judges' average: 50% is a coin toss, 100% complete agreement. In brackets, the difference from the other judges' own alignment in the same rounds, in percentage points (1 pt = 1 pair in 100):
   {{ alignment_chip({'raw': 0.80, 'rel': 0.10, 'panel': 0.70, 'pairs': 10, 'agreed': 8}, 'above') }}
   {{ alignment_chip({'raw': 0.70, 'rel': 0, 'panel': 0.70, 'pairs': 10, 'agreed': 7}, 'level') }}
   {{ alignment_chip({'raw': 0.60, 'rel': -0.10, 'panel': 0.70, 'pairs': 10, 'agreed': 6}, 'below') }}.
@@ -1675,9 +1679,8 @@ def competition():
                 GROUP BY 1""" % ", ".join("?" * len(divisions)), [eid, source, rnd["name"]] + list(divisions)).fetchall():
             sc = alignment_score(*sums)
             if sc:
-                rnd["judge_tips"][name] = "Alignment with the panel this round: %s (%s%.2f) -- ordered %d of %d pairs as the other judges did" % (
-                    ("%.2f" % sc["raw"]).lstrip("0") if sc["raw"] < 1 else "1.00", "+" if sc["rel"] >= 0 else "\u2212",
-                    abs(sc["rel"]), sc["agreed"], sc["pairs"])
+                rnd["judge_tips"][name] = "Alignment with the panel this round: %.0f%% (%s) -- ordered %d of %d pairs as the other judges did" % (
+                    100 * sc["raw"], pts(sc["rel"]), sc["agreed"], sc["pairs"])
     urls = {u for rnd in rounds for _, u in rnd["pages"]}
     url = next(iter(urls)) if len(urls) == 1 else None  # one page for every round: linked once, at the top
     flags = list(group["flags"]) if group else []

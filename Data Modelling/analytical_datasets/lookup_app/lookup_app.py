@@ -949,7 +949,7 @@ document.querySelectorAll(".seg-btn").forEach(b => b.addEventListener("click", (
     <td class="nowrap">{{ e.date if e._first else "" }}</td>
     <td class="wrapcol">{% if e._first %}<a href="{{ url_for('event', id=e.event_edition_id) }}">{{ e.event }}</a>{% endif %}</td>
     <td class="wrapcol">{{ flag_dot(e.flags, scratches=True) }}{{ comp_link(e) }}</td>
-    <td class="nowrap">{% if e.tier %}{{ tier_pill(e.tier) }} {% endif %}{{ division_pill(e.wsdc_division) }}</td><td>{{ role_tag(e.role, e.proam_side) }}</td>
+    <td class="nowrap">{{ division_pill(e.wsdc_division) }}{% if e.tier %} {{ tier_pill(e.tier) }}{% endif %}</td><td>{{ role_tag(e.role, e.proam_side) }}</td>
     <td class="rounds">{% for label, v in e.rounds %}<div><span class="muted">{{ label }}:</span> {{ v }}</div>{% endfor %}</td><td class="nowrap">{{ e.result }}</td>
     {% if any_pts %}<td class="num">{{ e.points if e.points is not none else "" }}</td>{% endif %}
     <td>{% if e.partner %}{{ dancer_link(e.partner[0], e.partner[1]) }}{% endif %}</td>
@@ -967,7 +967,7 @@ document.querySelectorAll(".seg-btn").forEach(b => b.addEventListener("click", (
   <tr>
     <td>{{ e.date }}</td>
     <td><a href="{{ url_for('event', id=e.event_edition_id) }}">{{ e.event }}</a></td>
-    <td class="wrapcol">{{ flag_dot(e.flags, scratches=True) }}{{ comp_link(e, e.first.identity) }}{% if e.tier %} {{ tier_pill(e.tier) }}{% endif %}{% if e.wsdc_division %} {{ division_pill(e.wsdc_division) }}{% endif %}</td>
+    <td class="wrapcol">{{ flag_dot(e.flags, scratches=True) }}{{ comp_link(e, e.first.identity) }}{% if e.wsdc_division %} {{ division_pill(e.wsdc_division) }}{% endif %}{% if e.tier %} {{ tier_pill(e.tier) }}{% endif %}</td>
     <td>{{ role_tag(e.role, e.proam_side) }}</td><td class="rounds">{% for label, v in e.rounds %}<div><span class="muted">{{ label }}:</span> {{ v }}</div>{% endfor %}</td><td class="nowrap">{{ e.result }}</td>
     <td>{{ e.first.competitor_name or "" }}</td>
     <td>{{ dancer_link(e.first.identity, identity_name(e.first.identity)) }}</td>
@@ -1235,17 +1235,29 @@ def tier_pill(tier):
         TIER_COLOUR.get(tier, "#8b93a7"), tier)
 
 
+def entrants_tiers(st):
+    """A competition's entrants with their tiers, for its own page: "18 leaders Tier 2, 24 followers Tier 3" where
+    the roles' tiers differ, "11 leaders and 11 followers Tier 2" where they agree, "12 couples Tier 1"."""
+    from markupsafe import Markup
+    lead, follow = st["lead_tier"], st["follow_tier"]
+    if not st["couples"] and st["lead"] is not None and st["follow"] is not None:
+        if lead and follow and lead != follow:
+            return Markup("%s leaders %s, %s followers %s") % (st["lead"], tier_pill(lead), st["follow"], tier_pill(follow))
+        return Markup("%s leaders and %s followers %s") % (st["lead"], st["follow"], tier_pill(lead or follow))
+    return Markup("%s %s") % (st["entrants"], tier_pill(lead or follow))
+
+
 def tier_cell(st):
     """A competition's tier: one pill where the roles agree (or for a couples contest), else leaders then followers
-    ("L Tier 2 / F Tier 3", in the role colours); "" without a tier."""
+    ("Tier 2 / Tier 3"); "" without a tier."""
     from markupsafe import Markup
     if not st:
         return ""
     lead, follow = st["lead_tier"], st["follow_tier"]
     if st["couples"] or lead == follow or not (lead and follow):
         return tier_pill(lead or follow)
-    return Markup('<span class="role-lead" title="leaders">L</span>&nbsp;%s <span class="muted">/</span> '
-                  '<span class="role-follow" title="followers">F</span>&nbsp;%s') % (tier_pill(lead), tier_pill(follow))
+    return Markup('<span title="leaders">%s</span> <span class="muted">/</span> <span title="followers">%s</span>') % (
+        tier_pill(lead), tier_pill(follow))
 
 
 def _pair(lead, follow, fmt="%s"):
@@ -1478,7 +1490,7 @@ EVENT_BODY = """
 </section>
 <table>
   <tr><th>Division</th><th>WSDC division</th><th>Rounds</th>
-      <th title="the tier WSDC scored it in; leaders (L) and followers (F) apart where they differ">Tier</th>
+      <th title="the tier WSDC scored it in; leaders / followers where they differ">Tier</th>
       <th class="num" title="couples in the final">Final</th><th>Source</th></tr>
   {% for c in comps %}
   <tr class="{{ 'stripe' if c._stripe else '' }}">
@@ -1706,8 +1718,8 @@ COMPETITION_BODY = """
     {% if source_url %}<a class="btn" href="{{ source_url }}" target="_blank" rel="noopener">Source page &#8599;</a>{% endif %}
   </div>
   {% if stats and (stats.entrants or stats.tier or stats.finals) %}<div class="profile-sub comp-facts">
-    {% if stats.entrants %}<span><span class="foot-l">{{ "WSDC's count" if stats.wsdc_count else "Entrants" }}</span>{% if stats.lead is not none and stats.follow is not none and stats.lead != stats.follow %}{{ stats.lead }} leaders, {{ stats.follow }} followers{% else %}{{ stats.entrants }}{% endif %}</span>{% endif %}
-    {% if stats.lead_tier or stats.follow_tier %}<span>{% if stats.couples or stats.lead_tier == stats.follow_tier or not (stats.lead_tier and stats.follow_tier) %}{{ tier_pill(stats.lead_tier or stats.follow_tier) }}{% else %}<span class="role-lead">L</span>&nbsp;{{ tier_pill(stats.lead_tier) }} <span class="role-follow">F</span>&nbsp;{{ tier_pill(stats.follow_tier) }}{% endif %}</span>{% endif %}
+    {% if stats.entrants %}<span><span class="foot-l">{{ "WSDC's count" if stats.wsdc_count else "Entrants" }}</span>{{ entrants_tiers(stats) }}</span>
+    {% elif stats.lead_tier or stats.follow_tier %}<span>{{ tier_cell(stats) }}</span>{% endif %}
     {% if stats.finals %}<span><span class="foot-l">Final</span>{{ stats.finals }} couples</span>{% endif %}
     {% if stats.points %}<span><span class="foot-l">Points</span>{{ stats.points }} awarded</span>{% endif %}
     {% if stats.rounds %}<span><span class="foot-l">{{ "Format (results form)" if stats.rounds_from_form else "Rounds" }}</span>{% for r in stats.rounds %}{{ " · " if not loop.first }}{% if r in not_scraped %}<span class="muted" title="held, by the event's WSDC results form, but not in our scraped results">{{ r }} (not scraped)</span>{% else %}{{ r }}{% endif %}{% endfor %}</span>{% endif %}
@@ -2401,7 +2413,7 @@ def render_page(title, body_template=None, body=None, **ctx):
                                       role_class=role_class, identity_name=identity_name, unresolved=unresolved,
                                       division_pill=division_pill, flag_dot=flag_dot, event_flags=EVENT_FLAGS,
                                       judge_link=judge_link, alignment_chip=alignment_chip, tier_pill=tier_pill,
-                                      tier_cell=tier_cell, **ctx)
+                                      tier_cell=tier_cell, entrants_tiers=entrants_tiers, **ctx)
     return render_template_string(LAYOUT, title=title, body=body)
 
 

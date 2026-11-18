@@ -1490,8 +1490,7 @@ EVENT_BODY = """
 </section>
 <table>
   <tr><th>Division</th><th>WSDC division</th><th>Rounds</th>
-      <th title="the tier WSDC scored it in; leaders / followers where they differ">Tier</th>
-      <th class="num" title="couples in the final">Final</th><th>Source</th></tr>
+      <th title="the tier WSDC scored it in; leaders / followers where they differ">Tier</th><th>Source</th></tr>
   {% for c in comps %}
   <tr class="{{ 'stripe' if c._stripe else '' }}">
     <td>{% if c.no_results %}{{ c.division }}{% else %}<a href="{{ url_for('competition', event=ev.id, source=c.source, division=c.divisions) }}"
@@ -1499,7 +1498,6 @@ EVENT_BODY = """
     <td>{{ c.wsdc_division or "" }}</td><td>{{ c.rounds|join(", ") }}</td>
     {% set st = c.stats %}
     <td class="nowrap">{{ tier_cell(st) }}</td>
-    <td class="num">{{ st.finals if st and st.finals else "" }}</td>
     <td><div class="src">{% if c.no_results %}<span class="muted" title="WSDC records this division, but no results for it are in the data">WSDC count only</span>{% else %}<span class="muted">{{ c.source }}</span>{% if c.source_url %}<a class="btn btn-sm" href="{{ c.source_url }}" target="_blank" rel="noopener">Source page &#8599;</a>{% endif %}{% endif %}</div></td>
   </tr>
   {% endfor %}

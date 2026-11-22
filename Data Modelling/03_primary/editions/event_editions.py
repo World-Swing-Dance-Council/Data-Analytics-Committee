@@ -97,8 +97,27 @@ US_STATE_BOXES = {
     "WV": (37.2, 40.7, -82.7, -77.7), "WI": (42.4, 47.1, -92.9, -86.2), "WY": (40.9, 45.1, -111.1, -104.0)}
 
 
+# Canadian provinces, the same way ("Richmond, BC" is the Vancouver one, not Ontario's or Quebec's)
+CA_PROVINCE_BOXES = {
+    "BC": (48.2, 60.1, -139.1, -114.0), "AB": (49.0, 60.1, -120.1, -110.0), "SK": (49.0, 60.1, -110.0, -101.3),
+    "MB": (49.0, 60.1, -102.1, -88.9), "ON": (41.6, 56.9, -95.2, -74.3), "QC": (44.9, 62.6, -79.8, -57.1),
+    "NB": (44.5, 48.1, -69.1, -63.7), "NS": (43.4, 47.1, -66.4, -59.6), "PE": (45.9, 47.1, -64.5, -61.9),
+    "NL": (46.6, 60.4, -67.8, -52.6)}
+CA_PROVINCES = {
+    "british columbia": "BC", "alberta": "AB", "saskatchewan": "SK", "manitoba": "MB", "ontario": "ON",
+    "quebec": "QC", "québec": "QC", "new brunswick": "NB", "nova scotia": "NS", "prince edward island": "PE",
+    "newfoundland and labrador": "NL", "newfoundland": "NL"}
+STATE_BOXES = {**US_STATE_BOXES, **CA_PROVINCE_BOXES}
+
+
+def ca_province(text):
+    """A Canadian province's 2-letter code from a code or name ("BC", "Ontario"), else None."""
+    t = (text or "").strip().strip(".,").strip()
+    return t.upper() if t.upper() in CA_PROVINCE_BOXES else CA_PROVINCES.get(t.lower())
+
+
 def in_state(point, state):
-    box = US_STATE_BOXES.get(state)
+    box = STATE_BOXES.get(state)
     return box is None or (box[0] - 0.1 <= point[0] <= box[1] + 0.1 and box[2] - 0.1 <= point[1] <= box[3] + 0.1)
 
 
@@ -215,6 +234,8 @@ def parse_location_text(text, known_countries):
     last = clean_country(parts[-1])
     if us_state(parts[-1]):
         return parts[0], us_state(parts[-1]), "United States"
+    if ca_province(parts[-1]):  # "Richmond, BC", "Edmonton, ON"
+        return parts[0], parts[-1].strip(), "Canada"
     country = last if last in known_countries else None
     region = clean_region(parts[-2], country, parts[0]) if len(parts) > 2 else None
     return parts[0], region, country
@@ -643,7 +664,15 @@ def main():
         location_raw = (reg or {}).get("event_location") or (primary or {}).get("location") or None
         city = region = country = lat = lon = None
         location_source = None
-        bk_city = re.sub(r"^\d{4,6}\s*", "", ((primary or {}).get("city") or "").strip())  # "91495 Gräsmyr", "34280"
+        bk_city = re.sub(r"^\d{4,6}\s*", "", ((primary or {}).get("city") or "").strip()).strip(" ,")  # "91495 Gräsmyr", "34280"
+        if "?" in bk_city and location_raw:
+            # a letter lost to the backup's encoding ("Mos?ow"): the registry's city, if it fits
+            reg_city = parse_location_text(location_raw, known_countries)[0] or ""
+            if re.fullmatch("".join("." if ch == "?" else re.escape(ch) for ch in fold(bk_city)), fold(reg_city)):
+                info["location"] = {"city": "backup had %r" % bk_city}
+                bk_city = reg_city
+                if "?" in (primary["state"] or ""):
+                    primary = dict(primary, state=None)  # garbled the same way: unusable
         if bk_city:
             city = bk_city
             country = clean_country(primary["country"])
@@ -654,7 +683,7 @@ def main():
                 for text in (primary["location"], location_raw):
                     other = parse_location_text(text, known_countries)[2]
                     if other and other != "United States":
-                        info["location"] = {"country": "backup said United States; %r says %s" % (text, other)}
+                        info.setdefault("location", {})["country"] = ("backup said United States; %r says %s" % (text, other))
                         country = other
                         break
             lat, lon = primary["latitude"], primary["longitude"]
@@ -844,11 +873,17 @@ def main():
                 c in COUNTRY_NAMES and c != fold(r["country"])):
             return []  # "Michigan, MI" names a state, "Sweden" a country -- not a city to place
         country = GEONAMES_COUNTRY.get(r["country"], r["country"])
-        state = r["state_province"] if r["country"] == "United States" and r["state_province"] in US_STATE_BOXES else None
+        state = (r["state_province"] if r["country"] == "United States" and r["state_province"] in US_STATE_BOXES
+                 else ca_province(r["state_province"]) if r["country"] == "Canada" else None)
         for n in lookup_names(r["city"]):
             cands = geonames.get((n, country), [])
             if state_only and state:
-                cands = [c for c in cands if in_state(c, state)]
+                inside = [c for c in cands if in_state(c, state)]
+                if not inside and r["country"] == "Canada" and cands and all(km(cands[0], c) <= COORD_KM for c in cands):
+                    # Canada's only place of that name: the province is mislabelled ("Edmonton, ON"). Not
+                    # for the US, where geonames often lacks the town in the named state (West Chester, OH)
+                    inside = cands
+                cands = inside
             if cands:
                 return cands
         if state_only and state:
@@ -856,7 +891,36 @@ def main():
             close = difflib.get_close_matches(fold(re.sub(r"\(.*?\)", " ", r["city"])), names, n=1, cutoff=0.88)
             if close:
                 return [pt for n, pt in us_names[state] if n == close[0]]
+        if state in US_STATE_BOXES:
+            # a name geonames only has inside a longer one in the state ("Lake Tahoe": South Lake Tahoe)
+            base = fold(re.sub(r"\(.*?\)", " ", r["city"])).strip()
+            if len(base) >= 6:
+                inner = [pt for n, pt in us_names[state] if re.search(r"(^| )%s( |$)" % re.escape(base), n) and n != base]
+                if inner and all(km(inner[0], c) <= COORD_KM for c in inner):
+                    return inner
         return []
+
+    def other_places(r, fill=True):
+        """Other places the edition names, for a city geonames lacks (Sinchon, Volna, West Chester, OH):
+        the venue address's parts without numbers ("Taman"); and, to fill a gap only (fill), the region
+        when it isn't a US state or Canadian province ("Seoul") and the registry's city for the event
+        when it's in the same state or region ("Cincinnati, Ohio" for West Chester, OH) -- the registry
+        gives the event's current place, so only when it's nearby."""
+        out = []
+        for part in (r["venue_address"] or "").split(","):
+            part = part.strip()
+            if part and not re.search(r"\d", part):
+                out.append(dict(r, city=part))
+        if fill and r["state_province"] and not (r["country"] == "United States" and r["state_province"] in US_CODES) \
+                and not (r["country"] == "Canada" and ca_province(r["state_province"])):
+            out.append(dict(r, city=r["state_province"], state_province=None))
+        if r["location_raw"]:
+            c, reg, ctry = parse_location_text(r["location_raw"], known_countries)
+            same_region = reg and r["state_province"] and (
+                reg == r["state_province"] or ca_province(reg) and ca_province(reg) == ca_province(r["state_province"]))
+            if fill and c and ctry == r["country"] and same_region and fold(c) != fold(r["city"]):
+                out.append(dict(r, city=c))
+        return [o for o in out if candidates(o, state_only=True)]
 
     # a point is believed when it's near a same-name city, or near another believed edition of the same
     # event (a neighbourhood geonames lacks or files elsewhere: Auburndale, MA; "Oakbrook")
@@ -869,6 +933,7 @@ def main():
             near_city.add(i)
             series_ok[r["event_series_id"]].append((r["latitude"], r["longitude"]))
     n_dropped = 0
+    backup_pt = {id(r): (r["latitude"], r["longitude"]) for r in rows}  # before any are dropped
     for i, r in enumerate(rows):
         if r["latitude"] is None or i in near_city:
             continue
@@ -876,16 +941,37 @@ def main():
         others = series_ok.get(r["event_series_id"], [])
         if others and min(km(pt, o) for o in others) <= COORD_KM:
             continue  # the event's usual venue
-        if not candidates(r):
-            # can't check the city ("Mos?ow", "Washinton DC"): wrong only when far from the event's
-            # other believed editions (all 5 such points were: San Francisco for Moscow, Texas for DC)
-            if not others or min(km(pt, o) for o in others) <= SERIES_KM:
+        why = None
+        if candidates(r):
+            why = "not near any %s, %s" % (r["city"], r["country"])
+        else:
+            # can't check the city: check it against the other places the edition names (Mountain Magic
+            # 2024's "Lake Tahoe" point sat 70 km from South Lake Tahoe, near Fernley)
+            # only the venue address tests a point: a region can share its capital's name (Salzburg), and
+            # the registry's city is the event's current one
+            alts = other_places(r, fill=False)
+            alt_pts = [c for o in alts for c in candidates(o, state_only=True)]
+            same_pt = [o for o in rows if o is not r and o["event_series_id"] == r["event_series_id"]
+                       and backup_pt[id(o)] == pt
+                       and difflib.SequenceMatcher(None, fold(o["city"]), fold(r["city"])).ratio() < 0.8]
+            if alt_pts:
+                if min(km(pt, c) for c in alt_pts) <= COORD_KM:
+                    continue
+                why = "%d km from %s (city not in geonames)" % (min(km(pt, c) for c in alt_pts),
+                                                              " / ".join(o["city"] for o in alts))
+            elif same_pt:
+                # WSDC copied one point onto editions in different places (Sea Dance Fest 2023
+                # Vityazevo and 2024 Volna, both near Nalchik): it can't be both
+                why = "the same point as %s, in %s (city not in geonames)" % (
+                    same_pt[0]["event_edition_id"], same_pt[0]["city"])
+            elif not others or min(km(pt, o) for o in others) <= SERIES_KM:
+                # wrong only when far from the event's other believed editions (all 5 such points
+                # were: San Francisco for Moscow, Texas for DC)
                 continue
+            else:
+                why = "%d km from the event's other editions (city not in geonames)" % min(km(pt, o) for o in others)
         info = json.loads(r["row_info"]) if r["row_info"] else {}
-        info.setdefault("location", {})["backup_coordinates"] = (
-            "%.4f, %.4f: not near any %s, %s" % (pt[0], pt[1], r["city"], r["country"]) if candidates(r) else
-            "%.4f, %.4f: %d km from the event's other editions (city not in geonames)"
-            % (pt[0], pt[1], min(km(pt, o) for o in others)))
+        info.setdefault("location", {})["backup_coordinates"] = "%.4f, %.4f: %s" % (pt[0], pt[1], why)
         review.append({"check": "backup_coordinates_wrong", "event_edition_id": r["event_edition_id"],
                        "event_edition_name": r["event_edition_name"], "start_date": r["start_date"],
                        "detail": info["location"]["backup_coordinates"]})
@@ -961,6 +1047,35 @@ def main():
             filled["several cities, none chosen"] += 1
         elif r["city"]:
             filled["city not in geonames"] += 1
+    # a city geonames lacks: another edition of the event in the same city that has a point (Americano
+    # Dance Camp 2021 in "Togliatty", as 2017-19), else the other places the edition names, through
+    # geonames (Sinchon -> Seoul; West Chester, OH -> Cincinnati)
+    for r in rows:
+        if r["latitude"] is not None or not r["city"] or candidates(r, state_only=True):
+            continue
+        same = [o for o in rows if o["event_series_id"] == r["event_series_id"] and o["latitude"] is not None
+                and fold(o["city"]) == fold(r["city"]) and o["start_date"] and r["start_date"]]
+        info = json.loads(r["row_info"]) if r["row_info"] else {}
+        if same:
+            o = min(same, key=lambda o: (abs((o["start_date"] - r["start_date"]).days), o["start_date"]))
+            r["latitude"], r["longitude"], r["coordinates_source"] = o["latitude"], o["longitude"], "other_edition"
+            info.setdefault("location", {})["coordinates_from"] = o["event_edition_id"]
+            filled["another edition in that city"] += 1
+        else:
+            for alt in other_places(r):
+                cands = candidates(alt, state_only=True)
+                pick = cands[0] if all(km(cands[0], c) <= COORD_KM for c in cands) else None
+                if pick is None and series_points.get(r["event_series_id"]):
+                    best = min(cands, key=lambda c: min(km(c, p) for p in series_points[r["event_series_id"]]))
+                    if min(km(best, p) for p in series_points[r["event_series_id"]]) <= SERIES_KM:
+                        pick = best
+                if pick:
+                    r["latitude"], r["longitude"], r["coordinates_source"] = pick[0], pick[1], "geonames"
+                    info.setdefault("location", {})["coordinates_from"] = "geonames: %s" % alt["city"]
+                    filled["another place the edition names"] += 1
+                    break
+        if r["latitude"] is not None:
+            r["row_info"] = json.dumps(info, sort_keys=True)
     print("  coordinates from geonames: " + ", ".join("%s %d" % kv for kv in filled.most_common()), flush=True)
 
     # venue-level points: the edition's own backup row, geocoded by WSDC from its venue address (The

@@ -6963,3 +6963,38 @@ day) by sub-region name, so reruns agree -- 4 dancers' homes had flipped between
 The lookup app shows them: a dancer's home sub-region and the sub-regions of the events they enter; an
 edition's and a series' sub-region; and a Region filter on the events list.
 
+
+**[222]** 2026-11-20 — **event_editions: 17 location fixes found against Denis Balakin's edition points (Todd's request).**
+Compared with Denis's `data/event_editions.csv` + `location_info.csv` (wsdc-data-pipeline `origin/main`,
+2026-11-19; read for the comparison only, as [194]). Of 2,711 shared editions, 2,505 were within 50 km,
+96 at 50-200 km, 77 over 200 km, and 33 had a point only on his side. Most large gaps are his: he gives
+every edition the event's current city (Korea Westival in Jeju, Best of the Best in Sydney, SwingCouver in
+Portland, UCWDC in Dallas), and "(near Reno)" puts Mountain Magic in Reno. Ours, fixed in
+`event_editions.py`:
+- **Canadian provinces:** "Richmond, BC", "Vancouver, BC", "Edmonton, ON" had no country, so no point (9).
+  A province code or name now means Canada, and a Canadian city is looked up inside its province (boxes
+  in the script). Where the province rules out Canada's only place of that name, the label is taken as
+  wrong (River City Dance Festival 2006-10 is Edmonton, AB). Not done for the US: geonames often lacks
+  the town in the named state, and West Chester, OH would land in Pennsylvania.
+- **Garbled city:** the backup's "Mos?ow" (Shooba Dooba Swing 2021-22) takes the registry's city when it
+  fits the pattern; the region garbled the same way is dropped (2).
+- **Cities geonames lacks:** another edition of the event in the same city lends its point
+  (`coordinates_source` `other_edition`: Americano Dance Camp 2021, "Togliatty"); else another place the
+  edition names, through geonames: the venue address's parts without numbers, the region (Korea Westival
+  2023, Sinchon -> Seoul) or the registry's city when it's in the same state (Swing Dance Mania 2025,
+  West Chester, OH -> Cincinnati) (3).
+- **Wrong backup points kept:** a US name geonames has only inside a longer one in the state now matches
+  it, so Mountain Magic 2024's "Lake Tahoe" point (near Fernley, NV, 70 km off) is dropped and replaced
+  by South Lake Tahoe. For a city geonames lacks, the point is tested against the venue address's place
+  names, and dropped when WSDC gave the same point to an edition of the event in a differently named
+  place (difflib ratio under 0.8): Sea Dance Fest 2023 (Vityazevo) and 2024 (Volna) shared one point near
+  Nalchik. 2024 refills from its address, Taman; 2023 stays blank (2, plus 2023).
+- **Trailing commas** in backup cities ("Seodaemun-gu,", "Domodedovo,", "King of Prussia,") (3).
+- **Tried and dropped:** testing a point against the region's name moved Bad Hofgastein 2027 to Salzburg
+  city, and against the registry's city moved San Diego Dance Festival's Irvine venue to San Diego. Both
+  are used only to fill a gap, never to reject a point.
+- **Result:** 20 editions change. Against Denis: 2,517 within 50 km, 19 with a point only on his side
+  (no city: "Michigan, MI", "Cape Cod", "Crimea", "Queensland", "Sweden": left blank, Todd asked for the 17 only). Regions
+  ([219]): 13 editions change, Calgary Dance Stampede 2007-10 and 2019-20 from US West to Canada and the
+  Edmonton editions newly placed; Portland Dance Festival 2006 and Sea to Sky 2007 now vote Canada (60%
+  and 67% of votes), as their crowds' other events are now placed.

@@ -51,7 +51,7 @@ in `results` has a row here. Join on `event_edition_id`.
 | `location_raw` | text | WSDC's location text, untouched. |
 | `latitude` / `longitude` | decimal | The edition's location. Blank for about 1% of WSDC editions (no usable city) and for events outside WSDC. |
 | `coordinates_precision` | text | `venue`: the point is the venue itself (WSDC geocodes the venue's address; mostly 2016 on). `city`: the city's point. |
-| `coordinates_source` | text | `wsdc_backup` (WSDC's point, checked against the city) or `geonames` (the city's point from a city list). |
+| `coordinates_source` | text | `wsdc_backup` (WSDC's point, checked against the city), `geonames` (the city's point from a city list) or `other_edition` (another edition of the event in the same city, where the city list lacks it). |
 | `venue_name` / `venue_address` / `venue_url` | text | The venue, as the organiser entered it (not standardised: "Brookstreet" and "Brookstreet hotel"). From about 2016; nearly complete from 2020. |
 | `venue_type` | text | `Hotel`, `Conference Center`, `Studio` or `Other` (from 2024). |
 | `accommodation_hotel` | text | Where dancers stay, where WSDC records it (from 2024); often the venue. |

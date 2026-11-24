@@ -121,6 +121,22 @@ One row per distinct event instance (native id = the numeric `eventId`).
 | `competitor_names` | list of text | Every distinct `competitors` value seen. |
 | `source_url` | text | The event's results page. |
 
+### dc_dancer_locations
+
+Each named dancer's home as danceconvention's results page gives it (`[228]`): every ranking entry carries the competitor's and partner's `CityAndState` and `Country`, as the dancer registered them. One row per event, name and location. Dancers who hid their name (`*******`) hid their location too and are left out; so are entries with no location. Personal data: keep it city level and out of shared outputs.
+
+| Column | Type | Description |
+|---|---|---|
+| `native_event_id` | text | danceconvention's own numeric event id. |
+| `event` | text | Event name, as in `dc_results`. |
+| `event_date` | date | As in `dc_results`. |
+| `name` | text | The dancer's name as the page prints it (before any scoresheet spelling). |
+| `city_state` | text | As registered, untidied: `"Moskva"`, `"Moscow, Moscow"`, `"San Antonio, TX"`. Blank when only a country is given. |
+| `country` | text | Two-letter country code as given (`"RU"`, `"US"`). |
+| `n_own_entries` | integer | The dancer's own ranking entries at the event (any round) that gave this location. |
+| `n_partner_entries` | integer | Entries listing them as someone's partner that gave it; can be stale or spelled differently, so the dancer's own entries win where they disagree. A name with two locations at one event has two rows: a partner entry's different spelling, or two people with one name. |
+| `source_url` | text | The event's results page. |
+
 ### dc_rejections
 
 | Column | Type | Description |

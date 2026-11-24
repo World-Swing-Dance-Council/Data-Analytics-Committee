@@ -102,6 +102,15 @@ DATASETS = {
         "place_range": STR,        # a final's tie as the scoresheet prints it ("5-6"; place is 5) ([151])
         "place_basis": STR}),      # a prelim/semi place ranked from the scoresheet: "sum" / "score" (vector norm) / "marks" ([164])
     "dc_event_editions": ("02_intermediate", "danceconvention", EDITIONS_BY_DATE),
+    # each named dancer's home as danceconvention's results page gives it (one row per event, name and
+    # location; hidden names left out) ([228]). Personal data: city level, kept out of shared outputs.
+    "dc_dancer_locations": ("02_intermediate", "danceconvention", {
+        "native_event_id": STR, "event": STR, "event_date": DATE, "name": STR,
+        "city_state": STR,  # as registered: "Moskva", "Moscow, Moscow", "Austin"
+        "country": STR,     # ISO 3166 alpha-2 as given ("RU", "US")
+        "n_own_entries": INT,      # the dancer's own ranking entries (any round) that gave this location
+        "n_partner_entries": INT,  # entries listing them as a partner that gave it (can be stale or misspelled)
+        "source_url": STR}),
     "dc_rejections": ("02_intermediate", "danceconvention", REJECTIONS),
 
     "sd_results": ("02_intermediate", "scoringdance", {

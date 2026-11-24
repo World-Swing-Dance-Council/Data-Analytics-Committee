@@ -7090,3 +7090,17 @@ Bug fixed (found in step 4 of New Event Impact.ipynb, as an 87% "retention"): fo
 across year folders (Swing Fiction's 2023 and 2024 forms share one name; also Detonation Dance, Show Me
 Showdown, Swingapalooza). Forms were looked up by name alone, so both editions got one file's list. Now
 the copy in the edition's year folder is read (else the nearest year's).
+
+**[228]** 2026-11-24 — **danceconvention's dancer home locations kept (`dc_dancer_locations`).**
+Todd asked to ingest them, aiming eventually for the dancer table. Every ranking entry on a
+danceconvention results page carries `competitorCityAndState` / `competitorCountry` (and the partner's),
+as the dancer registered: 238 events, 39,405 (event, name, location) rows, 9,907 names. `dc_clean.py`
+now writes them to their own table rather than widening `dc_results`, which is unchanged row for row.
+A dancer who hides their name hides their location too (`*******`, about 4,300 entries); hidden names
+are left out, including 16 that still showed a location, and entries giving no location are dropped.
+Text is kept as given ("Moskva", "Moscow, Moscow"). Next: 04 `dancer_reported_locations` (names to WSDC
+ids, cities tidied and placed, each dancer's latest home), then 05 `dancers.reported_home_*` beside the
+inferred `home_region`. Personal data: city level only, never filled in for a dancer who hid it, and
+kept out of shared exports and the lookup app until Todd decides. Coverage is mostly Russia,
+Asia-Pacific, Texas and parts of Europe; other scoring systems carry no hometown. (`dc_results.origin`
+is row provenance, not a hometown.)

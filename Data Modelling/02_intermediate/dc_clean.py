@@ -9,6 +9,8 @@ Reads every cached event under "01_raw/danceconvention"
                          -- same idea as wsdc_event_editions.csv, one level
                          up: this is "every time this event ran," per this
                          platform.
+  dc_dancer_locations    each named dancer's home city and country as the
+                         page gives them (DECISIONS.md [228])
 
 No judge marks are extracted here -- this page never carries them (only a
 separate per-round PDF scoresheet does, on a different endpoint), so
@@ -838,6 +840,41 @@ def process_contest(event_name, event_date, url, contest, rows_out, rej):
                 }, round_idx, ROLE_WORD[role], name, extras))
 
 
+def dancer_locations(native_id, event_name, event_date, url, results, out):
+    """Each named dancer's home as the event's results page gives it: every ranking
+    entry carries `competitorCityAndState` / `competitorCountry` (and the partner's),
+    as the dancer registered it. One row per event, name and location, counting the
+    entries that gave it: the dancer's own (`n_own_entries`) and those where they
+    were listed as someone's partner (`n_partner_entries`), so a disagreement can be
+    settled in the dancer's favour. A dancer who hid their name hid their location
+    too (`*******`): hidden names are left out, along with the few that still show
+    a location, and so are entries that give no location. Text is kept as given
+    ("Moskva", "Moscow, Moscow"); tidying it is downstream's job."""
+    seen = {}
+    for contest in results:
+        for rnd in contest.get("rounds") or []:
+            for rk in rnd.get("rankings") or []:
+                for who in ("competitor", "partner"):
+                    name = str(rk.get(who + "Name") or "").strip()
+                    if not name or is_redacted(name):
+                        continue
+                    city = html.unescape(str(rk.get(who + "CityAndState") or "")).strip()
+                    country = str(rk.get(who + "Country") or "").strip().upper()
+                    if is_redacted(city):
+                        city = ""
+                    if is_redacted(country):
+                        country = ""
+                    if not city and not country:
+                        continue  # nothing given (mostly a partner entry the page leaves bare)
+                    counts = seen.setdefault((name, city, country), {"competitor": 0, "partner": 0})
+                    counts[who] += 1
+    for (name, city, country), n in seen.items():
+        out.append({"native_event_id": native_id, "event": event_name, "event_date": event_date,
+                    "name": name, "city_state": city or None, "country": country or None,
+                    "n_own_entries": n["competitor"], "n_partner_entries": n["partner"],
+                    "source_url": url})
+
+
 # builds one contest's rows: dc_clean_sheets.py's scoresheet-first builder, which reads
 # the page through process_contest() above and then rebuilds each round from its
 # sheet (DECISIONS.md [149]); process_contest() alone is the page-first build
@@ -851,6 +888,7 @@ def main():
     print("cache files: %d" % len(files))
 
     rows_out = []
+    locations_out = []  # dc_dancer_locations: each dancer's home as the results page gives it
     rej = Counter()
     events_no_date = 0
     SHEETS.update(load_sheets())
@@ -874,6 +912,8 @@ def main():
             rej[(event_name, "-", "no results payload on page", url)] += 1
             continue
 
+        m = re.search(r"/eventpage/(\d+)/", url)
+        dancer_locations(m.group(1) if m else url, event_name, event_date, url, results, locations_out)
         latinize_sheets(results)
         for contest in results:
             (CONTEST_BUILDER or process_contest)(event_name, event_date, url, contest, rows_out, rej)
@@ -888,6 +928,8 @@ def main():
         for k in ("bib", "sheet_competitors", "page_place", "page_callback", "place_range"):
             r.setdefault(k, None)
     catalog.save("dc_results", rows_out)
+    catalog.save("dc_dancer_locations", locations_out)
+    print("dancer locations: %d (event, name, place) rows" % len(locations_out), flush=True)
     print("competitors added from round scoresheets: %d" % sum(ADDED.values()), flush=True)
     print("hidden prelim names filled from sheets: %d" % sum(FILLED.values()), flush=True)
     print("dancers given NO marks (left off a no-votes sheet): %d" % sum(ZEROED.values()), flush=True)

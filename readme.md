@@ -151,6 +151,10 @@ disambiguation within it.
 - Prelim/semi places are ranked from the scoresheet's own score -- its
   printed Sum, else the judges' marks totalled -- callbacks included
   ([164]); see **Rank conventions**. A final's place is the scoresheet's.
+- The page also gives each dancer's home city and country, as they
+  registered; `dc_clean.py` keeps them in `dc_dancer_locations` ([228]).
+  The only scoring system that does. Personal data: city level, kept out
+  of shared outputs.
 
 ### scoring.dance
 - Discovery: a rolling `/recent` listing; discovered ids are unioned into

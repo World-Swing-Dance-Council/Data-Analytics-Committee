@@ -348,7 +348,8 @@ def load_inputs(con):
                 "location VARCHAR, city VARCHAR, state VARCHAR, country VARCHAR, latitude DOUBLE, longitude DOUBLE, "
                 "url VARCHAR, hotel VARCHAR, address VARCHAR, hotel_url VARCHAR, hotel_type VARCHAR, "
                 "sleeping_hotel_name VARCHAR, event_type VARCHAR, event_status VARCHAR, cancelled_covid INTEGER, "
-                "updated_at TIMESTAMP)"):
+                "updated_at TIMESTAMP)",
+                "events (id INTEGER, created_at TIMESTAMP)"):
             con.execute("CREATE TABLE bk." + ddl)
     for name in ("wsdc_placements", "wsdc_event_editions", "merged_results"):
         con.execute("CREATE VIEW %s AS SELECT * FROM read_parquet('%s')" % (name, catalog.path(name).replace("'", "''")))
@@ -1152,6 +1153,18 @@ def main():
             latest[r["event_series_id"]] = r["event_edition_name"]
     for r in rows:
         r["event_series_name"] = latest.get(r["event_series_id"], r["event_edition_name"])
+
+    # series created: the day WSDC first entered the series -- the earliest events.created_at across
+    # its WSDC ids (event_series.csv folds renames and duplicate ids into one series). A new event's
+    # record is made once its organiser sends the details, months after WSDC approves it; the 162 series
+    # dated 2010-11-24 were loaded when the database was built. Blank without the backup ([223]).
+    created = {}
+    for event_id, day in con.execute("SELECT id::VARCHAR, created_at::DATE FROM bk.events "
+                                     "WHERE created_at IS NOT NULL").fetchall():
+        series_id = series_of.get(event_id, event_id)
+        created[series_id] = min(day, created.get(series_id, day))
+    for r in rows:
+        r["series_created_at"] = created.get(r["event_series_id"]) if r["wsdc_event_id"] else None
 
     rows.sort(key=lambda r: (r["start_date"] or datetime.date.max, r["event_edition_id"]))
     catalog.save("primary_event_editions", rows)

@@ -58,7 +58,7 @@ import json
 import os
 import re
 import sys
-from collections import Counter, OrderedDict
+from collections import Counter, OrderedDict, defaultdict
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))  # the repo root: config.py
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))  # Data Modelling: catalog.py
@@ -163,6 +163,27 @@ def combine(scrape, backup):
         if str(r["wscid"]) not in hidden:
             count_s[edition(r)] += 1
     from_scrape = {k for k, n in count_s.items() if n > count_b.get(k, 0)}
+    # An edition WSDC has refiled under another event id (the 2019 Russian Open, 170 -> 416, and the 2018
+    # Paris Westie Fest, 272 -> 307, in the 2026-11-19 backup): registry pages cached before the move still
+    # carry the old id. A scrape edition the backup lacks whose dancers' results the backup has that month
+    # under other ids is the old copy -- skipped, or the results would be doubled ([224]).
+    def result(r):
+        return str(r["wscid"]), r["role"], r["division_abbr"], r["points"], str(r["result"])
+    bk_month = defaultdict(set)
+    for r in backup["wsdc_placements"]:
+        k = edition(r)
+        bk_month[k[1]].add(result(r))
+    moved = set()
+    for k in from_scrape:
+        if count_b.get(k):
+            continue
+        rows = [result(r) for r in scrape["wsdc_placements"] if edition(r) == k and str(r["wscid"]) not in hidden]
+        if rows and sum(x in bk_month.get(k[1], ()) for x in rows) >= 0.8 * len(rows):
+            moved.add(k)
+    if moved:
+        print("  skipped %d scraped editions WSDC has since refiled under another id: %s"
+              % (len(moved), ", ".join("%s %s" % k for k in sorted(moved))), flush=True)
+    from_scrape -= moved
     placements = [dict(r, record_source="backup") for r in backup["wsdc_placements"] if edition(r) not in from_scrape]
     placements += [dict(r, record_source="scrape", wscid=str(r["wscid"]), event_id=str(r["event_id"]))
                    for r in scrape["wsdc_placements"]

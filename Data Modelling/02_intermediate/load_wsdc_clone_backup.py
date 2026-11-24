@@ -32,6 +32,7 @@ import re
 import sys
 
 import duckdb
+import pandas as pd
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 import config  # noqa: E402
@@ -222,10 +223,20 @@ def main():
         rows = buffers[key]
         if not rows:
             return
-        placeholders = ", ".join(["?"] * len(col_tuple))
         col_list = ", ".join('"%s"' % c for c in col_tuple)
-        con.executemany(
-            'INSERT INTO "%s" (%s) VALUES (%s)' % (table, col_list, placeholders), rows)
+        # one INSERT ... SELECT per batch: DuckDB's executemany plans every row as its own statement,
+        # which took over an hour for the dump's 410k rows (2026-11-22). Values go in as text (or
+        # bytes) and DuckDB casts each column to its declared type on insert.
+        batch = pd.DataFrame([[v if v is None or isinstance(v, bytes) else str(v) for v in r] for r in rows],
+                             columns=["c%d" % i for i in range(len(col_tuple))], dtype=object)
+        try:
+            con.register("batch", batch)
+            con.execute('INSERT INTO "%s" (%s) SELECT * FROM batch' % (table, col_list))
+        except duckdb.Error:  # a column mixing text and bytes: the slow way
+            placeholders = ", ".join(["?"] * len(col_tuple))
+            con.executemany('INSERT INTO "%s" (%s) VALUES (%s)' % (table, col_list, placeholders), rows)
+        finally:
+            con.unregister("batch")
         inserted[table] = inserted.get(table, 0) + len(rows)
         buffers[key] = []
 

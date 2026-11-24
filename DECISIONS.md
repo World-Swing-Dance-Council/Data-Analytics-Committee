@@ -6998,3 +6998,35 @@ Portland, UCWDC in Dallas), and "(near Reno)" puts Mountain Magic in Reno. Ours,
   ([219]): 13 editions change, Calgary Dance Stampede 2007-10 and 2019-20 from US West to Canada and the
   Edmonton editions newly placed; Portland Dance Festival 2006 and Sea to Sky 2007 now vote Canada (60%
   and 67% of votes), as their crowds' other events are now placed.
+
+**[223]** 2026-11-24 — **event_editions: `series_created_at`, the day WSDC first entered the event (Todd's request).**
+For counting new events by month (WSDC is said to have stopped approving new events on 10 June 2026).
+The earliest backup `events.created_at` across the series' WSDC ids, so a rename filed under a new id
+(Cologne Connection Swing 406 -> Cologne Calling WCS 410) counts once when `event_series.csv` folds it.
+WSDC approves a new event by email; the `events` row is made when the organiser sends the details
+(name, dates, venue), months later and by a varying lag (the January 2026 batch was entered before any
+details came). All 162 rows dated 2010-11-24 are the database's first load: count new events from 2011.
+No events row is dated 2022, so 2022's new events likely sit in 2023. Blank for events outside WSDC and
+without the backup (scrape-only runs).
+Checking it found two `event_series.csv` rows (from wsdc-data-pipeline's MERGE_EVENT_ID_MAP) whose ids
+WSDC has since given to new events: 412 -> 374 folded Swing In Paris (2027) into BaroqueSwing (dropped),
+and 406 -> 197 put Cologne Connection Swing under 5280 Westival (now 406 -> 410, its rename Cologne
+Calling WCS). 409 -> 342 is right and stays: Global Grand Prix ran in Toulouse under 342, then moved to
+Paris under 409 in 2026. The map's other ids (420 up) aren't WSDC ids in the backup and change nothing.
+Also added 416 -> 170: WSDC's unnamed August 2026 record now holds the 2019 Russian Open edition (moved
+from 170 on 19 Nov), so the series is one. Its 4 placements that looked doubled were our own mix of the
+old backup and newer registry pages, not WSDC's -- see [224].
+
+**[224]** 2026-11-24 — **WSDC refiled editions: the scrape's stale copies skipped; Paris Westie Fest joins Paris Swing Classic; readme run order fixed.**
+The 2026-11-19 backup refiles two editions under another event id: the 2019 Russian Open (170 -> 416,
+the unnamed August 2026 record) and the January 2018 Paris Westie Fest (272 -> Paris Swing Classic, 307).
+Registry pages cached before the move still show the old id, so 4 dancers re-scraped on 22 Nov had the
+Russian Open under both ids (WSDC's own page shows it once). `wsdc_clean.combine()` now skips a scraped
+edition the backup lacks when >= 80% of its results (dancer, role, division, points, place) are in the
+backup that month under another id. Edition ids follow WSDC: `wsdc:416:March 2019`, `wsdc:307:January 2018`
+(the old ids go to `id_history`). Todd: Paris Westie Fest and Paris Swing Classic are one series --
+which `event_series.csv` already had (307 -> 272), so nothing to add.
+The cause was the readme's run commands: `wsdc_clean.py` ran with the registry scrape, before
+`load_wsdc_clone_backup.py` loaded the new backup. It now runs after it. The same block ran
+`calculated_fields.py` before `event_editions.py`, which fails when new editions arrive; now
+event_editions -> calculated_fields -> competitions (competitions reads primary_results).

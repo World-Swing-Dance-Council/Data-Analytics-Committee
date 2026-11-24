@@ -39,6 +39,7 @@ in `results` has a row here. Join on `event_edition_id`.
 | `wsdc_event_id` | text | WSDC's id for the event, the same across years. Blank for events outside WSDC. |
 | `event_series_id` | text | One id for an event across WSDC's old and duplicate ids (Swingtime in the Rockies, id 66, and SwingTime Denver, id 47, are series `47`). Usually equal to `wsdc_event_id`. For events outside WSDC, the edition's own id. |
 | `event_series_name` | text | The series' name at its latest edition -- the same on every edition of the series. |
+| `series_created_at` | date | The day WSDC first entered the event in its database -- the same on every edition of the series. A new event appears once its organiser sends the details (name, dates, venue), usually a few months after WSDC approves it. Use it to count new events by month. 24 Nov 2010 means the event already existed when the database was built, so count from 2011. Blank for events outside WSDC. |
 | `event_edition_name` | text | The edition's own name that year (River City Swing to 2023, Jax Westie Fest from 2024). WSDC's name, without status notes like "(Unconfirmed)"; for events outside WSDC, the results page's. |
 | `wsdc_event_name` | text | WSDC's name for the edition, exactly as WSDC has it. |
 | `wsdc_competitionevent_ids` / `source_event_ids` | list | The edition's records in WSDC's database, and the results pages we scraped for it (`<platform>:<id>`). |

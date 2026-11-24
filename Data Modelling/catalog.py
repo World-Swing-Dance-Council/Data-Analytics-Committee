@@ -282,6 +282,7 @@ DATASETS = {
         "source_event_ids": LIST,     # scraped pages of this edition: "<source>:<native id>"
         "event_edition_name": STR,    # the edition's own name, status notes like "(Unconfirmed)" removed
         "event_series_name": STR,     # the series' name at its latest edition, the same on every edition
+        "series_created_at": DATE,    # the day WSDC first entered the series (backup events.created_at); [223]
         "wsdc_event_name": STR,       # WSDC's name for the edition, untouched
         "start_date": DATE, "end_date": DATE,
         "date_source": STR,           # wsdc_backup | scraped_page | wsdc_month

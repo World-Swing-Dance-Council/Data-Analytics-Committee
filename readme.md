@@ -379,7 +379,7 @@ py 01_raw/dc_scrape.py && py 01_raw/dc_scores_scrape.py inventory && py 01_raw/d
     && py 02_intermediate/dc_scores_clean.py && py 02_intermediate/dc_clean.py   # scoresheets: DECISIONS.md [121]
 py 01_raw/sd_scrape.py                  && py 02_intermediate/sd_clean.py
 py 01_raw/wdr_discover.py && py 01_raw/wdr_scrape.py && py 02_intermediate/wdr_clean.py
-py 01_raw/wsdc_scrape.py                && py 02_intermediate/wsdc_clean.py
+py 01_raw/wsdc_scrape.py                # cleaned by wsdc_clean.py below, once the backup is loaded
 ```
 
 The 2 external sources sync from the shared drive, then process:
@@ -387,6 +387,7 @@ The 2 external sources sync from the shared drive, then process:
 ```
 py 01_raw/fetch_wsdc_results_forms.py  && py 02_intermediate/extract_scoring_software.py
 py 01_raw/fetch_wsdc_mysql_backup.py   && py 02_intermediate/load_wsdc_clone_backup.py
+py 02_intermediate/wsdc_clean.py        # the registry scrape + the backup: after the backup loads ([224])
 ```
 
 Then, in order (each depends on the previous stage's output):
@@ -397,8 +398,8 @@ py 03_primary/crosswalks/dancer_identity.py
 py 03_primary/merge/normalize_sources.py
 py 03_primary/merge/merge_wsdc.py
 py 03_primary/crosswalks/judge_identity.py
-py 03_primary/merge/calculated_fields.py
 py 03_primary/editions/event_editions.py
+py 03_primary/merge/calculated_fields.py
 py 03_primary/editions/competitions.py
 py 03_primary/dancers/dancers.py
 py 04_feature/division_fields.py

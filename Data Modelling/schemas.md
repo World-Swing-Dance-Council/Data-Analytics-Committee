@@ -879,6 +879,29 @@ One row per WSDC event series (`event_series_id`). Series held in the map's wind
 
 One row per WSDC event edition: its own region and sub-region, so an event that moved is placed where it was each year. In order: `map` (in the map's window, a crowd-grouped series: the series' sub-region); `vote` (its entrants' entries at other series in the 24 months before it vote among the sub-regions -- each entrant's vote divided by the other series they went to, each sub-region's total by the square root of its share of all votes -- taken with 10+ voters and half the votes); `previous_edition` (its previous edition's, if held in the same place); `vote` again with 10+ voters and any share; `place`; `series`. Columns: `event_edition_id`, `event_series_id`, `start_date`, `place`, `region`, `subregion`, `assigned_by`, `vote_subregion` (the vote's winner, taken or not), `vote_share`, `voters`.
 
+### dancer_reported_locations
+
+Where dancers say they live (`[229]`): danceconvention's reported hometowns (`dc_dancer_locations`) matched to dancers and placed with GeoNames' populated places. One row per dancer, edition and place; every report is kept, so moves show. Personal data: city level, kept out of shared outputs.
+
+| Column | Type | Description |
+|---|---|---|
+| `identity` | text | The dancer, as in `results`: the identity the results give that name at the same event. |
+| `event_edition_id` | text | The edition the report comes from. |
+| `event_date` | date | Its date. |
+| `city` | text | GeoNames' name for the place (`"Moscow"` for "Moskva"); blank when only a state was given; the text as typed when it couldn't be placed. |
+| `state` | text | State, province or region (`"Texas"`, `"New South Wales"`). |
+| `country` | text | Two-letter country code: as given, except a list's unchosen first entry (Afghanistan) or no valid code. |
+| `latitude`, `longitude` | float | The place's point; blank when not placed or only a state. |
+| `geonames_id` | text | The GeoNames place. |
+| `place_method` | text | `region` (the place in the state the text names), `largest` (the most populous of that name in the country), `region_only`, `close` (a misspelt town of 20,000+), `country_fixed`, `unplaced`. |
+| `name_match` | text | `page` (the name's one identity at the event), `page_id` (one WSDC id; the rest unlinked rows of the same name), `page_close` (a very close spelling, e.g. a Cyrillic letter typed in a Latin name). |
+| `reported_city_state`, `reported_country` | text | As the dancer typed them. |
+| `n_own_entries`, `n_partner_entries` | integer | As in `dc_dancer_locations`. |
+
+### dancer_reported_locations_review
+
+Reports left out, and places worth a look: `issue` is `name: several dancers` (two WSDC ids, or an `ambiguous:` identity, carry the name at that event), `name: not in the event's results`, `place: not found`, or `place: country changed to XX`. Columns: `issue`, `event`, `event_date`, `name`, `city_state`, `country`, `candidates` (the identities).
+
 ### dancer_regions
 
 One row per dancer with an entry (`identity`). `home_region` / `home_subregion`: the sub-region of most of their entries in their latest two years of competing (ties: the most recent), from `event_edition_regions`; `home_share` (the share of those entries there), `recent_entries`; `career_home_region` / `career_home_subregion`: the same over all their years. Homes follow the editions' sub-regions -- where a dancer's events' crowds belong, usually but not always where the events are (SwingCouver's Vancouver editions vote US West).

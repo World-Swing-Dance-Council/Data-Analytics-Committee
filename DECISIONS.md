@@ -7104,3 +7104,20 @@ inferred `home_region`. Personal data: city level only, never filled in for a da
 kept out of shared exports and the lookup app until Todd decides. Coverage is mostly Russia,
 Asia-Pacific, Texas and parts of Europe; other scoring systems carry no hometown. (`dc_results.origin`
 is row provenance, not a hometown.)
+
+**[229]** 2026-11-24 — **Dancers' reported hometowns matched and placed (`dancer_reported_locations`).**
+Step 2 of [228]. Each name in `dc_dancer_locations` takes the identity the results give it at the same
+event: 38,926 reports for 9,641 dancers (99.6% of names; 81 left for review where two WSDC ids or an
+`ambiguous:` identity share the name, 61 not in the event's results). Places come from the GeoNames
+gazetteer (cities of 500+, CC BY 4.0), downloaded whole by `01_raw/fetch_geonames.py`: no per-place
+lookups, so nothing about a dancer leaves the machine. Its alternate names cover spellings and scripts
+("Moskva", "Москва"; 11 spellings of Moscow), the state named in the text picks between same-name
+places, else the largest; misspellings of towns of 20,000+ match closely ("San Fracisco"). 9,278
+dancers have a point; 393 reports give only a state, 609 can't be placed (villages under 500, counties,
+"South Korea") and keep their text. A country is changed only when it's Afghanistan (a list's first
+entry, left unchosen: "Wellington, AF") or not a code. Found and not done: changing other countries
+to fit the city. "Riga" under nine countries is dancers at Riga Summer Swing typing the event's city,
+so the country they gave is the better fact, and a disputed place (Simferopol) keeps the country the
+dancer gave. Every report is kept, dated, so a dancer's moves show; `dancers` (05) is next: current home
+and the full history as JSON (`reported_locations`, with coordinates). Personal data: kept out of shared
+outputs until Todd decides.

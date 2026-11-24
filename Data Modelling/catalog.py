@@ -565,6 +565,19 @@ DATASETS.update({
     "edition_competitors_review": ("04_feature", "edition_competitors", {  # one dancer, two WSDC ids? ([225])
         "event_edition_id": STR, "form_name": STR, "form_wscid": STR, "results_name": STR, "results_wscid": STR,
         "detail": STR}),
+    # where dancers say they live: danceconvention's reported hometowns, one row per dancer, edition and
+    # place ([229]). Personal data: city level, kept out of shared outputs.
+    "dancer_reported_locations": ("04_feature", "dancer_locations", {
+        "identity": STR, "event_edition_id": STR, "event_date": DATE,
+        "city": STR, "state": STR, "country": STR,   # GeoNames' name for the place; state/province name; ISO alpha-2
+        "latitude": FLOAT, "longitude": FLOAT, "geonames_id": STR,  # the place's point (blank: not placed)
+        "place_method": STR,   # region | largest | region_only | close | country_fixed | unplaced
+        "name_match": STR,     # page | page_id | page_close
+        "reported_city_state": STR, "reported_country": STR,  # as the dancer typed them
+        "n_own_entries": INT, "n_partner_entries": INT}),
+    "dancer_reported_locations_review": ("04_feature", "dancer_locations", {
+        "issue": STR, "event": STR, "event_date": DATE, "name": STR, "city_state": STR, "country": STR,
+        "candidates": LIST}),
     "event_edition_regions": ("04_feature", "regions", {
         "event_edition_id": STR, "event_series_id": STR, "start_date": DATE, "place": STR,
         "region": STR, "subregion": STR,
@@ -620,7 +633,7 @@ REVIEW_DATASETS = {
     "scoring_software_unmatched", "event_crosswalk_unmatched", "dancer_aliases_conflicts",
     "merge_conflicts", "dc_score_failures", "identity_review", "wsdc_aliases",
     "export_losses", "event_editions_review", "competitions_review", "wsdc_source_differences", "judge_identity_review",
-    "dancers_review", "subregion_map_review", "edition_competitors_review",
+    "dancers_review", "subregion_map_review", "edition_competitors_review", "dancer_reported_locations_review",
 }
 
 

@@ -384,6 +384,7 @@ py 01_raw/dc_scrape.py && py 01_raw/dc_scores_scrape.py inventory && py 01_raw/d
 py 01_raw/sd_scrape.py                  && py 02_intermediate/sd_clean.py
 py 01_raw/wdr_discover.py && py 01_raw/wdr_scrape.py && py 02_intermediate/wdr_clean.py
 py 01_raw/wsdc_scrape.py                # cleaned by wsdc_clean.py below, once the backup is loaded
+py 01_raw/fetch_geonames.py             # the place gazetteer for dancers' reported hometowns ([229])
 ```
 
 The 2 external sources sync from the shared drive, then process:
@@ -413,6 +414,7 @@ py 04_feature/level_spells.py
 py 04_feature/judge_alignment.py
 py 04_feature/competition_eligibility.py
 py 04_feature/regions.py
+py 04_feature/dancer_reported_locations.py
 py 05_model_input/model_input.py
 ```
 

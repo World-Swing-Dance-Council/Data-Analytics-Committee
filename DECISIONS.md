@@ -7121,3 +7121,15 @@ so the country they gave is the better fact, and a disputed place (Simferopol) k
 dancer gave. Every report is kept, dated, so a dancer's moves show; `dancers` (05) is next: current home
 and the full history as JSON (`reported_locations`, with coordinates). Personal data: kept out of shared
 outputs until Todd decides.
+
+**[230]** 2026-11-24 — **Reported hometowns on `dancers`, kept private.**
+Step 3 of [228]. `dancer_reported_locations.py` also writes `dancer_reported_homes`, one row per dancer,
+and `model_input.py` joins it onto `dancers` (05). It can now join several 04 tables to one dataset.
+Four columns, as Todd chose (no as-of, since, confirmed or region-match columns): `reported_home_city`,
+`reported_home_state`, `reported_home_country` (the latest spell's place) and `reported_locations`, JSON
+holding every spell with its point, first and last dates, spellings and each edition's own and partner
+entries, so all the reports are there for analysis. 9,641 dancers have one; 130 have more than one
+spell, mostly one-off event cities between two spells at home. Private: `catalog.PRIVATE_COLUMNS` lists
+them, and `export.py` writes `dancers` without them (tested into a scratch folder, not published), so
+the shared Dancers folder and the lookup app don't carry them. To share them later, remove them from
+PRIVATE_COLUMNS and document them in `analytical_datasets/dancers/schema.md`.

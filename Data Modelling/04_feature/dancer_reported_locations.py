@@ -3,8 +3,16 @@
 
 danceconvention's results pages give each dancer's home city and country as they registered it
 (02_intermediate/dc_clean.py -> dc_dancer_locations, [228]). This keeps every report, dated, one row
-per dancer, edition and place, so a dancer's moves stay visible; dancers.py (05) builds each dancer's
-current home and full history from it.
+per dancer, edition and place, so a dancer's moves stay visible -- and from it, one row per dancer
+(dancer_reported_homes) that model_input.py joins onto dancers (05):
+
+  reported_home_city / _state / _country   the place of the dancer's latest spell (below);
+  reported_locations   JSON: every spell, oldest first -- a spell is a run of consecutive editions
+                       reporting the same place -- with the place's point, its first and last
+                       edition dates, the spellings the dancer typed, and each edition's entries
+                       (own and as a partner). Where one edition gives two places, the one the dancer
+                       entered more themselves (then more in all) is that edition's place; the other
+                       is kept on the edition as `also_reported`.
 
 Names to dancers: each name is matched to the identity the results give that name at the same event
 (same results page): `page` (one identity), `page_id` (one WSDC id, the rest only `n:` rows of the
@@ -34,12 +42,13 @@ trailing state taken as the state ("Tracy CA").
 Personal data: city level, never filled in for a dancer who hid their name; keep it out of shared
 outputs until Todd decides.
 
-Writes dancer_reported_locations and dancer_reported_locations_review.
+Writes dancer_reported_locations, dancer_reported_homes and dancer_reported_locations_review.
 Usage: py dancer_reported_locations.py   (after calculated_fields.py; needs dc_dancer_locations and
 the GeoNames files)
 """
 import csv
 import difflib
+import json
 import os
 import re
 import sys
@@ -199,6 +208,50 @@ def place_of(gaz, text, country):
     return None, None, country if valid_country else None, "unplaced"
 
 
+def homes(reports):
+    """One row per dancer: their latest place, and every spell as JSON (see the module docstring)."""
+    by_dancer = defaultdict(lambda: defaultdict(list))  # identity -> (edition, date) -> reports
+    for r in reports:
+        by_dancer[r["identity"]][(r["event_date"], r["event_edition_id"])].append(r)
+
+    def place_key(r):
+        return r["geonames_id"] or (r["city"], r["state"], r["country"])
+
+    def place(r):
+        return {"city": r["city"], "state": r["state"], "country": r["country"],
+                "latitude": r["latitude"], "longitude": r["longitude"]}
+
+    out = []
+    for identity, editions in by_dancer.items():
+        spells = []
+        for (date, edition_id), rs in sorted(editions.items(), key=lambda kv: (str(kv[0][0]), str(kv[0][1]))):
+            rs = sorted(rs, key=lambda r: (-r["n_own_entries"], -(r["n_own_entries"] + r["n_partner_entries"])))
+            main, others = rs[0], rs[1:]
+            event = {"event_edition_id": edition_id, "date": str(date),
+                     "own_entries": main["n_own_entries"], "partner_entries": main["n_partner_entries"]}
+            if others:
+                event["also_reported"] = [dict(place(o), reported_as=o["reported_city_state"],
+                                               own_entries=o["n_own_entries"],
+                                               partner_entries=o["n_partner_entries"]) for o in others]
+            if spells and spells[-1]["_key"] == place_key(main):
+                spell = spells[-1]
+            else:
+                spell = dict(place(main), first_seen=str(date), reported_as=[], events=[], _key=place_key(main))
+                spells.append(spell)
+            spell["last_seen"] = str(date)
+            if main["reported_city_state"] and main["reported_city_state"] not in spell["reported_as"]:
+                spell["reported_as"].append(main["reported_city_state"])
+            spell["events"].append(event)
+        order = ["city", "state", "country", "latitude", "longitude", "first_seen", "last_seen",
+                 "reported_as", "events"]
+        history = [{k: s[k] for k in order} for s in spells]
+        latest = history[-1]
+        out.append({"identity": identity, "reported_home_city": latest["city"],
+                    "reported_home_state": latest["state"], "reported_home_country": latest["country"],
+                    "reported_locations": json.dumps(history, ensure_ascii=False)})
+    return out
+
+
 def main():
     if not os.path.exists(os.path.join(GEONAMES, "cities500.txt")):
         raise SystemExit("no GeoNames files -- run 01_raw/fetch_geonames.py first")
@@ -264,6 +317,10 @@ def main():
                            "event": None, "event_date": None, "name": None,
                            "city_state": text, "country": cc, "candidates": []})
     catalog.save("dancer_reported_locations", out)
+    home_rows = homes(out)
+    catalog.save("dancer_reported_homes", home_rows)
+    moved = sum(len(json.loads(h["reported_locations"])) > 1 for h in home_rows)
+    print("homes: %d dancers, %d with more than one spell" % (len(home_rows), moved))
     catalog.save("dancer_reported_locations_review", review)
     counts = defaultdict(int)
     for r in out:

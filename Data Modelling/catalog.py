@@ -575,6 +575,10 @@ DATASETS.update({
         "name_match": STR,     # page | page_id | page_close
         "reported_city_state": STR, "reported_country": STR,  # as the dancer typed them
         "n_own_entries": INT, "n_partner_entries": INT}),
+    # one row per dancer: their latest reported place and every spell as JSON ([230]); joined onto dancers
+    "dancer_reported_homes": ("04_feature", "dancer_locations", {
+        "identity": STR, "reported_home_city": STR, "reported_home_state": STR, "reported_home_country": STR,
+        "reported_locations": STR}),  # JSON list of spells, oldest first
     "dancer_reported_locations_review": ("04_feature", "dancer_locations", {
         "issue": STR, "event": STR, "event_date": DATE, "name": STR, "city_state": STR, "country": STR,
         "candidates": LIST}),
@@ -611,12 +615,21 @@ DATASETS.update({
         # event_edition_regions: the WCS region and sub-region; how it was decided is in row_info.subregion.source
         "region": STR, "subregion": STR})),
     "dancers": ("05_model_input", "analytical", dict(DATASETS["primary_dancers"][2], **{
-        "home_region": STR, "home_subregion": STR})),  # dancer_regions
+        "home_region": STR, "home_subregion": STR,  # dancer_regions
+        "reported_home_city": STR, "reported_home_state": STR, "reported_home_country": STR,
+        "reported_locations": STR})),  # dancer_reported_homes ([230]): private, see PRIVATE_COLUMNS
     "results": ("05_model_input", "analytical", dict(DATASETS["primary_results"][2], **{
         "competition_id": STR})),     # competition_divisions
     "competitions": ("05_model_input", "analytical", dict(DATASETS["primary_competitions"][2], **{
         k: v for k, v in DATASETS["competition_eligibility"][2].items() if k not in ("competition_id", "role")})),
 })
+
+
+# Columns kept out of everything shared (the export to the shared drive, and so the lookup app it
+# carries): personal data Todd hasn't decided to share ([230])
+PRIVATE_COLUMNS = {
+    "dancers": ["reported_home_city", "reported_home_state", "reported_home_country", "reported_locations"],
+}
 
 
 def schema(name):

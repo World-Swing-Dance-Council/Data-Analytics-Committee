@@ -66,6 +66,8 @@ import subprocess
 import sys
 
 import duckdb
+import pyarrow.csv as pacsv
+import pyarrow.parquet as pq
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", ".."))  # the repo root: config.py
@@ -314,6 +316,20 @@ def write_comp_manifest():
         json.dump(manifest, f, indent=2)
 
 
+def export_without_private(name, dest):
+    """Write <name>.parquet and .csv into dest without catalog.PRIVATE_COLUMNS[name] -- personal data
+    not decided for sharing -- or copy them as they are when it has none."""
+    private = catalog.PRIVATE_COLUMNS.get(name)
+    if not private:
+        shutil.copyfile(catalog.path(name), os.path.join(dest, name + ".parquet"))
+        shutil.copyfile(catalog.path(name, "csv"), os.path.join(dest, name + ".csv"))
+        return
+    table = pq.read_table(catalog.path(name))
+    table = table.drop_columns([c for c in private if c in table.column_names])
+    pq.write_table(table, os.path.join(dest, name + ".parquet"))
+    pacsv.write_csv(catalog._csv_copy(table), os.path.join(dest, name + ".csv"))
+
+
 def write_dancers_manifest():
     """Dancers' export_manifest.json: when and from which commit, and its counts."""
     con = duckdb.connect()
@@ -447,9 +463,8 @@ def main():
         shutil.copyfile(os.path.join(HERE, "competitions", name), os.path.join(COMP_DEST, name))
     write_comp_manifest()
 
-    # Dancers ([218])
-    shutil.copyfile(catalog.path("dancers"), os.path.join(DANCERS_DEST, "dancers.parquet"))
-    shutil.copyfile(catalog.path("dancers", "csv"), os.path.join(DANCERS_DEST, "dancers.csv"))
+    # Dancers ([218]), without the columns kept private (catalog.PRIVATE_COLUMNS: reported hometowns, [230])
+    export_without_private("dancers", DANCERS_DEST)
     for name in DANCERS_DOCS:
         shutil.copyfile(os.path.join(HERE, "dancers", name), os.path.join(DANCERS_DEST, name))
     write_dancers_manifest()

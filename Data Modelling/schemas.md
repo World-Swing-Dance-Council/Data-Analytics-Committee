@@ -898,6 +898,16 @@ Where dancers say they live (`[229]`): danceconvention's reported hometowns (`dc
 | `reported_city_state`, `reported_country` | text | As the dancer typed them. |
 | `n_own_entries`, `n_partner_entries` | integer | As in `dc_dancer_locations`. |
 
+### dancer_reported_homes
+
+One row per dancer in `dancer_reported_locations` (`[230]`), joined onto `dancers`. Private (`catalog.PRIVATE_COLUMNS`): not exported.
+
+| Column | Type | Description |
+|---|---|---|
+| `identity` | text | The dancer. |
+| `reported_home_city`, `reported_home_state`, `reported_home_country` | text | The place of their latest spell (city blank when only a state was given). |
+| `reported_locations` | text (JSON) | Every spell, oldest first. A spell is a run of consecutive editions reporting the same place: `{city, state, country, latitude, longitude, first_seen, last_seen, reported_as: [the spellings typed], events: [{event_edition_id, date, own_entries, partner_entries, also_reported?}]}`. Where one edition gives two places, the one the dancer entered more themselves (then more in all) is the edition's place; the other is kept on the event as `also_reported`. A one-event spell between two of the same place is usually the event's city typed as home, kept as reported. |
+
 ### dancer_reported_locations_review
 
 Reports left out, and places worth a look: `issue` is `name: several dancers` (two WSDC ids, or an `ambiguous:` identity, carry the name at that event), `name: not in the event's results`, `place: not found`, or `place: country changed to XX`. Columns: `issue`, `event`, `event_date`, `name`, `city_state`, `country`, `candidates` (the identities).
@@ -941,7 +951,7 @@ The tables people use: each 03 table with its 04 features joined on, under the p
 | Table | Is | Adds |
 |---|---|---|
 | `event_editions` | `primary_event_editions` | `region`, `subregion` (`event_edition_regions`), and `assigned_by` into `row_info` as `row_info.subregion.source` (how a value was settled goes in `row_info`, [221]). Blank for editions outside WSDC. |
-| `dancers` | `primary_dancers` | `home_region`, `home_subregion` (`dancer_regions`). Blank for a dancer with no entry. |
+| `dancers` | `primary_dancers` | `home_region`, `home_subregion` (`dancer_regions`), blank for a dancer with no entry; `reported_home_city`, `reported_home_state`, `reported_home_country`, `reported_locations` (`dancer_reported_homes`, `[230]`), blank for a dancer danceconvention never listed. The reported columns are private (`catalog.PRIVATE_COLUMNS`): the export leaves them out, so the shared Dancers folder and the lookup app don't have them. |
 | `results` | `primary_results` | `competition_id` (`competition_divisions`): the competition each row belongs to, as in `competitions`. |
 | `competitions` | `primary_competitions` | `competition_eligibility`'s columns: `ladder_entrants`, `entrants_allowed_to_move`, `entrants_required_to_move`, `winner_identity`, `winner_allowed_to_move`, `winner_required_to_move`, `winner_points_at_level_before`, `winner_points_counted`. |
 

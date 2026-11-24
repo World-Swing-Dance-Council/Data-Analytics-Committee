@@ -687,6 +687,16 @@ def main():
                         info.setdefault("location", {})["country"] = ("backup said United States; %r says %s" % (text, other))
                         country = other
                         break
+            if country == "United States" and not region and location_raw:
+                # no state in the backup: the edition's own location text's, when it names the same city
+                # (MADjam and Swing Fling 2023, "Washington" with no state, carried a point near Weirton, WV) ([227])
+                t_city, t_region, _ = parse_location_text(location_raw, known_countries)
+                if fold(city) in ("washington", "washington dc") and re.search(r"\bDC\b", location_raw):
+                    t_region = "DC"
+                if t_region in US_CODES and t_city and difflib.SequenceMatcher(
+                        None, fold(t_city), fold(city)).ratio() >= 0.8:
+                    info.setdefault("location", {})["state"] = "from the location text %r" % location_raw
+                    region = t_region
             lat, lon = primary["latitude"], primary["longitude"]
             location_source = "wsdc_backup"
         elif location_raw:
@@ -925,11 +935,13 @@ def main():
 
     # a point is believed when it's near a same-name city, or near another believed edition of the same
     # event (a neighbourhood geonames lacks or files elsewhere: Auburndale, MA; "Oakbrook")
+    # a US or Canadian edition with a state or province is checked against same-name places there only:
+    # "Washington" anywhere in the US let a point near Weirton, WV through for Washington, DC ([227])
     near_city, series_ok = set(), defaultdict(list)
     for i, r in enumerate(rows):
         if r["latitude"] is None:
             continue
-        cands = candidates(r)
+        cands = candidates(r, state_only=True)
         if cands and min(km((r["latitude"], r["longitude"]), c) for c in cands) <= COORD_KM:
             near_city.add(i)
             series_ok[r["event_series_id"]].append((r["latitude"], r["longitude"]))
@@ -943,7 +955,7 @@ def main():
         if others and min(km(pt, o) for o in others) <= COORD_KM:
             continue  # the event's usual venue
         why = None
-        if candidates(r):
+        if candidates(r, state_only=True):
             why = "not near any %s, %s" % (r["city"], r["country"])
         else:
             # can't check the city: check it against the other places the edition names (Mountain Magic

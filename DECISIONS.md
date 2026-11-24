@@ -7076,3 +7076,13 @@ event in 2024. Not fixable by series: WSDC filed Global Grand Prix Toulouse's De
 (scoringdance:73) under 97, Kansas City's old Grand Prix id, so Toulouse (342) reads as new in
 December 2023, a year late. SwingIN Festival (Bonn, 2025) is new to WSDC but ran outside it in 2022-24;
 the notebook flags such events (`ran_before_wsdc`).
+
+**[227]** 2026-11-24 — **event_editions: a US point is checked against its own state's places; a blank state taken from the location text.**
+Found listing events that moved (New Event Impact.ipynb): MADjam and Swing Fling 2023 had the backup's
+city "Washington", no state, and a point near Weirton, WV, 340 km from DC. The point was kept because a
+"Washington" anywhere in the US was near it (Washington, PA). Now a US edition whose backup state is
+blank takes the state from its own location text when that names the same city ("Washington" with
+"DC" in the text: DC), and a US or Canadian edition is checked against same-name places in its state or
+province only. Changed: the two 2023 points (now Washington, DC), MADjam 2025 ("Washinton DC") filled,
+6 more editions given their state; no other point moved. Calgary Town Open (324) is a real move: WSDC's
+listing for the id changed from Ottawa (By-Town Open) to Calgary in 2023 and the 2026 edition was there.

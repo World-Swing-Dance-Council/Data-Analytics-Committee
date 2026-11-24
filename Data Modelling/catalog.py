@@ -191,6 +191,13 @@ DATASETS = {
         "finals_couples": INT}),
     "scoring_software_unmatched": ("02_intermediate", "wsdc_results_forms", {
         "filename": STR, "event_name": STR, "scoring_software": STR, "reason": STR}),
+    "results_form_competitors": ("02_intermediate", "wsdc_results_forms", {  # the forms' Competitors List ([225])
+        "filename": STR, "wsdc_event_id": STR, "wsdc_event_date": DATE,
+        "layout": STR,                # names only | header
+        "name_style": STR,            # the form's: full names | initials | first names only
+        "raw_name": STR,              # as the form has it ("Last, First" turned round)
+        "wsdc_id_given": STR,         # the WSDC id the form gives beside the name, if any (unchecked)
+        "divisions": LIST}),          # the contests the form lists for the dancer, if any
 
     # ---- 03_primary: crosswalks
     "event_crosswalk": ("03_primary", "crosswalks", {
@@ -531,6 +538,24 @@ DATASETS.update({
         "map_from": DATE, "map_to": DATE}),
     # One row per WSDC event edition: its sub-region, from its own entrants' other events in the 24
     # months before it (a vote among subregion_map's sub-regions)
+    "edition_competitors": ("04_feature", "edition_competitors", {  # the results + the forms' lists ([225])
+        "event_edition_id": STR, "identity": STR, "competitor_name": STR,
+        "in_results": BOOL,           # any result at the edition
+        "in_jj_results": BOOL,        # a WSDC Jack & Jill result (what the form's list covers)
+        "in_form_list": BOOL,         # on the results form's Competitors List
+        "form_match": STR,            # id_given | edition | edition_close | alias | registry_name | results_name |
+                                      # edition_initial | series_initial | edition_pair | unmatched
+        "form_name": STR, "wsdc_id_given": STR}),
+    "edition_competitor_lists": ("04_feature", "edition_competitors", {  # one row per edition
+        "event_edition_id": STR,
+        "form_name_style": STR,       # the form's: full names | initials | first names only; blank: no form list
+        "results_coverage": FLOAT,    # share of WSDC's entrant counts the results hold; blank: no counts
+        "attendance_grade": STR,      # A results hold the field | B full-names form | C initials | D first names | E neither
+        "competitors": INT, "in_results": INT, "in_jj_results": INT,
+        "in_form_list": INT, "form_only": INT, "jj_results_not_on_form": INT, "form_unmatched": INT}),
+    "edition_competitors_review": ("04_feature", "edition_competitors", {  # one dancer, two WSDC ids? ([225])
+        "event_edition_id": STR, "form_name": STR, "form_wscid": STR, "results_name": STR, "results_wscid": STR,
+        "detail": STR}),
     "event_edition_regions": ("04_feature", "regions", {
         "event_edition_id": STR, "event_series_id": STR, "start_date": DATE, "place": STR,
         "region": STR, "subregion": STR,
@@ -586,7 +611,7 @@ REVIEW_DATASETS = {
     "scoring_software_unmatched", "event_crosswalk_unmatched", "dancer_aliases_conflicts",
     "merge_conflicts", "dc_score_failures", "identity_review", "wsdc_aliases",
     "export_losses", "event_editions_review", "competitions_review", "wsdc_source_differences", "judge_identity_review",
-    "dancers_review", "subregion_map_review",
+    "dancers_review", "subregion_map_review", "edition_competitors_review",
 }
 
 

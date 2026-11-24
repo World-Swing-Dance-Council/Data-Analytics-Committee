@@ -411,6 +411,20 @@ One row per WSDC division held and role on each matched results form (the latest
 | `prelims` / `quarters` / `semis` | boolean | The recap's contest format (Yes/No). |
 | `finals_couples` | integer | Couples in the final: the recap's, else the division tab's. |
 
+### results_form_competitors (`[225]`)
+
+One row per name on each matched results form's "Competitors List" sheet (the latest form per edition, as `results_form_officials`): every dancer the event says entered a WSDC Jack & Jill, not only the finalists. `02_intermediate/extract_competitor_lists.py`, after `extract_scoring_software.py`. The layouts vary (names only; danceconvention's Bib# | Competitor | WSDC ID export with divisions on the rows below; headers naming the columns; registration exports with one row per contest), so columns are found by their header, else each row's first cell that reads as a person's name. One row per name per form. 7 forms left the sheet empty and the 4 Numbers files aren't read. Contact details are not read.
+
+| Column | Type | Description |
+|---|---|---|
+| `filename` | text | The form. |
+| `wsdc_event_id` / `wsdc_event_date` | text / date | The matched WSDC edition. |
+| `layout` | text | `names only` or `header`. |
+| `name_style` | text | The form's: `full names`; `initials` (the "wsdc-surcharge-report" export, 60 forms: "S Troy", zero-width characters removed); `first names only` (6 forms). |
+| `raw_name` | text | As the form has it ("Last, First" turned round). |
+| `wsdc_id_given` | text | The WSDC id the form prints beside the name, if any. Typed in by the event and unchecked here. |
+| `divisions` | list of text | The contests the form lists for the dancer, if it does. |
+
 ### scoring_software_unmatched
 
 One row per results-form file that couldn't be confidently resolved to a single `wsdc_event_id` — logged, not guessed.
@@ -856,6 +870,28 @@ One row per dancer with an entry (`identity`). `home_region` / `home_subregion`:
 ### subregion_map_review
 
 Written to `Data Quality Checks/`. `a group no name fits`, `two groups take one name` (add a row to `Manual Inputs/subregion_names.csv`), `sub-region changed since the last run` (a series that moved between runs: expected only after the window changes). Columns: `check`, `event_series_id`, `series_name`, `detail`.
+
+## 04_feature/edition_competitors/ (`[225]`)
+
+`04_feature/edition_competitors.py` (after `dancers.py`): every competitor at every edition, from the results and the results forms' competitor lists. For editions whose results are WSDC's alone (finalists), the lists give the rest of the field: the median such edition goes from 70 known competitors to about 175.
+
+### edition_competitors
+
+One row per edition and competitor (`event_edition_id`, `identity`). A form's name takes the identity the results use, by the first rule that applies: `id_given` (the printed WSDC id, when its registry name agrees: close, same surname and initial, same first name, or a surname inside a hyphenated one); `edition` (a dancer in the edition's own results with the same name, word order, accents and bracketed nicknames ignored); `edition_close` (difflib >= 0.9 and clearly the closest); `alias` (`dancer_aliases`); `registry_name` (exactly one WSDC registration); `results_name` (the identity 90%+ of the results' rows with that name carry); else `unmatched`, `n:<name>` as the results write it. Initials forms use only `id_given`, `edition_initial` (one dancer in the edition's results with that initial and surname) and `series_initial` (none there, and exactly one at the event's other years); first-names-only forms only `id_given`, their other names kept to the edition (`n:<name>@<edition>`). Then, within each edition, a form name still unmatched and a Jack & Jill competitor the form doesn't list are one row when their names fit each other and nobody else (nickname, hyphen, initial: `edition_pair`); an unmatched form name that fits several such competitors is one of them, already counted, and its row goes. A form's printed id against a different results id is listed in `edition_competitors_review` (one dancer registered twice?), not merged. Where an edition has both full scraped lists and a full-names form, 99.9% of its Jack & Jill competitors are on the form and nearly every form name is matched.
+
+| Column | Type | Description |
+|---|---|---|
+| `event_edition_id` / `identity` | text | The edition and the competitor, as in `results`. |
+| `competitor_name` | text | WSDC's name for the dancer, else the results' or the form's. |
+| `in_results` | boolean | Has any result at the edition. |
+| `in_jj_results` | boolean | Has a WSDC Jack & Jill result there (`competition_bucket` `wsdc_pointed_leveled` / `wsdc_pointed_other`): what the form's list covers. |
+| `in_form_list` | boolean | On the edition's results form list. |
+| `form_match` | text | How the form's name was matched (above); blank when not on the form. |
+| `form_name` / `wsdc_id_given` | text | The form's name and printed id. |
+
+### edition_competitor_lists
+
+One row per edition: `form_name_style` (blank: no form list), `results_coverage` (the share of WSDC's own entrant counts, per WSDC Jack & Jill division and role, the results hold; blank where WSDC gives none), `attendance_grade` -- `A` the results hold the field (coverage 90%+, or scraped where there are no counts), else the form's list makes it whole: `B` full names, `C` initials (identities only where matched), `D` first names (counts only); `E` neither, leave out of attendance. A partial scrape (worlddanceregistry's, at some editions) isn't an A. Then `competitors` (both sources), `in_results`, `in_jj_results`, `in_form_list`, `form_only` (on the form, not in the results), `jj_results_not_on_form`, `form_unmatched`. Use it to pick editions whose lists are complete.
 
 ---
 

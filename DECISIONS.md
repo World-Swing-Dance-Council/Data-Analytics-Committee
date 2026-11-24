@@ -7030,3 +7030,40 @@ The cause was the readme's run commands: `wsdc_clean.py` ran with the registry s
 `load_wsdc_clone_backup.py` loaded the new backup. It now runs after it. The same block ran
 `calculated_fields.py` before `event_editions.py`, which fails when new editions arrive; now
 event_editions -> calculated_fields -> competitions (competitions reads primary_results).
+
+**[225]** 2026-11-24 — **The results forms' competitor lists: every entrant at 2023-26 editions (Todd's request).**
+For the new-events analysis, which needs who attended, not only who placed. Each WSDC results form's
+"Competitors List - NEW!" sheet names every dancer who entered a WSDC Jack & Jill.
+`02_intermediate/extract_competitor_lists.py` reads it from the 512 matched forms that have one (147,365
+names; 7 left it empty, 4 Numbers files not read): `results_form_competitors`. Layouts: names only (278),
+a header (234: danceconvention's export with WSDC ids, Competitor | WSDC #, First | Last, registration
+exports with several Name columns -- the dancer's is the one with most distinct values). Name styles:
+full names 446, initials 60 (the "wsdc-surcharge-report" export: "S Troy" with zero-width characters),
+first names only 6.
+`04_feature/edition_competitors.py` matches each name to the results' identity (printed id when the
+registry name agrees; then the edition's own results; aliases; a unique registry name; the results'
+name; else `n:<name>`) and adds the results' competitors: `edition_competitors`, one row per edition and
+competitor, and `edition_competitor_lists`, the counts per edition. Matched: 97% of names (edition 70,312,
+printed id 52,905, initials in the edition 12,240, alias 4,781, ...; unmatched 5,571). Checked where an
+edition has full scraped lists and a full-names form (376): 99.9% of its Jack & Jill competitors are on
+the form. The lists add 14,875 competitors the results don't have, most at the 91 editions whose results
+are WSDC's alone (median 70 known competitors -> about 175).
+Tried and dropped: matching an initials name against the whole registry ("S Ganz" -> the one S. Ganz):
+where scraped lists were complete, 536 of those matches weren't in the edition's results, so mostly
+wrong. Such names stay `n:s_ganz`. First-names-only names stay tied to their edition (`n:alex@<edition>`).
+Printed ids are accepted on a married or hyphenated name (Sloane Davidson / Keay, Melissa McRobbie-Toll /
+Toll) when the first name or a surname part agrees.
+Then, combining the two sources better (Todd: "is there value in coalescing the names?"): ~390 form
+names were the same dancer as a results competitor under another spelling, counted twice. Now: garbled
+characters repaired when read ("Oâ€™Brien" -> "O’Brien"); `series_initial` (an initials name with no
+match in the edition: the one dancer with that initial and surname at the event's other years, 1,590);
+`edition_pair` (an unmatched form name and a results competitor the form lacks whose names fit only
+each other, 79) and `edition_covered` (an unmatched name fitting several such competitors: already
+counted, its row dropped, 129). 17 printed ids against a different results id ("MATTHEW HARRIS" 11962 /
+Matt Harris 23691) go to `edition_competitors_review`: one dancer with two WSDC ids, or two dancers --
+for Todd, not merged. A bug found on the way: "C Lo" fitted "Charlotte Ridgway" (surname as substring).
+Grades: worlddanceregistry's scrape holds only part of the field at some editions (Swingapalooza 2025:
+112 of the form's 193 names not in it), so "scraped" isn't "complete". `results_coverage`, the share of
+WSDC's own entrant counts the results hold, decides: A (90%+, or scraped with no counts), else the form
+makes the list whole (B full names, C initials, D first names), else E. WSDC editions graded A-D: about
+a third a year in 2016-19, half in 2022, 120 of 126 in 2023, 148 of 149 in 2024, 170 of 172 in 2025.

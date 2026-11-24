@@ -7086,3 +7086,7 @@ blank takes the state from its own location text when that names the same city (
 province only. Changed: the two 2023 points (now Washington, DC), MADjam 2025 ("Washinton DC") filled,
 6 more editions given their state; no other point moved. Calgary Town Open (324) is a real move: WSDC's
 listing for the id changed from Ottawa (By-Town Open) to Calgary in 2023 and the 2026 edition was there.
+Bug fixed (found in step 4 of New Event Impact.ipynb, as an 87% "retention"): four form file names recur
+across year folders (Swing Fiction's 2023 and 2024 forms share one name; also Detonation Dance, Show Me
+Showdown, Swingapalooza). Forms were looked up by name alone, so both editions got one file's list. Now
+the copy in the edition's year folder is read (else the nearest year's).

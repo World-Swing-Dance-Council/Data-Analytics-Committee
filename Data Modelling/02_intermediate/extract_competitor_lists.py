@@ -183,14 +183,18 @@ def name_style(names):
 
 
 def main():
-    paths = {}
+    paths = {}  # file name -> {year folder: path}: four names recur across year folders ("Detonation Dance.xlsx")
     for root, _, files in os.walk(FORMS_DIR):
+        m = re.search(r"(\d{4}) Events", root)
         for fn in files:
             if fn.lower().endswith(".xlsx"):
-                paths[fn] = os.path.join(root, fn)
+                paths.setdefault(fn, {})[int(m.group(1)) if m else 0] = os.path.join(root, fn)
     rows, stats, sizes = [], Counter(), []
     for form in sorted(catalog.load("results_form_officials"), key=lambda r: r["filename"]):
-        path = paths.get(form["filename"])
+        by_year = paths.get(form["filename"], {})
+        # the copy in the edition's year folder, else the nearest year's (one Swing Fiction file name is in
+        # both 2023 and 2024: read by name alone, both editions got one list) ([225])
+        path = by_year[min(by_year, key=lambda y: abs(y - form["wsdc_event_date"].year))] if by_year else None
         if not path:
             stats["not an .xlsx (Numbers file)"] += 1
             continue

@@ -7067,3 +7067,12 @@ Grades: worlddanceregistry's scrape holds only part of the field at some edition
 WSDC's own entrant counts the results hold, decides: A (90%+, or scraped with no counts), else the form
 makes the list whole (B full names, C initials, D first names), else E. WSDC editions graded A-D: about
 a third a year in 2016-19, half in 2022, 120 of 126 in 2023, 148 of 149 in 2024, 170 of 172 in 2025.
+
+**[226]** 2026-11-24 — **Two more series links, found listing the new events (New Event Impact.ipynb).**
+HONEY FEST (Ufa) ran its 2023 trial under 328 and its registry years from 2024 under 345; Go West
+SwingFest (Perth area) ran under 306 to 2019 (cancelled or on hiatus 2020-23) and came back as 367 in
+2024. Each is now one series (`event_series.csv` 328 -> 345, 367 -> 306), so neither counts as a new
+event in 2024. Not fixable by series: WSDC filed Global Grand Prix Toulouse's December 2022 trial
+(scoringdance:73) under 97, Kansas City's old Grand Prix id, so Toulouse (342) reads as new in
+December 2023, a year late. SwingIN Festival (Bonn, 2025) is new to WSDC but ran outside it in 2022-24;
+the notebook flags such events (`ran_before_wsdc`).

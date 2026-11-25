@@ -660,6 +660,52 @@ def _nick_group(name):
     return _NICK_CACHE[name]
 
 
+# listed as nicknames of each other, but two different names among dancers ([234])
+NOT_NICKNAMES = {frozenset(("aaron", "erin")), frozenset(("hannah", "susan"))}
+
+
+FEMININE_ENDINGS = ("a", "e", "le", "la", "ne", "na", "ine", "ette", "elle", "ella")
+
+
+def first_alike(a, b):
+    """Two first names one dancer could use: the same; one a short form of the other, at least two
+    letters shorter and not its feminine form ("max" / "maximilian", "jon" / "jonathan"; not
+    "daniel" / "danielle", "kan" / "kang"); a one-letter variant of a name of 5+ letters that isn't
+    just a different final vowel, or a 4-letter name with a letter added ("pawe" / "pawel": an
+    accent lost) ("aleksei" / "aleksey", "brian" / "bryan"; not "maria" / "marie",
+    "michele" / "michael"); or one a listed nickname of the other ("betsy" / "elizabeth"). Two
+    names that only share a nickname aren't enough: "margaret" and "magdalena" are both "maggie"."""
+    if a == b:
+        return True
+    short, long_ = sorted((a, b), key=len)
+    if len(short) >= 3 and long_.startswith(short) and len(long_) - len(short) >= 2 and \
+            long_[len(short):] not in FEMININE_ENDINGS:
+        return True
+    if len(short) >= 5 and a[0] == b[0] and one_edit(a, b) and not (
+            len(a) == len(b) and a[:-1] == b[:-1] and a[-1] in "aeio" and b[-1] in "aeio"):
+        return True
+    if len(short) == 4 and len(long_) == 5 and a[0] == b[0] and one_edit(a, b) and \
+            not (long_.startswith(short) and long_[4:] in FEMININE_ENDINGS):
+        return True  # a letter lost, often to a garbled accent: "pawe" / "pawel", "kvin" / "kevin"
+    if frozenset((a, b)) in NOT_NICKNAMES:
+        return False
+    return b in NICKNAMES.get(a, ()) or a in NICKNAMES.get(b, ())
+
+
+def names_alike(a, b):
+    """Two full names (word lists, norm_name()d) for one dancer, first and last words compared,
+    middle names ignored: the same surname, or a shared part of a double one (Bourdo /
+    Bourdo-Moulder), with first_alike() first names; or the same first name and a surname one
+    letter off: 5+ letters (Mowrey / Mowery, Kirkonnell / Kirkconnell), or 4 with a letter added
+    (Hage / Hager)."""
+    fa, fb, la, lb = a[0], b[0], a[-1], b[-1]
+    parts = lambda s: set(s.replace("-", " ").split())  # noqa: E731
+    if (la == lb or (min(len(la), len(lb)) >= 4 and parts(la) & parts(lb))) and first_alike(fa, fb):
+        return True
+    return fa == fb and la[0] == lb[0] and one_edit(la, lb) and (
+        min(len(la), len(lb)) >= 5 or (min(len(la), len(lb)) == 4 and len(la) != len(lb)))
+
+
 def _translit_fold(s):
     """Transliteration choices folded together ("kyrylo" ~ "kirill")."""
     s = re.sub(r"kh", "h", s)

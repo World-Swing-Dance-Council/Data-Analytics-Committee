@@ -7198,3 +7198,31 @@ a dancer a form lists at an event where the results have nothing for them is lef
 unknown). 2025: 1,357 (214 Masters / Sophisticated / Juniors, 1,143 other competitions), about 9% of
 all competitors. A floor: Strictly and routine entrants show only at scraped events (154 of 172 in 2025,
 77 of 123 in 2023), and non-WSDC events are left out.
+
+**[234]** 2026-11-24 — **Name variants in the results merged: a name key that is another spelling of a dancer joins them (Todd's request).**
+[233] found about 800 name keys (`n:<name>`) that are another spelling of a dancer the results already
+hold. `normalize_sources.merge_name_variants()`, after the ambiguous names ([159]), folds a key into the
+one identity competing within a year of it whose name is `dancer_identity.names_alike()`: the same surname
+(or a shared part of a double one) with a first name that is the same, a short form at least two letters
+shorter and not its feminine form (Max / Maximilian, Jon / Jonathan; not Daniel / Danielle), a one-letter
+variant (5+ letters, not only a different final vowel: Aleksei / Aleksey, not Maria / Marie or Michele /
+Michael; 4 letters with a letter added, an accent lost: "pawe" / Paweł), or a listed nickname of the
+other (Aaron / Erin and Hannah / Susan, which the list pairs, excluded); or the same first name and a
+surname one letter off (Mowrey / Mowery). Guards, each from reading every merge the first rule made:
+never two names at the same edition; never a dancer whose main role (80%+ of their rows) is the other one
+(Dan / Danielle, Chris / Crystal); never where both give middle names and they differ (Ting Hsuan /
+Ting Wei Chang); a WSDC id matched on its registry name only, not names its rows carry (those had Minh
+Phan as Hai Phan); team names left alone; never against a `different people` decision. Two name keys
+join only when each is the other's only match, the bigger keeping its key. `edition_competitors`'
+`nearby_name` ([233]) uses the same rule, now in `dancer_identity.py`; its held-out test: 4,865 right,
+16 otherwise (most of those the same dancer under two identities).
+Result: 277 name keys join a WSDC id and 169 join another name key (1,287 rows), e.g. "maximilian eckel"
+-> Max Eckel 26964, "aleksey chumak" -> aleksei chumak, "greg marois" -> gregoire marois. Rows take method
+`name_variant`. Every merge is in `name_variant_merges` (Data Quality Checks) for review; about 10 rest on
+a nickname or one letter and could be two people (Lynn / Caroline Martin, Bobby / Bert Martin, Wendy /
+Gwen Smith, Jonathan / Nathan Wong, Aubrey / Audrey Rossi): undo any with a `different people` line in
+`confirmed_name_changes.csv` (its wscid column takes a name key too). Not merged: a dancer with two WSDC
+ids (Anita Palkovi 24392 / Palkovics 25805) -- WSDC's registry, not ours to join.
+Pipeline rerun from normalize_sources.py, and competitor_counts with it: name keys 17,038 -> 16,592,
+`dancers` 45,469 -> 45,023, rows and WSDC ids unchanged. Competitor Counts' check ([233]) now -1.3% to
++2.6% (2023-26); the estimates moved under 1% (partly newer data since their last run).

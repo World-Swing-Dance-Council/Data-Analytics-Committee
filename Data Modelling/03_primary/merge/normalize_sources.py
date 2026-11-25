@@ -94,7 +94,7 @@ from dancer_identity import (  # noqa: E402
     level_for, drop_censored, extract_role, split_couple, norm_name, is_redacted, NATIVE_ID_FN, clean_name)
 from event_crosswalk import HIGH_CONFIDENCE_RECALL, date_window_ok  # noqa: E402
 from dancer_identity import (  # noqa: E402
-    NICKNAMES, load_nicknames, load_confirmed, build_wsdc_name_parts, name_relation,
+    NICKNAMES, load_nicknames, load_confirmed, build_wsdc_name_parts, name_relation, names_alike,
     fix_sd_couple_order, eepro_round, contradicted_sd_ids, build_wsdc_slot_index, sd_division_root,
     build_wsdc_dancers, build_wsdc_display_names, name_matches, load_crosswalk as load_identity_crosswalk)
 
@@ -841,6 +841,123 @@ def mark_ambiguous(rows):
         len(ambiguous), sum(1 for r in rows if r["identity"].startswith("ambiguous:"))), flush=True)
 
 
+TEAM_RE = re.compile(r"\b(team|crew|troupe|company|swing club)\b|^the ")
+
+
+def merge_name_variants(rows):
+    """A name key (`n:<name>`) that is another spelling of a dancer the results already hold
+    becomes that dancer ([234]): "maximilian eckel" is Max Eckel (26964), "aleksey chumak" is
+    "aleksei chumak". A key joins the one identity whose name is names_alike() (the same surname
+    with the same first name, a short form, a listed nickname or a one-letter variant, middle names
+    ignored; or the same first name and a surname one letter off) among dancers competing within a
+    year of it, and only when:
+      - they were never at the same edition (two names at one event are two dancers);
+      - they dance the same main role, where both have one (Dan / Danielle, Chris / Crystal);
+      - their middle names don't differ, where both give one ("ting hsuan" isn't "ting wei");
+      - confirmed_name_changes.csv doesn't say the name is someone else (its wscid column may
+        hold a name key too, to keep two name keys apart).
+    Every merge is listed in name_variant_merges (Data Quality Checks) for review.
+    A WSDC id is matched on its registry name only (its rows' names can be a partner's mistyped).
+    Two name keys join only when each is the other's only match (no chains), the one with more rows
+    keeping its key. Team names are left alone. Activity and roles come from these rows and WSDC's
+    placings."""
+    years = defaultdict(lambda: defaultdict(set))  # identity -> year -> editions
+    names = defaultdict(set)
+    roles = defaultdict(Counter)
+    n_rows = Counter()
+    for r in rows:
+        ident = r["identity"]
+        if not ident or ident == "redacted" or ident.startswith("ambiguous:"):
+            continue
+        n_rows[ident] += 1
+        if r["role"] in ("leader", "follower"):
+            roles[ident][r["role"]] += 1
+        if r["wsdc_event_date"]:
+            years[ident][r["wsdc_event_date"].year].add(r["event_edition_id"])
+        n = norm_name(r["raw_name"] or "")
+        if n and ident.startswith("n:") and not TEAM_RE.search(n):
+            names[ident].add(n)
+    for p in catalog.load("wsdc_placements"):
+        if p["wscid"] and p["event_date"]:
+            years[p["wscid"]][p["event_date"].year].add(
+                "wsdc:%s:%s" % (p["event_id"], p["event_date"].strftime("%B %Y")))
+            if p["role"] in ("leader", "follower"):
+                roles[p["wscid"]][p["role"]] += 1
+    for wscid, display in WSDC_NAMES.items():
+        if wscid in years and norm_name(display):
+            names[wscid].add(norm_name(display))
+    by_surname = defaultdict(set)
+    for ident, ns in names.items():
+        for n in ns:
+            w = n.split()
+            if len(w) >= 2 and len(w[0]) > 1:
+                by_surname[w[-1][:4]].add(ident)
+
+    def main_role(ident):
+        c = roles.get(ident)
+        if not c:
+            return None
+        role, n = c.most_common(1)[0]
+        return role if n >= 0.8 * sum(c.values()) else None
+
+    def middles_differ(a, b):
+        ma, mb = [x for x in a[1:-1] if len(x) > 1], [x for x in b[1:-1] if len(x) > 1]
+        return bool(ma and mb and not set(ma) & set(mb))
+
+    def matches(key):
+        mine = years[key]
+        near = {y + d for y in mine for d in (-1, 0, 1)}
+        role = main_role(key)
+        found = set()
+        for n in names[key]:
+            w = n.split()
+            if len(w) < 2 or len(w[0]) == 1:
+                continue
+            for other in by_surname.get(w[-1][:4], ()):
+                if other == key or other in found or not near & set(years[other]):
+                    continue
+                if any(mine[y] & years[other].get(y, set()) for y in mine):
+                    continue
+                if role and main_role(other) and role != main_role(other):
+                    continue
+                if any(CONFIRMED.get((x, other)) == "different people" for x in names[key]):
+                    continue  # Todd's call, as a WSDC id or a name key in the wscid column
+                if any(len(m.split()) >= 2 and names_alike(w, m.split()) and not middles_differ(w, m.split())
+                       for m in names[other]):
+                    found.add(other)
+        return found
+
+    found = {k: matches(k) for k in names if k.startswith("n:") and years[k]}
+    target = {}
+    for k, f in found.items():
+        if len(f) != 1:
+            continue
+        other = next(iter(f))
+        if not other.startswith("n:"):
+            target[k] = other
+        elif found.get(other) == {k} and (n_rows[other], other) > (n_rows[k], k):
+            target[k] = other  # each the other's only match: the bigger key stays
+    for r in rows:
+        new = target.get(r["identity"])
+        if new:
+            info = r["row_info"]["identity"]
+            info.update(method="name_variant", basis="inferred",
+                        detail="'%s' here; the same dancer as %s elsewhere (a spelling of the name, [234])"
+                               % (r["raw_name"], WSDC_NAMES.get(new) or new))
+            r["identity"] = new
+        if r.get("partner_identity") in target:
+            r["partner_identity"] = target[r["partner_identity"]]
+    catalog.save("name_variant_merges", sorted(({
+        "name_key": k, "names": "; ".join(sorted(names[k])), "merged_into": v,
+        "merged_into_names": "; ".join(sorted(names[v])), "rows": n_rows[k],
+        "years": ", ".join(str(y) for y in sorted(years[k])),
+        "how": "into a WSDC id" if not v.startswith("n:") else "two name keys, each the other's only match",
+    } for k, v in target.items()), key=lambda r: (r["merged_into_names"], r["name_key"])))
+    to_id = sum(1 for v in target.values() if not v.startswith("n:"))
+    print("name variants merged ([234]): %d name keys into a WSDC id, %d into another name key; %d rows" % (
+        to_id, len(target) - to_id, sum(n_rows[k] for k in target)), flush=True)
+    return target
+
 ROUND_RANK = {"prelim": 0, "quarter": 1, "semi": 2, "final": 3}
 _ROUND_WORDS = re.compile(r"\b(prelim\w*|quarter[- ]?\w*|semi[- ]?\w*|final\w*|round \d+)\b", re.I)
 _ROLE_WORDS = re.compile(r"\b(leaders?|followers?)\b", re.I)
@@ -1280,6 +1397,7 @@ def main():
     relabel_missing_prelims(all_rows)
     note_missing_from_next_round(all_rows)
     mark_ambiguous(all_rows)
+    merge_name_variants(all_rows)
 
     # How many individuals (this role only, e.g. 50 leaders vs 62
     # followers if uneven -- Todd's direction) competed in this exact

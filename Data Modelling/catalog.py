@@ -562,6 +562,11 @@ DATASETS.update({
         "attendance_grade": STR,      # A results hold the field | B full-names form | C initials | D first names | E neither
         "competitors": INT, "in_results": INT, "in_jj_results": INT,
         "in_form_list": INT, "form_only": INT, "jj_results_not_on_form": INT, "form_unmatched": INT}),
+    # every name key merge_name_variants() folded into another identity ([234]), for review: a wrong one
+    # is undone in confirmed_name_changes.csv (scraped_name = the name, wscid = merged_into, different people)
+    "name_variant_merges": ("03_primary", "merge", {
+        "name_key": STR, "names": STR, "merged_into": STR, "merged_into_names": STR, "rows": INT,
+        "years": STR, "how": STR}),
     "edition_competitors_review": ("04_feature", "edition_competitors", {  # one dancer, two WSDC ids? ([225])
         "event_edition_id": STR, "form_name": STR, "form_wscid": STR, "results_name": STR, "results_wscid": STR,
         "detail": STR}),
@@ -646,6 +651,7 @@ REVIEW_DATASETS = {
     "merge_conflicts", "dc_score_failures", "identity_review", "wsdc_aliases",
     "export_losses", "event_editions_review", "competitions_review", "wsdc_source_differences", "judge_identity_review",
     "dancers_review", "subregion_map_review", "edition_competitors_review", "dancer_reported_locations_review",
+    "name_variant_merges",
 }
 
 

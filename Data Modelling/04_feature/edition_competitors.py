@@ -20,10 +20,11 @@ Each name on a form is matched to the identity the results use, first rule that 
   5. registry_name   else exactly one WSDC registration with that name;
   6. results_name    else the identity 90%+ of the results' rows with that name carry;
   7. nearby_name     else exactly one dancer competing within a year of the edition (at other events)
-                     whose name is alike(): the same surname and a first name that is the same, a
-                     short form ("Max" / Maximilian), a listed nickname or a spelling variant, middle
-                     names ignored ("Luis Carreira" / Luis Tinoco Carreira); or the same first name and
-                     a one-letter surname variant (Mowrey / Mowery). Never a dancer already at the edition.
+                     whose name is names_alike() (dancer_identity.py): the same surname and a first
+                     name that is the same, a short form ("Max" / Maximilian), a listed nickname or a
+                     spelling variant, middle names ignored ("Luis Carreira" / Luis Tinoco Carreira);
+                     or the same first name and a one-letter surname variant (Mowrey / Mowery). Never
+                     a dancer already at the edition.
   8. unmatched       else `n:<name>`, as the results name a dancer without a WSDC id -- the same
                      key, so the same person lines up across the forms and the results.
 
@@ -66,7 +67,7 @@ sys.path.insert(0, os.path.join(HERE, ".."))        # Data Modelling: catalog.py
 sys.path.insert(0, os.path.join(HERE, "..", "03_primary", "crosswalks"))
 import catalog  # noqa: E402
 import dancer_identity  # noqa: E402
-from dancer_identity import norm_name  # noqa: E402
+from dancer_identity import names_alike, norm_name  # noqa: E402
 
 JJ_BUCKETS = {"wsdc_pointed_leveled", "wsdc_pointed_other"}  # WSDC Jack & Jill divisions: what the form lists
 
@@ -97,31 +98,6 @@ def agrees(form_name, registry_name):
         return True
     parts = lambda w: set(re.split(r"[- ]", " ".join(w)))  # noqa: E731
     return len(parts(a) & parts(b)) >= 2
-
-
-def first_alike(a, b):
-    """Two first names one dancer could use: the same, one a short form of the other ("max" /
-    "maximilian", "jon" / "jonathan"), a spelling variant (>= 0.85 alike, same first two letters:
-    "aleksei" / "aleksey"), or one a listed nickname of the other ("betsy" / "elizabeth"). Two names
-    that only share a nickname aren't enough: "margaret" and "magdalena" are both "maggie"."""
-    if a == b:
-        return True
-    if min(len(a), len(b)) >= 3 and (a.startswith(b) or b.startswith(a)):
-        return True
-    if a[:2] == b[:2] and difflib.SequenceMatcher(None, a, b).ratio() >= 0.85:
-        return True
-    return b in dancer_identity.NICKNAMES.get(a, ()) or a in dancer_identity.NICKNAMES.get(b, ())
-
-
-def alike(a, b):
-    """Two full names (word lists) for one dancer, first and last words compared, middle names
-    ignored: the same surname, or a shared part of a double one (Bourdo / Bourdo-Moulder), with
-    first_alike() first names; or the same first name and a one-letter-ish surname variant."""
-    fa, fb, la, lb = a[0], b[0], a[-1], b[-1]
-    parts = lambda s: set(s.replace("-", " ").split())  # noqa: E731
-    if (la == lb or (min(len(la), len(lb)) >= 4 and parts(la) & parts(lb))) and first_alike(fa, fb):
-        return True
-    return fa == fb and la[:3] == lb[:3] and difflib.SequenceMatcher(None, la, lb).ratio() >= 0.85
 
 
 def initial_key(name):
@@ -298,7 +274,7 @@ def main():
 
     def nearby(name, eid):
         """The one dancer competing within a year of the edition, not at it, whose name fits: by
-        initial and surname for an initials name, else alike()."""
+        initial and surname for an initials name, else names_alike()."""
         y, w = ed_year.get(eid), name.split()
         if y is None or len(w) < 2:
             return None
@@ -308,7 +284,7 @@ def main():
             found = {i for i in by_initial.get(initial_key(name), ()) if active(i)}
         else:
             found = {i for i in by_surname.get(w[-1][:4], ()) if active(i) and
-                     any(len(n.split()) >= 2 and alike(w, n.split()) for n in ident_names[i])}
+                     any(len(n.split()) >= 2 and names_alike(w, n.split()) for n in ident_names[i])}
         return next(iter(found)) if len(found) == 1 else None
 
     # ---- match each form name

@@ -30,11 +30,12 @@ Two parts, so the regions are both stable and up to date:
    stayed.
 
 Dancers (dancer_regions): home is the sub-region of most of their entries over all their years
-(ties: the most recent) -- checked against where 8,673 dancers say they live (danceconvention's
+(ties: the most recent; the results forms' competitor lists count as entries, [232]) -- checked against where 8,673 dancers say they live (danceconvention's
 reported hometowns, [230]), all years agree 81.1% of the time, the latest two years 80.1% ([231]).
 Homes follow the editions' sub-regions: where a dancer's events' crowds belong, which is usually, not always, where the events are.
 
-Reads primary_event_editions and dancer_entries. Writes subregion_map, event_edition_regions,
+Reads primary_event_editions, dancer_entries and edition_competitors (the votes and homes count
+the results forms' competitor lists too, [232]). Writes subregion_map, event_edition_regions,
 dancer_regions and subregion_map_review (Data Quality Checks). Without coordinates (scrape-only) the
 nearest-series step does nothing; groups no name fits are named "unnamed <n>" and listed in the review.
 
@@ -68,6 +69,31 @@ def load_views(con):
                 % catalog.path("primary_event_editions").replace("'", "''"))
     con.execute("CREATE OR REPLACE VIEW dancer_entries AS SELECT * FROM read_parquet('%s')"
                 % catalog.path("dancer_entries").replace("'", "''"))
+    # who was at each edition, for the votes and dancers' homes ([232]): every dancer with an entry,
+    # plus the results forms' competitor lists (edition_competitors), which name the rest of the field
+    # where only finalists were scraped. Names known only by first name (n:<name>@<edition>) are left
+    # out (every "Alex" isn't one person); the votes also leave out ambiguous identities. The map keeps to dancer_entries: changing its input is a
+    # refresh. Without edition_competitors (not built), the entries alone.
+    lists = ""
+    if catalog.exists("edition_competitors"):
+        lists = """
+        UNION
+        SELECT
+            c.identity,
+            c.event_edition_id,
+            e.start_date AS event_edition_date
+        FROM read_parquet('%s') AS c
+        JOIN event_editions AS e USING (event_edition_id)
+        WHERE c.identity NOT LIKE '%%@%%'
+        """ % catalog.path("edition_competitors").replace("'", "''")
+    con.execute("""
+        CREATE OR REPLACE VIEW attendance AS
+        SELECT
+            identity,
+            event_edition_id,
+            event_edition_date
+        FROM dancer_entries
+        %s""" % lists)
 
 
 def create_macros(con):
@@ -380,7 +406,7 @@ def build_editions(con):
                     ee.event_edition_id,
                     ee.event_series_id,
                     ee.start_date
-                FROM dancer_entries AS e
+                FROM attendance AS e
                 JOIN eds AS ee USING (event_edition_id)
                 WHERE e.identity NOT LIKE 'ambiguous:%%'
                     AND ee.start_date IS NOT NULL
@@ -434,7 +460,9 @@ def build_editions(con):
                 SELECT
                     b.event_edition_id,
                     b.subregion,
-                    sum(b.share) / sqrt(any_value(z.size)) AS votes
+                    -- rounded: summing floats in a different order (a changed input or plan) moves the
+                    -- last digits, enough to flip a share sitting at MIN_VOTE_SHARE or a near-tie ([232])
+                    round(sum(b.share) / sqrt(any_value(z.size)), 9) AS votes
                 FROM ballots AS b
                 JOIN sizes AS z USING (subregion)
                 GROUP BY b.event_edition_id, b.subregion
@@ -443,8 +471,8 @@ def build_editions(con):
             result AS (
                 SELECT
                     t.event_edition_id,
-                    arg_max(t.subregion, t.votes) AS vote_subregion,
-                    max(t.votes) / sum(t.votes) AS vote_share,
+                    arg_max(t.subregion, (t.votes, t.subregion)) AS vote_subregion,  -- ties: by name, so reruns agree
+                    round(max(t.votes) / sum(t.votes), 6) AS vote_share,
                     any_value(v.voters) AS voters
                 FROM tally AS t
                 JOIN (
@@ -527,7 +555,7 @@ def build_dancers(con):
                     e.event_edition_date AS d,
                     r.region,
                     r.subregion
-                FROM dancer_entries AS e
+                FROM attendance AS e
                 JOIN event_edition_regions_t AS r USING (event_edition_id)
                 WHERE r.subregion IS NOT NULL
                     AND e.event_edition_date IS NOT NULL

@@ -914,7 +914,7 @@ Reports left out, and places worth a look: `issue` is `name: several dancers` (t
 
 ### dancer_regions
 
-One row per dancer with an entry (`identity`). `home_region` / `home_subregion`: the sub-region of most of their entries over all their years (ties: the most recent), from `event_edition_regions` (`[231]`); `home_share` (the share of their entries there), `entries` (their entries with a sub-region). Homes follow the editions' sub-regions -- where a dancer's events' crowds belong, usually but not always where the events are (SwingCouver's Vancouver editions vote US West).
+One row per dancer with an entry (`identity`). `home_region` / `home_subregion`: the sub-region of most of their entries over all their years (ties: the most recent), from `event_edition_regions` (`[231]`); `home_share` (the share of their entries there), `entries` (their entries with a sub-region). Entries are editions they competed at: in the results, or on the results form's competitor list (`edition_competitors`, `[232]`); each edition's vote counts the lists too. Homes follow the editions' sub-regions -- where a dancer's events' crowds belong, usually but not always where the events are (SwingCouver's Vancouver editions vote US West).
 
 ### subregion_map_review
 

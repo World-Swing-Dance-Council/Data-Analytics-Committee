@@ -7149,3 +7149,18 @@ to danceconvention's events (Russia, Asia-Pacific, Texas). `dancer_regions` keep
 and `entries` (was `recent_entries`) over all years, and drops `career_home_*` (now the same thing).
 1,713 dancers' homes changed sub-region (314 region). Region Determination.ipynb and Regional
 Trends.ipynb read `entries` now; Regional Trends already used a career home of its own.
+
+**[232]** 2026-11-24 — **The results forms' competitor lists count in the regions' votes and homes.**
+`regions.py` now reads who was at each edition from `dancer_entries` plus `edition_competitors` ([225]),
+dropping first-name-only names (`n:<name>@<edition>`). The lists add 14,313 dancer-editions since 2022
+(+8%) across 404 editions, where only finalists were scraped: 12.5 more voters per edition since 2023.
+The map keeps to `dancer_entries`; changing its input is a deliberate refresh, for later. Effect: no
+2023-26 edition changed sub-region. Because each vote is weighted by its sub-region's share of all
+votes, the lists shift weights slightly everywhere: 13 older editions near the 50% line changed how
+they were settled (vote or previous edition) but not their sub-region, and 2 changed, both from Canada
+to US Northeast: Vermont Swing Dance Championships 2012 and Upstate Dance Challenge 2018 (both US events).
+Homes: 252 changed sub-region and 2,420 more dancers have one, but 2,415 of those are name-only dancers
+seen only on the forms, who aren't in `dancers` (it holds WSDC's registry plus the results), so
+`dancers` gains 5. Agreement with reported homes ([231]): 81.1% to 81.4%. Also: the vote tally and share
+are rounded (9 and 6 places) and a tie goes to the sub-region first by name, so a rerun gives the same
+answer whatever order DuckDB sums in (checked: two runs identical).

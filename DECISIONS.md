@@ -7226,3 +7226,70 @@ ids (Anita Palkovi 24392 / Palkovics 25805) -- WSDC's registry, not ours to join
 Pipeline rerun from normalize_sources.py, and competitor_counts with it: name keys 17,038 -> 16,592,
 `dancers` 45,469 -> 45,023, rows and WSDC ids unchanged. Competitor Counts' check ([233]) now -1.3% to
 +2.6% (2023-26); the estimates moved under 1% (partly newer data since their last run).
+
+**[235]** 2026-11-25 — **The results forms' competitor lists become a dataset, and fill in dancers' attendance (Todd's request).**
+The forms' lists ([225]) name people the results can't: everyone knocked out in a round we don't have
+(at events whose results are only WSDC's finals) and people who entered only outside the Jack & Jills
+([233]). For dancers active in 2023-26, about 7% more events (most in 2023-24, as scraping caught up).
+Todd: make the lists a top-level dataset, named **Results Form Competitor Lists**; count a dancer's events
+as one number (22, not "18 + 4"); and give the people only a list names a page, since their history rows
+keep it from looking empty. Built:
+- `results_form_competitor_lists` (05): `edition_competitors`' list rows -- edition, identity, the dancer's
+  and the form's name, the printed id, how it was matched, and whether they have a result there. Its own
+  export folder, with schema.md and an Examples notebook.
+- `event_editions` (05) gains `competitors` (results and list together) and `attendance_grade` (A-E).
+- `dancers` (05): `events`, `first_seen_date` and `last_seen_date` count the editions only a list places
+  someone at (5,887 dancers); `row_info.identity_methods.competitor_list` says how many. The people a list
+  names who have no result anywhere are added (678): a name, events, dates, home region, nothing the
+  results would give. Todd preferred `row_info` to a new column: `row_info.name.source` is
+  `results_form_competitor_list` (filter it out to count people with a result).
+- The lookup app: Events counts both; a list-only event is a muted row in the history ("On the competitor
+  list · no placement recorded", "matched by name" where only a name settled it); list-only people have
+  pages and come up in search.
+Reading the list-only people first turned up matching faults, fixed in `edition_competitors.py`:
+- Initials. An unmatched "A Davis" was one `n:a_davis` across every event. Todd wasn't comfortable adding
+  initials-only people, and they aren't identifiable: an unmatched initials name is now kept to its
+  edition (`n:<name>@<edition>`), like first-names-only, so never a dancer.
+- A name two or more registered dancers share was a new person (Kathy Palmer, 16 events, all of them in
+  the results as `ambiguous:kathy_palmer`; Ian Cameron, the registry's Ian J and Ian Gray Cameron): now
+  `registry_ambiguous`, the results' ambiguous identity -- where 2+ registrations have the name, or the
+  results already hold it as ambiguous -- and `in_results` sees the results' ambiguous rows.
+- Couples on one line ("Sepp & Heidi") split into two names; square-bracketed country tags ("[HU]")
+  dropped before matching; one-word names kept to their edition; teams and division labels caught in
+  the lists ("All-European Avalanche", "Country Swing (Leader)", "Jackpot&Jill with") left out.
+- A full name outside `nearby_name`'s year: Todd confirmed the list's "Ambre Nogueira" (March 2023) is
+  27798, registered as Ambre Hireche Nogueira, whose first result is at the same event two years later.
+  New `series_name`: the one dancer at the event's other editions, not this one, whose name fits
+  (`names_alike`), as `series_initial` does for initials. 32 names, e.g. Bambi Peeble -> Preble, Felix
+  Wager [DE] -> Wagner, Arthur Scott -> Loki Scott (who competes as both), and one Ian Cameron where only
+  one of the two competes at that event.
+List-only people went from 1,409 to 678; dancers 45,023 -> 45,701 (5,887 with list events counted). Notebooks rerun: New Event Impact and
+the board paper (New Event Pause Options.md) moved a point or so, conclusions unchanged; Competitor
+Counts' check now -1.6% to +0.6%.
+
+**[236]** 2026-11-25 — **Name keys a WSDC id's own evidence names: spellings merged, the rest queued for Todd (Todd's request).**
+Todd: "Arthur Scott" was a separate record, a name key on 40 rows, while the page printed 18322 (Loki
+Scott) beside "Arthur Scott" at WSDC event 8 (October 2024) and WSDC's finals link the name to 18322.
+Todd confirmed them the same; a `same person` line in `confirmed_name_changes.csv` settles it. Neither
+rule caught it: Arthur isn't a spelling of Loki ([234]), and [234] never merges two identities seen at
+one event -- these were, because 18322's WSDC-backed finals sat beside the name key's prelims.
+The pattern, systematically: a name key whose exact name a WSDC id's own explicit rows carry (its id
+printed, or WSDC's record of the result), no other id's rows carrying it, the two never in the same
+round. 56 name keys (about 570 rows) before this change, three kinds:
+- spellings of the registered name: `merge_wsdc.merge_evidenced_spellings()` folds them in, after WSDC's
+  records are matched to rows (that's where most of the evidence comes from, so it can't be in [234]'s
+  merge, which runs before). It lets the two share an event, requiring only that they never share a
+  round; the name must pass [234]'s rule against the registered name (`names_alike`, middle names not
+  differing), main roles agree, no `different people` line. Rows take method `name_variant`.
+- other names, very likely the same person (married names: Evgeniya Kilkis / Romanenkova; name changes:
+  Arthur / Loki Scott; chosen names: Chung-Kai / Neil Yu) -- and
+- the evidence itself wrong, a partner's id on the row (Larry / Rebecca Hammett, Uriel Salazar / Hannah
+  Uriel). No rule tells these two apart, so `calculated_fields.append_evidence_name_candidates()` queues
+  each in `confirmed_name_changes.csv`, decision blank, with the evidence in its note; Todd's decision
+  applies at the next run from `dancer_identity.py`.
+Result: 5 spellings folded automatically (Chris Pirkle, Deb Ashcroft, Byron Brunnerie, Lilla Karina Kovacs,
+Marion D'Angelo); fewer than the ~15 estimated, because the spelling rule is strict by design ([234]):
+Elizabeth / Elli, Evelyn / Evie, Alena / Alyona and the surname-first names (Dmitriyev Artem) don't pass
+it, so they're queued with the rest. 44 lines queued for Todd. Arthur Scott's 48 rows are 18322's.
+Name keys 16,590 -> 16,585; dancers 45,694. Notebooks rerun; figures quoted in New Event Impact, the board
+paper and Competitor Counts unchanged.

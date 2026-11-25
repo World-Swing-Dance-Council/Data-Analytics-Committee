@@ -4,7 +4,7 @@ WSDC Lookup is a small local web app for browsing the Competition Results data:
 
 - browse the events newest first, a year at a time (starting at the current one) or all at once -- by default those with WSDC results, or those without, or all -- and filtered by kind of dot or by WCS region or sub-region if you like (the home page);
 - search for a dancer, by name or WSDC id, or for an event;
-- see a dancer's history, one row per competition;
+- see a dancer's history, one row per competition, with the events only a WSDC results form's competitor list places them at (knocked out in a round we don't have, or entered only outside the Jack & Jills) -- and a page for each person a list names who has no result at all;
 - see every competition at an event;
 - see each competition round by round, with judges' marks and WSDC's own record of the final;
 - see where and when each event ran (dates, city, venue, hotel, website, map), how big each competition was (WSDC's own entrant counts, tiers, finals), and every edition of an event on one page, with its size over the years;

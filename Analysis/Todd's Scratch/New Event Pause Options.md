@@ -13,7 +13,7 @@ On 10 June 2026 the board stopped issuing licences for new events, after event d
 **What the data shows**
 
 - **New events since COVID are mostly European.** 59 new events started in 2023-26: 37 in Europe, 14 in North America.
-- **In North America, new events draw on the same dancers as the events around them.** 70% of their competitors had competed within 300 km in the two years before (59% for established events).
+- **In North America, new events draw on the same dancers as the events around them.** 71% of their competitors had competed within 300 km in the two years before (59% for established events).
 - **But those dancers mostly keep going to the established event.** Regulars who went to a new event came back to their established event as often as regulars who went to another nearby event instead.
 - **The concern holds in a few places, not generally.** Where events grew faster than dancers (the US Northeast in 2025), established events nearby grew less, mostly because they gained fewer new dancers. Elsewhere the number of dancers grew as fast as the number of events or faster, and new events brought more first-time competitors than established ones.
 - **The North American surge followed a rule change.** WSDC's Time / Distance Rule already spaces new events from established ones. In 2025 its radius in North America was halved, from 400 miles (640 km) to 200 miles (322 km). All 5 North American new events in 2023-24 met the old 400-mile rule. 6 of the 9 since 2025 would not have, including all 4 in the US Northeast.
@@ -52,7 +52,7 @@ Of each event's competitors in 2024-26, the share who had competed within 300 km
 
 | | New events | Established events |
 |---|---|---|
-| North America | 70% | 59% |
+| North America | 71% | 59% |
 | Europe | 48% | 56% |
 
 Most North American new events share half or more of their field with one established event nearby: Westie Weekend (College Park) with DC Swing eXperience (69%), Retaliation Swing (Seattle) with Easter Swing (67%), Carolina Summer Swing with Charlotte WestieFest (66%), SASS (Albany) with the Boston Tea Party (63%). European new events are less local, and more of their competitors are new to competing.
@@ -63,11 +63,11 @@ For established events with a new event nearby, the share of last year's competi
 
 | Regulars who went to... (other events attended) | North America | Europe |
 |---|---|---|
-| a nearby established event (1) / the new event (1) | 35% / 37% | 38% / 37% |
+| a nearby established event (1) / the new event (1) | 35% / 38% | 38% / 37% |
 | a nearby established event (2-3) / the new event (2-3) | 45% / 47% | 50% / 50% |
 | a nearby established event (4+) / the new event (4+) | 60% / 54% | 55% / 51% |
 
-Going to a new event didn't stop dancers going back to the established one, except slightly among the most active dancers. Within the same area and year, North American events near a new event kept 1.9 points fewer of their regulars (about 6 of a typical 340), a difference too small to separate from none.
+Going to a new event didn't stop dancers going back to the established one, except slightly among the most active dancers. Within the same area and year, North American events near a new event kept 2.1 points fewer of their regulars (about 7 of a typical 340), a difference too small to separate from none.
 
 ### Where the concern holds
 
@@ -75,15 +75,15 @@ Each area's events and distinct competitors, year on year:
 
 | Area, year | Events | Competitors | Events per competitor |
 |---|---|---|---|
-| US Northeast, 2025 | +15% (3 new) | -2% | 2.32 to 2.37 |
-| Canada, 2025 | +20% (1 new) | -2% | 1.33 to 1.58 |
-| Germany, Netherlands & Switzerland, 2025 | +18% | +31% | 1.77 to 1.97 |
-| Nordic & Baltic, 2025 | +8% | +21% | 1.99 to 2.15 |
-| US Southeast, 2025 | +7% | +16% | 1.97 to 2.14 |
+| US Northeast, 2025 | +15% (3 new) | -2% | 2.33 to 2.37 |
+| Canada, 2025 | +20% (1 new) | -3% | 1.33 to 1.59 |
+| Germany, Netherlands & Switzerland, 2025 | +18% | +32% | 1.78 to 1.97 |
+| Nordic & Baltic, 2025 | +8% | +22% | 1.99 to 2.15 |
+| US Southeast, 2025 | +7% | +15% | 1.99 to 2.16 |
 
-In the US Northeast, more events met the same dancers, and established events nearby mostly didn't grow: the Boston Tea Party fell 24% and Liberty 15% in 2026, Swustlicious 18% and Countdown Swing Boston 13% in 2025. Across North America, established events near a new event grew about 6 points less than others in their area (a wide range: -14 to +2). With their regulars still coming back, the shortfall is mostly first-time competitors who started at the new event instead.
+In the US Northeast, more events met the same dancers, and established events nearby mostly didn't grow: the Boston Tea Party fell 24% and Liberty 15% in 2026, Swustlicious 16% and Countdown Swing Boston 13% in 2025. Across North America, established events near a new event grew about 6 points less than others in their area (a wide range: -14 to +2). With their regulars still coming back, the shortfall is mostly first-time competitors who started at the new event instead.
 
-Elsewhere new events grew the pool. First-time competitors were 14% of new events' fields in North America and 18% in Europe, against 10% at established events.
+Elsewhere new events grew the pool. First-time competitors were 13% of new events' fields in North America and 18% in Europe, against 9-10% at established events.
 
 ### What the rules already do
 

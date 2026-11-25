@@ -552,7 +552,7 @@ DATASETS.update({
         "in_results": BOOL,           # any result at the edition
         "in_jj_results": BOOL,        # a WSDC Jack & Jill result (what the form's list covers)
         "in_form_list": BOOL,         # on the results form's Competitors List
-        "form_match": STR,            # id_given | edition | edition_close | alias | registry_name | results_name |
+        "form_match": STR,            # id_given | edition | edition_close | alias | registry_name | registry_ambiguous | results_name | nearby_name | series_name |
                                       # edition_initial | series_initial | edition_pair | unmatched
         "form_name": STR, "wsdc_id_given": STR}),
     "edition_competitor_lists": ("04_feature", "edition_competitors", {  # one row per edition
@@ -567,6 +567,13 @@ DATASETS.update({
     "name_variant_merges": ("03_primary", "merge", {
         "name_key": STR, "names": STR, "merged_into": STR, "merged_into_names": STR, "rows": INT,
         "years": STR, "how": STR}),
+    # one row per person on a results form's competitor list at an edition where they have no result
+    # ([235]); 05's dancers counts these editions too, and adds the people with no result anywhere
+    "dancer_list_events": ("04_feature", "edition_competitors", {
+        "identity": STR,
+        "name": STR,                  # the name the lists give them most
+        "list_events": INT,           # editions only the lists place them at
+        "first_list_date": DATE, "last_list_date": DATE}),
     "edition_competitors_review": ("04_feature", "edition_competitors", {  # one dancer, two WSDC ids? ([225])
         "event_edition_id": STR, "form_name": STR, "form_wscid": STR, "results_name": STR, "results_wscid": STR,
         "detail": STR}),
@@ -617,7 +624,10 @@ DATASETS.update({
 DATASETS.update({
     "event_editions": ("05_model_input", "analytical", dict(DATASETS["primary_event_editions"][2], **{
         # event_edition_regions: the WCS region and sub-region; how it was decided is in row_info.subregion.source
-        "region": STR, "subregion": STR})),
+        "region": STR, "subregion": STR,
+        # edition_competitor_lists ([235]): the whole field, results and the results form's competitor
+        # list together, and how complete it is (A-E, [225])
+        "competitors": INT, "attendance_grade": STR})),
     "dancers": ("05_model_input", "analytical", dict(DATASETS["primary_dancers"][2], **{
         "home_region": STR, "home_subregion": STR,  # dancer_regions
         "reported_home_city": STR, "reported_home_state": STR, "reported_home_country": STR,
@@ -626,6 +636,17 @@ DATASETS.update({
         "competition_id": STR})),     # competition_divisions
     "competitions": ("05_model_input", "analytical", dict(DATASETS["primary_competitions"][2], **{
         k: v for k, v in DATASETS["competition_eligibility"][2].items() if k not in ("competition_id", "role")})),
+    # the names on the WSDC results forms' competitor lists, each matched to a dancer ([235]):
+    # edition_competitors' form rows
+    "results_form_competitor_lists": ("05_model_input", "analytical", {
+        "event_edition_id": STR,
+        "identity": STR,              # as in results and dancers; n:<name>@<edition> for a first-name-only form
+        "competitor_name": STR,       # the dancer's name (WSDC's registered name, else the form's)
+        "form_name": STR,             # the name as the form prints it
+        "wsdc_id_given": STR,         # the WSDC id the form prints beside it, if any
+        "form_match": STR,            # how the name was matched (edition_competitors.form_match)
+        "in_results": BOOL,           # they have a result at this edition
+        "in_jj_results": BOOL}),      # ... a WSDC Jack & Jill result
 })
 
 

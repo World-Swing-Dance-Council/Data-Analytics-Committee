@@ -60,7 +60,7 @@ import json
 import os
 import re
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))  # the repo root: config.py
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))  # Data Modelling: catalog.py
@@ -199,6 +199,9 @@ def main():
     n_alias = append_alias_candidates(results)
     print("  confirmed_name_changes.csv: %d near-miss aliases to decide appended (DECISIONS.md [168])" % n_alias,
           flush=True)
+    n_evid = append_evidence_name_candidates(results)
+    print("  confirmed_name_changes.csv: %d name keys a WSDC id's own evidence names, to decide, appended "
+          "(DECISIONS.md [236])" % n_evid, flush=True)
     print("  identity_review: %d rows whose row_info.identity names other ids, %d identities"
           % (len(review), len({r["identity"] for r in review})), flush=True)
 
@@ -274,6 +277,83 @@ def append_name_candidates(review):
                 "note": "added by the pipeline %s: currently %s; evidence on %d rows at %d events -- %s"
                         % (today, v["identity"], v["rows"], len(v["events"]),
                            ", ".join("%s x%d" % kv for kv in v["reasons"].most_common())),
+                "n_events": len(v["events"]), "rows": v["rows"],
+                "scraped_name_years": "%d-%d" % (min(v["years"]), max(v["years"])) if v["years"] else "",
+                "wsdc_name_years": "%d-%d" % tuple(wy) if wy else ""})
+    return len(new)
+
+
+def append_evidence_name_candidates(results):
+    """Adds to confirmed_name_changes.csv each name key (`n:<name>`) whose exact name a WSDC id's own
+    explicit rows carry -- the id printed beside it, or WSDC's record of the result -- when no other id's
+    rows do and the two never danced in the same round (DECISIONS.md [236]): Arthur Scott, a name key
+    on 40 rows, is the name 18322 (Loki Scott) has printed beside it. merge_name_variants() folds in
+    the ones that are spellings of the registered name; what's left is a married name, a chosen name
+    or a nickname -- or a partner's id on the wrong row (Larry / Rebecca Hammett), so Todd decides.
+    Decision blank; lines already in the file are never changed. Returns how many lines it added."""
+    import csv
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "crosswalks"))
+    from dancer_identity import CONFIRMED_PATH, CONFIRMED_COLUMNS, norm_name, build_wsdc_display_names
+    display = build_wsdc_display_names()
+    have = set()
+    if os.path.exists(CONFIRMED_PATH):
+        with open(CONFIRMED_PATH, encoding="utf-8", newline="") as f:
+            have = {(norm_name(r.get("scraped_name") or ""), (r.get("wscid") or "").strip()) for r in csv.DictReader(f)}
+    sorted_key = lambda n: " ".join(sorted(norm_name(n or "").split()))  # noqa: E731
+    evidence = defaultdict(lambda: defaultdict(set))  # name -> WSDC id -> editions where its explicit rows carry it
+    keys = defaultdict(lambda: {"rows": 0, "events": set(), "years": set(), "name": None})
+    rounds = defaultdict(set)
+    for r in results:
+        ident = r["identity"] or ""
+        rounds[ident].add((r["event_edition_id"], r["source"], r["raw_division"], r["wsdc_division"], r["round"], r["role"]))
+        if re.fullmatch(r"[0-9]+", ident):
+            info = r["row_info"] if isinstance(r["row_info"], dict) else json.loads(r["row_info"] or "{}")
+            if (info.get("identity") or {}).get("basis") in ("explicit_page", "explicit_wsdc"):
+                k = sorted_key(r["competitor_name"])
+                if k and k != sorted_key(display.get(ident)):
+                    evidence[k][ident].add(r["event_edition_id"])
+        elif ident.startswith("n:"):
+            k = keys[ident]
+            k["rows"] += 1
+            k["events"].add(r["event_edition_id"])
+            k["name"] = k["name"] or r["competitor_name"]
+            if r["event_edition_date"]:
+                k["years"].add(r["event_edition_date"].year)
+    years = {}
+    for p in catalog.load("wsdc_placements"):
+        y = years.setdefault(p["wscid"], [p["event_date"].year, p["event_date"].year])
+        y[0], y[1] = min(y[0], p["event_date"].year), max(y[1], p["event_date"].year)
+    new = []
+    for key, v in keys.items():
+        ids = evidence.get(sorted_key(v["name"]), {})
+        if len(ids) != 1:
+            continue
+        wscid, eds = next(iter(ids.items()))
+        name = norm_name(v["name"])
+        if wscid not in display or (name, wscid) in have or rounds[key] & rounds[wscid]:
+            continue
+        new.append((name, wscid, key, v, len(eds)))
+    if not new:
+        return 0
+    with open(CONFIRMED_PATH, encoding="utf-8", newline="") as f:
+        header = next(csv.reader(f), None) or CONFIRMED_COLUMNS
+    with open(CONFIRMED_PATH, "rb") as f:
+        f.seek(0, 2)
+        size = f.tell()
+        f.seek(max(size - 1, 0))
+        ends_with_newline = size == 0 or f.read(1) == b"\n"
+    today = datetime.date.today().isoformat()
+    with open(CONFIRMED_PATH, "a", encoding="utf-8", newline="") as f:
+        if not ends_with_newline:
+            f.write("\r\n")
+        w = csv.DictWriter(f, fieldnames=header, lineterminator="\r\n", extrasaction="ignore")
+        for name, wscid, key, v, n_eds in sorted(new, key=lambda x: (-x[3]["rows"], x[0])):
+            wy = years.get(wscid)
+            w.writerow({
+                "scraped_name": name, "wscid": wscid, "wsdc_name": display.get(wscid, ""), "decision": "",
+                "note": "added by the pipeline %s: %s's own evidence (id printed, or WSDC's record) carries this name "
+                        "at %d event%s; %s, on %d rows at %d events, is never in the same round ([236])"
+                        % (today, wscid, n_eds, "" if n_eds == 1 else "s", key, v["rows"], len(v["events"])),
                 "n_events": len(v["events"]), "rows": v["rows"],
                 "scraped_name_years": "%d-%d" % (min(v["years"]), max(v["years"])) if v["years"] else "",
                 "wsdc_name_years": "%d-%d" % tuple(wy) if wy else ""})

@@ -72,6 +72,17 @@ from dancer_identity import names_alike, norm_name  # noqa: E402
 JJ_BUCKETS = {"wsdc_pointed_leveled", "wsdc_pointed_other"}  # WSDC Jack & Jill divisions: what the form lists
 
 
+SQUARE_TAG_RE = re.compile(r"\[[^\]]*\]")
+NOT_A_PERSON_RE = re.compile(r"^all-|\b(team|crew|troupe|company|swing club)\b")
+NOT_A_NAME_RE = re.compile(r"\((leader|follower)\)|\bwith\s*$|:|\bjn?j\b|\bj&j\b|\bstrictly\b", re.I)
+
+
+def tidy(raw):
+    """A form's name to show for someone it alone names: country tags off, ALL CAPS in title case."""
+    s = re.sub(r"\s+", " ", re.sub(r"\s*[\[(][A-Za-z]{2,3}[\])]", "", (raw or "").replace("?", ""))).strip(" -.")
+    return s.title() if s.isupper() else s
+
+
 def slugify(name):  # as normalize_sources.slugify: the results' n:<name> key
     ascii_only = unicodedata.normalize("NFKD", str(name)).encode("ascii", "ignore").decode("ascii")
     return re.sub(r"[^a-z0-9]+", "_", ascii_only.lower()).strip("_") or "unknown"
@@ -221,12 +232,13 @@ def main():
 
     if not dancer_identity.NICKNAMES:
         dancer_identity.NICKNAMES.update(dancer_identity.load_nicknames())
-    editions, renamed, series_of, scraped, ed_year = set(), {}, {}, set(), {}
+    editions, renamed, series_of, scraped, ed_year, ed_date = set(), {}, {}, set(), {}, {}
     for e in catalog.load("primary_event_editions"):
         editions.add(e["event_edition_id"])
         series_of[e["event_edition_id"]] = e["event_series_id"]
         if e["start_date"]:
             ed_year[e["event_edition_id"]] = int(str(e["start_date"])[:4])
+            ed_date[e["event_edition_id"]] = e["start_date"]
         if e["scraped_sources"]:
             scraped.add(e["event_edition_id"])
         for old in (json.loads(e["row_info"]) if e["row_info"] else {}).get("id_history", []):
@@ -238,12 +250,18 @@ def main():
     results_names = defaultdict(Counter)  # name key -> identities, everywhere
     ident_years = defaultdict(lambda: defaultdict(set))  # identity -> year -> editions
     ident_names = defaultdict(set)                        # identity -> its names
+    amb_jj = {}                           # (edition, ambiguous:<name>) -> a Jack & Jill result there
+    ambiguous_keys = set()                # the results' ambiguous:<name> identities (registered names with middle names too)
     division_people = defaultdict(set)    # (edition, source, raw division, WSDC division, role) -> people
     for r in catalog.load("primary_results"):
         ident = r["identity"]
         if ident:  # redacted rows still fill a division, for its coverage
             division_people[(r["event_edition_id"], r["source"], r["raw_division"], r["wsdc_division"],
                              r["role"])].add(ident if ident != "redacted" else id(r))
+        if ident and ident.startswith("ambiguous:"):  # a list's ambiguous name is in the results here ([235])
+            ambiguous_keys.add(ident)
+            amb_jj[(r["event_edition_id"], ident)] = amb_jj.get((r["event_edition_id"], ident), False) \
+                or r["competition_bucket"] in JJ_BUCKETS
         if not ident or ident == "redacted" or ident.startswith("ambiguous:"):
             continue
         eid = r["event_edition_id"]
@@ -287,17 +305,45 @@ def main():
                      any(len(n.split()) >= 2 and names_alike(w, n.split()) for n in ident_names[i])}
         return next(iter(found)) if len(found) == 1 else None
 
+    series_people = defaultdict(set)  # series -> identities with a result at any of its editions
+    for e_id, people in at_edition.items():
+        series_people[series_of.get(e_id, e_id)] |= set(people)
+
+    def series_name(name, eid):
+        """The one dancer at the event's other editions, not this one, whose name fits (names_alike):
+        a full name's series_initial, for a dancer outside nearby()'s year ([235])."""
+        w = name.split()
+        if len(w) < 2:
+            return None
+        here = at_edition.get(eid, {})
+        found = {i for i in series_people.get(series_of.get(eid, eid), ()) if i not in here and
+                 any(len(n.split()) >= 2 and names_alike(w, n.split()) for n in ident_names[i])}
+        return next(iter(found)) if len(found) == 1 else None
+
     # ---- match each form name
     rows, unplaced, how, styles = {}, Counter(), Counter(), {}
+    forms = []
     for c in catalog.load("results_form_competitors"):
+        # a couple on one line ("Sepp & Heidi", a routine's entry) is two names ([235]); "Lisowska&Kecik",
+        # no spaces, is a double surname
+        parts = re.split(r"\s+&\s+", c["raw_name"] or "") if re.search(r"\s&\s", c["raw_name"] or "") else [c["raw_name"]]
+        forms += [dict(c, raw_name=p) for p in parts]
+    for c in forms:
         eid = wsdc_edition_id(c["wsdc_event_id"], c["wsdc_event_date"])
         eid = renamed.get(eid, eid)
         if eid not in editions:
             unplaced[c["filename"]] += 1
             continue
         styles[eid] = c["name_style"]
-        name = norm_name(c["raw_name"])
+        # a country tag in square brackets ("Tunde Horvath [HU]") goes before matching; round ones
+        # ("(FRA)") norm_name drops ([235])
+        name = norm_name(SQUARE_TAG_RE.sub(" ", (c["raw_name"] or "").replace("?", " "))).strip(" -.")
         if not name:
+            continue
+        # a team or routine entry ("All-European Avalanche"), or a division's label caught in the list
+        # ("Country Swing (Leader)", "Jackpot&Jill with")
+        if NOT_A_PERSON_RE.search(name) or NOT_A_NAME_RE.search(c["raw_name"] or ""):
+            how["not_a_person"] += 1
             continue
         key = sorted_key(name)
         given = c["wsdc_id_given"]
@@ -335,7 +381,15 @@ def main():
                     ident, method = top, "results_name"
             if ident is None and nearby(name, eid):
                 ident, method = nearby(name, eid), "nearby_name"
-        if ident is None and style == "first names only":  # kept to this edition: every "Alex" isn't one person
+            if ident is None and series_name(name, eid):
+                ident, method = series_name(name, eid), "series_name"  # the one Ambre (Hireche) Nogueira at its other years
+        if ident is None and style == "full names" and (len(by_registry_name.get(key, ())) >= 2
+                                                         or "ambiguous:%s" % slugify(name) in ambiguous_keys):
+            # a name 2+ registered dancers share (or one the results already hold as ambiguous), nothing
+            # here settling which: the results' ambiguous identity, not a new person ([235]; [159])
+            ident, method = "ambiguous:%s" % slugify(name), "registry_ambiguous"
+        elif ident is None and (style in ("first names only", "initials") or len(name.split()) < 2):
+            # kept to this edition: every "Alex", or "A Davis", isn't one person ([235])
             ident, method = "n:%s@%s" % (slugify(name), eid), "unmatched"
         elif ident is None:
             ident, method = "n:%s" % slugify(name), "unmatched"
@@ -344,9 +398,10 @@ def main():
         if row is None:
             rows[(eid, ident)] = {"event_edition_id": eid, "identity": ident,
                                   "competitor_name": wsdc_name.get(ident, name).title() if ident in wsdc_name
-                                  else c["raw_name"],
-                                  "in_results": ident in at_edition.get(eid, {}),
-                                  "in_jj_results": at_edition.get(eid, {}).get(ident, {}).get("jj", False),
+                                  else tidy(c["raw_name"]),
+                                  "in_results": ident in at_edition.get(eid, {}) or (eid, ident) in amb_jj,
+                                  "in_jj_results": at_edition.get(eid, {}).get(ident, {}).get("jj", False)
+                                  or amb_jj.get((eid, ident), False),
                                   "in_form_list": True, "form_match": method, "form_name": c["raw_name"],
                                   "wsdc_id_given": given}
     # ---- the results' competitors the forms don't list
@@ -361,6 +416,26 @@ def main():
     out = sorted(rows.values(), key=lambda r: (r["event_edition_id"], r["identity"]))
     catalog.save("edition_competitors", out)
     catalog.save("edition_competitors_review", review)
+
+    # ---- per person: the editions only the lists place them at ([235]): 05's dancers counts them in
+    # events and first/last seen, and adds the people with no result anywhere. First-name-only keys
+    # (n:<name>@<edition>) are kept to their edition, so they aren't people to count.
+    listed = defaultdict(list)
+    for r in out:
+        if r["in_form_list"] and not r["in_results"] and "@" not in r["identity"] \
+                and not r["identity"].startswith(("redacted", "ambiguous:")):
+            listed[r["identity"]].append(r)
+    list_events = []
+    for ident, rs in sorted(listed.items()):
+        dates = [ed_date[r["event_edition_id"]] for r in rs if ed_date.get(r["event_edition_id"])]
+        list_events.append({"identity": ident,
+                            "name": Counter(r["competitor_name"] for r in rs if r["competitor_name"]).most_common(1)[0][0]
+                            if any(r["competitor_name"] for r in rs) else None,
+                            "list_events": len({r["event_edition_id"] for r in rs}),
+                            "first_list_date": min(dates) if dates else None,
+                            "last_list_date": max(dates) if dates else None})
+    catalog.save("dancer_list_events", list_events)
+    print("list-only events: %d people, %d events" % (len(list_events), sum(x["list_events"] for x in list_events)))
 
     # ---- per edition: what each source holds
     per = defaultdict(Counter)

@@ -64,7 +64,7 @@ paths below are relative to it.
 9. `03_primary/editions/event_editions.py` — one row per event edition (every WSDC registry edition, every unmatched scraped edition, and WSDC's scheduled, cancelled and result-less editions from its MySQL backup), with dates, location, series and status ([194]); then `03_primary/editions/competitions.py` — one row per competition per role at every edition (WSDC divisions and every scraped contest, its rounds joined): entrants (WSDC's own counts from its backup and results forms, else the scrape), finalists, rounds, tier and points ([211]), and which competition each results division belongs to (`competition_divisions`, [219])
 10. `03_primary/merge/calculated_fields.py` — add `competition_bucket`, take each edition's name and date from `primary_event_editions`, and write `primary_results`; then `03_primary/dancers/dancers.py` — one row per person: name, other names, WSDC id, WSDC's registry snapshot, first and last appearance ([218])
 11. `04_feature/level_spells.py`, `04_feature/division_fields.py` and `04_feature/dancer_entries.py` — tables for analysis: each dancer's time at each level (first point to moving up, or censored) and when they became eligible to move up, from WSDC's records; each dancer's entries, with the points they held at the level going in and whether they were allowed to move up ([218]); and each WSDC-pointed division's entrants (WSDC's own counts, [213]), finalists and points. They feed `Analysis/Todd's Scratch/Division Progression.ipynb` ([171]/[173]); and `04_feature/competitor_counts.py` — the estimated number of unique competitors in the ladder divisions each year: overall, by role, by division, and by division and role, each with a range and a quality grade, written only for years whose estimate passes a hide-the-data test ([193]); and `04_feature/judge_alignment.py` — how closely each judge's marks in each round agree with the rest of the panel's (head-to-head pairs, the judge left out of the consensus), raw and relative to the other judges; the lookup app shows it on a judge's page ([210]); and `04_feature/competition_eligibility.py` — who was in each competition's field: entrants and the winner allowed or required to move up ([219]); and `04_feature/edition_competitors.py` — every competitor at every edition: the results plus the WSDC results forms' competitor lists, matched to WSDC ids ([225]); and `04_feature/regions.py` — WCS regions and sub-regions found from where the same dancers go: the map of sub-regions (`subregion_map`, from a pinned window), each edition's sub-region (`event_edition_regions`: the map, else its entrants' vote) and each dancer's home (`dancer_regions`) ([219]; how they're found: `Analysis/Todd's Scratch/Region Determination.ipynb`; travel between them over the years: `Regional Trends.ipynb`)
-12. `05_model_input/model_input.py` — the tables people use, under the plain names: `event_editions`, `dancers`, `results` and `competitions`, each its `primary_` table from 03 with its 04 features joined on (regions; `competition_id`; who was in the field). The notebooks, the lookup app and the export read these; the pipeline's stages read the `primary_` tables ([219])
+12. `05_model_input/model_input.py` — the tables people use, under the plain names: `event_editions`, `dancers`, `results` and `competitions`, each its `primary_` table from 03 with its 04 features joined on (regions; `competition_id`; who was in the field; the competitor lists' attendance, [235]), and `results_form_competitor_lists`, the names on the results forms' competitor lists ([235]). The notebooks, the lookup app and the export read these; the pipeline's stages read the `primary_` tables ([219])
 13. `analytical_datasets/export.py` — package the shareable datasets -- Competition Results (`results`), Event Editions (`event_editions`), Competitions (`competitions`), Dancers (`dancers`) and the Lookup App, five sibling folders ([204], [211], [218]) -- and upload them to the shared Drive. Before uploading it backs up the scrape cache to the Drive (`01_raw/raw_cache.py backup`), then checks the new results against the copy already there: if any page, event, year's rows or WSDC ids would be lost, it doesn't upload and lists the losses in `Data Quality Checks/` (`--allow-shrink` uploads anyway, when a loss is intended). `export_manifest.json` records when and from which commit each export was built ([191])
 
 Every stage's data quality output (rejections, unmatched lists, conflicts, review lists) is written to one folder, the data root's `Data Quality Checks/`, named with its provenance — e.g. `03_primary_merge_merge_conflicts.csv` ([DECISIONS.md](DECISIONS.md) [112]).
@@ -427,18 +427,23 @@ py 05_model_input/model_input.py
 py analytical_datasets/export.py      # --no-drive to skip the upload
 ```
 
-writes four sibling folders under the data root's `Analytical Datasets/` ([204], [211]):
+writes six sibling folders under the data root's `Analytical Datasets/` ([204], [211], [218], [235]):
 - **Competition Results** -- `results.parquet` / `.csv`, its `schema.md` and an examples
   notebook (from `analytical_datasets/competition_results/`);
 - **Event Editions** -- `event_editions.parquet` / `.csv`, its `schema.md` and an examples
   notebook (from `analytical_datasets/event_editions/`);
 - **Competitions** -- `competitions.parquet` / `.csv`, its `schema.md` and an examples
   notebook (from `analytical_datasets/competitions/`);
+- **Dancers** -- `dancers.parquet` / `.csv` (without the private reported-hometown columns), its
+  `schema.md` and an examples notebook (from `analytical_datasets/dancers/`);
+- **Results Form Competitor Lists** -- `results_form_competitor_lists.parquet` / `.csv`, every name on
+  a WSDC results form's competitor list matched to a dancer, its `schema.md` and an examples notebook
+  (from `analytical_datasets/results_form_competitor_lists/`);
 - **Lookup App** -- a small local web app for browsing events, dancers and competitions round by
   round (from `analytical_datasets/lookup_app/`; see its `Lookup App.md`). It reads the results
   from the Competition Results folder beside it.
 
-When `WSDC_SHARED_DRIVE` is set, it makes each of those four folders on the shared Drive's
+When `WSDC_SHARED_DRIVE` is set, it makes each of those six folders on the shared Drive's
 `Analytical Datasets/` match ([169]), leaving anything else there (Raw Cache) alone. The folders
 are self-contained: they need no repo or `config.py`.
 

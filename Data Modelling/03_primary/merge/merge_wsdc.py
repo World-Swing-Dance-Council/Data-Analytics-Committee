@@ -263,6 +263,76 @@ def _hidden(name):
     return not name or bool(re.match(r"^[*\s]+$", str(name)))
 
 
+def merge_evidenced_spellings(rows, wsdc_names):
+    """A name key that is a spelling of a WSDC dancer whose own explicit rows carry its exact name joins
+    that dancer (DECISIONS.md [236]). [234]'s name-variant merge (normalize_sources.py) never folds two
+    identities seen at the same event -- but where WSDC's record of a final, or the id the page printed,
+    puts the id on a row named "Chris Pirkle", that name's prelims under `n:chris_pirkle` at the same
+    event are the same dancer. Folded when: exactly one WSDC id's explicit rows (basis explicit_page or
+    explicit_wsdc) carry the key's name; the name is names_alike() the id's registered name, middle names
+    not differing; the two never danced in the same round; their main roles (80%+ of rows) agree where
+    both have one; and Todd hasn't said they're different people. A name that isn't a spelling (a married
+    or chosen name) is queued for Todd instead (calculated_fields.append_evidence_name_candidates).
+    In place; returns the keys folded."""
+    from dancer_identity import NICKNAMES, load_nicknames, load_confirmed, names_alike, norm_name
+    if not NICKNAMES:
+        NICKNAMES.update(load_nicknames())
+    confirmed = load_confirmed()
+    skey = lambda n: " ".join(sorted(norm_name(n or "").split()))  # noqa: E731
+    reg = {w: norm_name(n) for w, n in wsdc_names.items()}
+    evidence = defaultdict(set)   # sorted name -> WSDC ids whose explicit scraped rows carry it
+    rounds, roles, key_names = defaultdict(set), defaultdict(Counter), defaultdict(Counter)
+    for r in rows:
+        ident = r["identity"] or ""
+        rounds[ident].add((r["event_edition_id"], r["source"], r["raw_division"], r["division"], r["round"], r["role"]))
+        if r["role"] in ("leader", "follower"):
+            roles[ident][r["role"]] += 1
+        if ident.startswith("n:"):
+            key_names[ident][norm_name(r["raw_name"] or "")] += 1
+        elif ident.isdigit() and r["source"] and r["row_info"].get("identity", {}).get("basis") in ("explicit_page", "explicit_wsdc"):
+            k = skey(r["raw_name"])
+            if k and k != skey(reg.get(ident)):
+                evidence[k].add(ident)
+
+    def main_role(ident):
+        c = roles.get(ident)
+        if not c:
+            return None
+        role, n = c.most_common(1)[0]
+        return role if n >= 0.8 * sum(c.values()) else None
+
+    def middles_differ(a, b):
+        ma, mb = [x for x in a[1:-1] if len(x) > 1], [x for x in b[1:-1] if len(x) > 1]
+        return bool(ma and mb and not set(ma) & set(mb))
+
+    target = {}
+    for key, ns in key_names.items():
+        name = ns.most_common(1)[0][0]
+        ids = evidence.get(skey(name), set())
+        if len(ids) != 1:
+            continue
+        w = next(iter(ids))
+        a, b = name.split(), (reg.get(w) or "").split()
+        if len(a) < 2 or len(b) < 2 or not names_alike(a, b) or middles_differ(a, b):
+            continue
+        if rounds[key] & rounds[w] or (main_role(key) and main_role(w) and main_role(key) != main_role(w)):
+            continue
+        if confirmed.get((name, w)) == "different people":
+            continue
+        target[key] = w
+    for r in rows:
+        new = target.get(r["identity"])
+        if new:
+            info = r["row_info"].setdefault("identity", {})
+            info.update(method="name_variant", basis="inferred",
+                        detail="'%s' here; WSDC %s's own rows carry this name (its id printed, or WSDC's "
+                               "record), and it is a spelling of %s ([236])" % (r["raw_name"], new, wsdc_names.get(new) or new))
+            r["identity"] = new
+        if r.get("partner_identity") in target:
+            r["partner_identity"] = target[r["partner_identity"]]
+    return target
+
+
 def merge_hidden_finalists(rows):
     """A scraped final row whose name the platform hid ("******* *******") and
     WSDC's record of the same placing were two rows for one result (DECISIONS.md
@@ -876,6 +946,9 @@ def main():
     print("  loose ends merged -- a final's one unresolved row with WSDC's one unmatched record (DECISIONS.md [129]): %d"
           % n_loose, flush=True)
     n_ties = break_remaining_ties(merged_out)
+    folded = merge_evidenced_spellings(merged_out, wsdc_names)
+    print("  name keys a WSDC id's own rows name, spellings of its registered name, folded in (DECISIONS.md [236]): %d (%s)"
+          % (len(folded), ", ".join("%s -> %s" % kv for kv in sorted(folded.items())[:8])), flush=True)
     for r in merged_out:
         r.pop("_scraped_place", None)
     print("  rest of WSDC-broken ties placed (DECISIONS.md [116]): %d rows" % n_ties, flush=True)

@@ -30,6 +30,9 @@ in `results` has a row here. Join on `event_edition_id`.
 - **Regions:** `region` (North America, Europe, Asia-Pacific, Russia) and `subregion` (US
   Northeast, Canada, Nordic & Baltic, ...): groups of events that share their dancers, found from who
   goes where, not drawn on a map. The state or province is `state_province`.
+- **How many competed:** `competitors`, the results and the results form's competitor list together.
+  Use it where `attendance_grade` is A or B (A-C for a count that can take initials); before 2022
+  most editions are E, where it counts only the finalists WSDC records.
 
 ## Columns
 
@@ -70,6 +73,8 @@ in `results` has a row here. Join on `event_edition_id`.
 | `row_info` | text | JSON notes on how dates, names, locations and the sub-region were settled, e.g. a corrected WSDC date or a city taken from another edition. `row_info.subregion.source` says how `subregion` was decided: `map` (2022-2026: the event's crowd, grouped with the events sharing its dancers), `vote` (other years: where this edition's dancers competed in the two years before it), `previous_edition` (held in the same place as the edition before, and the vote wasn't clear), `place` or `series` (no vote to go on). |
 | `region` | text | The WCS region the edition belongs to: North America, Europe, Asia-Pacific or Russia. Blank for events outside WSDC. |
 | `subregion` | text | Its sub-region: US West, US Northeast, US Southeast, US Midwest, Texas, Canada; Central & Eastern Europe; France, Belgium & Iberia; Germany, Netherlands & Switzerland; Nordic & Baltic; UK & Ireland; Australia & New Zealand; East & Southeast Asia; Russia. How it was decided: `row_info.subregion.source`. |
+| `competitors` | integer | Everyone known to have competed at the edition: in the results, or named on its WSDC results form's competitor list (Results Form Competitor Lists). Blank for an edition with neither. How complete it is: `attendance_grade`. |
+| `attendance_grade` | text | How complete `competitors` is: `A` the results hold 90%+ of WSDC's own entrant counts; `B` the competitor list completes the field (full names); `C` the same, initials only; `D` first names only; `E` neither -- for an edition whose results are WSDC's finalists alone, a floor. |
 
 ## Things to know
 

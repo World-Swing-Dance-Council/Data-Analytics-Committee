@@ -17,6 +17,10 @@ Writes five sibling folders under <data root>/Analytical Datasets/:
     dancers.parquet / .csv                  one row per person
     schema.md, Dancers Examples.ipynb                  from dancers/ (this folder)
     export_manifest.json
+  Results Form Competitor Lists/            DECISIONS.md [235]
+    results_form_competitor_lists.parquet / .csv   every name on a WSDC results form's competitor list
+    schema.md, Results Form Competitor Lists Examples.ipynb   from results_form_competitor_lists/ (this folder)
+    export_manifest.json
   Lookup App/                               the lookup app (lookup_app/ here), run from it:
                                               pip install -r requirements.txt; python lookup_app.py
     + judge_alignment.parquet                 for the app's Judging section; it reads results and
@@ -77,16 +81,19 @@ import config  # noqa: E402
 import catalog  # noqa: E402
 import raw_cache  # noqa: E402
 
-FOLDERS = ["Competition Results", "Event Editions", "Competitions", "Dancers", "Lookup App"]  # under Analytical Datasets/
+FOLDERS = ["Competition Results", "Event Editions", "Competitions", "Dancers", "Results Form Competitor Lists",
+           "Lookup App"]  # under Analytical Datasets/
 DEST = config.dest_dir("Analytical Datasets", "Competition Results")
 EE_DEST = config.dest_dir("Analytical Datasets", "Event Editions")
 COMP_DEST = config.dest_dir("Analytical Datasets", "Competitions")
 DANCERS_DEST = config.dest_dir("Analytical Datasets", "Dancers")
+LISTS_DEST = config.dest_dir("Analytical Datasets", "Results Form Competitor Lists")
 APP_DEST = config.dest_dir("Analytical Datasets", "Lookup App")
 CR_DOCS = ["schema.md", "Competition Results Examples.ipynb"]       # from competition_results/
 EE_DOCS = ["schema.md", "Event Editions Examples.ipynb"]            # from event_editions/
 COMP_DOCS = ["schema.md", "Competitions Examples.ipynb"]             # from competitions/
 DANCERS_DOCS = ["schema.md", "Dancers Examples.ipynb"]                # from dancers/
+LISTS_DOCS = ["schema.md", "Results Form Competitor Lists Examples.ipynb"]  # from results_form_competitor_lists/
 APP_FILES = ["lookup_app.py", "requirements.txt", "Lookup App.md", "wsdc_logo.png"]  # from lookup_app/
 
 
@@ -352,6 +359,24 @@ def write_dancers_manifest():
         json.dump(manifest, f, indent=2)
 
 
+def write_lists_manifest():
+    """Results Form Competitor Lists' export_manifest.json: when and from which commit, and its counts."""
+    con = duckdb.connect()
+    con.execute("create view l as select * from read_parquet(%s)"
+                % sql_text(os.path.join(LISTS_DEST, "results_form_competitor_lists.parquet")))
+    names, editions, lists_only = con.execute("""
+        select
+            count(*),
+            count(distinct event_edition_id),
+            count(*) filter (where not in_results)
+        from l
+    """).fetchone()
+    manifest = {"built_at": datetime.datetime.now().isoformat(timespec="seconds"), "git_commit": git_commit(),
+                "names": names, "event_editions": editions, "names_without_a_result": lists_only}
+    with open(os.path.join(LISTS_DEST, "export_manifest.json"), "w") as f:
+        json.dump(manifest, f, indent=2)
+
+
 def write_manifest(results_path):
     """Competition Results' export_manifest.json: when and from which commit, and its counts."""
     con = duckdb.connect()
@@ -431,7 +456,7 @@ def main():
                     help="upload even if the new export would lose data the Drive copy has")
     args = ap.parse_args()
     # the 05 tables ([219]): each 03 table with its features joined on, under the plain name
-    for name in ("results", "event_editions", "competitions", "dancers"):
+    for name in ("results", "event_editions", "competitions", "dancers", "results_form_competitor_lists"):
         if not catalog.exists(name):
             raise SystemExit("no %s dataset yet -- run the pipeline through 05_model_input/model_input.py first" % name)
 
@@ -468,6 +493,12 @@ def main():
     for name in DANCERS_DOCS:
         shutil.copyfile(os.path.join(HERE, "dancers", name), os.path.join(DANCERS_DEST, name))
     write_dancers_manifest()
+
+    # Results Form Competitor Lists ([235])
+    export_without_private("results_form_competitor_lists", LISTS_DEST)
+    for name in LISTS_DOCS:
+        shutil.copyfile(os.path.join(HERE, "results_form_competitor_lists", name), os.path.join(LISTS_DEST, name))
+    write_lists_manifest()
 
     # Lookup App, with each judge's agreement with the rest of the panel ([210]); names and other
     # names come from ../Dancers, so earlier exports' copies of WSDC's registry and aliases go ([218])

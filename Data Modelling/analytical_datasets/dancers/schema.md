@@ -2,7 +2,9 @@
 
 **One row for every person in the results.** That's every WSDC dancer, plus the dancers who appear
 in scraped results without a WSDC id yet. WSDC issues an id only with a dancer's first point, so
-dancers without one are mostly Newcomers and others who haven't pointed.
+dancers without one are mostly Newcomers and others who haven't pointed. Plus the people named on
+an event's WSDC results-form competitor list (Results Form Competitor Lists) who have no result
+anywhere: a full name the lists alone give, matched to nobody in the results.
 
 Each row gives who the person is (their name, the other names they appear under, their WSDC id), what
 WSDC's registry says about them (their role and levels), and when and how much they've competed.
@@ -29,7 +31,12 @@ Competitions and Event Editions join to the results.
   as of the export, not a history.
 - **Counting people:** count `identity`. Name-only dancers are real people who haven't earned a point
   yet; leave them out and you count only pointed dancers.
-- **Activity:** `first_seen_date` and `last_seen_date` cover WSDC's records and every scraped round.
+- **Activity:** `first_seen_date`, `last_seen_date` and `events` cover WSDC's records, every scraped
+  round, and the events where only a results form's competitor list names them (knocked out in a round
+  we don't have, or entered only outside the Jack & Jills).
+- **People from the lists alone:** `row_info.name.source` is `results_form_competitor_list`. They have a
+  name, events, dates and a home region, and nothing the results would give (levels, roles, points).
+  To count only people with a result, leave them out.
 - **Where they dance:** `home_region` / `home_subregion`: where most of their events were, over all
   their years of competing (the events' `subregion`, in Event Editions). Not where they live: WSDC
   doesn't record that, though it agrees with where dancers say they live about 81% of the time.
@@ -51,12 +58,12 @@ Competitions and Event Editions join to the results.
 | `is_pro` | boolean | WSDC lists them as a professional. |
 | `first_wsdc_date` | date | Their first WSDC placement (West Coast Swing). WSDC's dates are months: the 1st of the month. |
 | `last_wsdc_date` | date | Their latest WSDC placement. |
-| `first_seen_date` | date | Their first appearance anywhere: a WSDC placement or any scraped round, prelims included. |
+| `first_seen_date` | date | Their first appearance anywhere: a WSDC placement, any scraped round (prelims included), or a results form's competitor list. |
 | `last_seen_date` | date | Their latest appearance anywhere. |
 | `roles` | list | The roles they've competed in, from the results: `leader`, `follower`, `switch`. |
-| `events` | integer | Event editions they've competed at, in the results. |
+| `events` | integer | Event editions they've competed at: in the results, or named on the edition's results-form competitor list. |
 | `events_judged` | integer | Event editions they've judged at, where the results form or a scoresheet names them and the name matched their WSDC id. |
-| `row_info` | text | JSON: where `name` came from (`wsdc_registry`, `results`), and how many of their results rows were matched to them by each method, e.g. `{"identity_methods": {"scraped_id": 12, "wsdc_record": 4}, "name": {"source": "wsdc_registry"}}`. |
+| `row_info` | text | JSON: where `name` came from (`wsdc_registry`, `results`, or `results_form_competitor_list` for a person only the lists name), and how many of their results rows were matched to them by each method, e.g. `{"identity_methods": {"scraped_id": 12, "wsdc_record": 4}, "name": {"source": "wsdc_registry"}}`; `competitor_list` counts the events only a competitor list places them at. |
 | `home_region` | text | The WCS region of most of their events over all their years of competing (Event Editions' `region`; ties: the most recent). Blank for a dancer with no WSDC event. |
 | `home_subregion` | text | The sub-region, the same way. |
 

@@ -34,6 +34,9 @@ Data -- the Competition Results export (export.py) holds all of it:
                                      and its name; without it, each division is its own
   judge_alignment.parquet            optional: each judge's agreement with the rest of
                                      the panel, per round (the Judging section)
+  results_form_competitor_lists.parquet  optional (in the Results Form Competitor Lists folder):
+                                     the names on WSDC results forms' competitor lists -- a
+                                     dancer's page lists the events only a list places them at
 Looked for in --data (default: this file's folder, then the sibling dataset
 folders -- Competition Results, Dancers, ... -- (the app is its own "Lookup App"
 folder beside them, DECISIONS.md [204]), the folder above, then the current folder);
@@ -102,6 +105,7 @@ def find_data(name, required=False):
                                              os.path.join(os.path.dirname(HERE), "Event Editions"),
                                              os.path.join(os.path.dirname(HERE), "Competitions"),
                                              os.path.join(os.path.dirname(HERE), "Dancers"),
+                                             os.path.join(os.path.dirname(HERE), "Results Form Competitor Lists"),
                                              os.path.dirname(HERE), os.getcwd()]
     for folder in folders:
         for ext in ("parquet", "csv"):
@@ -318,6 +322,8 @@ for r in load("dancers", required=True):
         detail = "WSDC %s" % r["identity"]
     elif r["identity_type"] == "ambiguous":
         detail = "ambiguous: several WSDC dancers share this name"
+    elif '"results_form_competitor_list"' in (r["row_info"] or ""):  # on a competitor list, no result ([235])
+        detail = "no results, on %d event%s' competitor lists" % (r["events"] or 0, "" if r["events"] == 1 else "s")
     else:
         detail = "no WSDC id, %d event%s" % (r["events"] or 0, "" if r["events"] == 1 else "s")
     name = r["name"] or r["identity"]
@@ -326,6 +332,22 @@ for r in load("dancers", required=True):
                     "home_region": r.get("home_region"), "home_subregion": r.get("home_subregion")})
     DANCERS[-1]["aliases"] = [a.lower() for a in DANCERS[-1]["other_names"]]
 DANCERS_BY_ID = {d["id"]: d for d in DANCERS}
+
+# the events only a results form's competitor list places a dancer at ([235]): the list names them,
+# the results don't (knocked out in a round we don't have, or entered only outside the Jack & Jills)
+LISTS_PATH = find_data("results_form_competitor_lists")
+if LISTS_PATH:
+    CON.execute("""CREATE TABLE form_lists AS SELECT event_edition_id, identity, form_name, form_match
+                   FROM %s WHERE NOT in_results""" % read_sql(LISTS_PATH))
+else:
+    print("  (no results_form_competitor_lists found -- optional, skipped)")
+    CON.execute("CREATE TABLE form_lists (event_edition_id VARCHAR, identity VARCHAR, form_name VARCHAR, form_match VARCHAR)")
+# matched by the name alone, not a printed id or a registered name: said so on the row
+NAME_MATCHES = {"results_name": "the name their results use",
+                "nearby_name": "a spelling of their name, competing within a year",
+                "nearby_initial": "initial and surname, competing within a year",
+                "series_initial": "initial and surname, at the event's other years",
+                "series_name": "a spelling of their name, at the event's other years"}
 
 # "Might be another WSDC dancer", spelled out: one line per other id the row's evidence names
 # and why, naming the dancer. A flag is "severity|summary|detail lines" -- a row's dot shows the
@@ -647,6 +669,9 @@ def dancer():
             r["_marks"] = {}
     entries = competition_entries(rows)
     possible_entries = competition_entries(possible, extra_key=lambda r: r["identity"])
+    listed = list_entries(ident)
+    history = sorted(entries + listed, key=lambda e: -(e["_date"].toordinal() if e["_date"] else 0))  # stable
+    restripe(history)
     d = DANCERS_BY_ID.get(ident)
     # the other names they go by (a maiden or married name, [135]/[168], or another spelling), with
     # the years and events their results rows use each
@@ -660,14 +685,15 @@ def dancer():
     names = CON.execute("""SELECT competitor_name, COUNT(*) FROM results WHERE identity = ?
                            GROUP BY 1 ORDER BY 2 DESC""", [ident]).fetchall()
     judging, judging_summary = judging_history(ident) if is_wscid(ident) else ([], None)
-    summary = dancer_summary(rows, entries)
-    home = dancer_home(ident, d, entries)
-    subregions = subregion_counts(entries)
+    summary = dancer_summary(rows, entries, listed)
+    home = dancer_home(ident, d, entries + listed)
+    subregions = subregion_counts(entries + listed)
     if judging:
         summary["stats"].append(("Events judged", judging_summary["events"]))
     return render_page((d["name"] if d else ident), DANCER_BODY, ident=ident, dancer=d, rows=rows, names=names,
                        judging=judging, judging_summary=judging_summary,
-                       entries=entries, possible=possible, possible_entries=possible_entries,
+                       entries=entries, listed=listed, history=history,
+                       possible=possible, possible_entries=possible_entries,
                        summary=summary, is_wscid=is_wscid,
                        aliases=aliases, candidates=ambiguous_candidates(ident), home=home, subregions=subregions)
 
@@ -764,9 +790,10 @@ def points_chart(series):
     return Markup("".join(out))
 
 
-def dancer_summary(rows, entries):
+def dancer_summary(rows, entries, listed=()):
     """The header card's numbers: WSDC points by role and level (chart series and
-    chips), and counts over every competition entered."""
+    chips), and counts over every competition entered. Events counts the events
+    only a results form's competitor list places them at too ([235])."""
     by_role = {}
     for r in sorted((r for r in rows if r["points"] and r["wsdc_division"] in LEVEL and r["_date"]),
                     key=lambda r: r["_date"]):
@@ -780,7 +807,7 @@ def dancer_summary(rows, entries):
         roles.append({"role": role, "points": sum(ps[-1][1] for _, ps in series), "chart": points_chart(series),
                       "chips": [(name, LEVEL[name][1], ps[-1][1]) for name, ps in series]})
     roles.sort(key=lambda x: -x["points"])
-    dates = [r["_date"] for r in rows if r["_date"]]
+    dates = [r["_date"] for r in rows if r["_date"]] + [e["_date"] for e in listed if e["_date"]]
     role_rows = Counter(r["role"] for r in rows if r["role"] in ("leader", "follower"))
     main_role = roles[0]["role"] if roles else (role_rows.most_common(1)[0][0] if role_rows else None)
     finals = [e for e in entries if any(x["round"] == "final" for x in e["rows"])]
@@ -792,7 +819,7 @@ def dancer_summary(rows, entries):
         "stats": [("Points", sum(x["points"] for x in roles)), ("Competitions", len(entries)), ("Finals", len(finals)),
                   ("Wins", sum(1 for e in finals if first(e) == "1")),
                   ("Podiums", sum(1 for e in finals if first(e) in ("1", "2", "3"))),
-                  ("Events", len({e["event_edition_id"] for e in entries}))],
+                  ("Events", len({e["event_edition_id"] for e in list(entries) + list(listed)}))],
     }
 
 
@@ -866,7 +893,7 @@ def competition_entries(rows, extra_key=None):
                 pages.append(([(x["round"] or "?").capitalize()], x["source_url"]))
         divisions = list(OrderedDict.fromkeys(x["division"] for x in rs if x["division"]))
         out.append({
-            "rows": rs, "first": rs[0], "flags": [f for x in rs for f in (x["flags"] or [])], "event_edition_id": rs[0]["event_edition_id"], "event": rs[0]["event"],
+            "rows": rs, "first": rs[0], "_date": rs[0]["_date"], "flags": [f for x in rs for f in (x["flags"] or [])], "event_edition_id": rs[0]["event_edition_id"], "event": rs[0]["event"],
             "date": rs[0]["date"], "source": rs[0]["source"], "role": rs[0]["role"],
             "proam_side": next((x["proam_side"] for x in rs if x.get("proam_side")), None),
             "wsdc_division": next((x["wsdc_division"] for x in rs if x["wsdc_division"]), None),
@@ -882,12 +909,37 @@ def competition_entries(rows, extra_key=None):
             "how": (final or last).get("_how", ""), "n_alts": max(x.get("_n_alts", 0) for x in rs),
             "reasons": "; ".join(OrderedDict.fromkeys(x["reasons"] for x in rs if x.get("reasons"))),
         })
+    restripe(out)
+    return out
+
+
+def restripe(entries):
+    """Each event's first row shows its date and name; events alternate stripes."""
     prev, stripe = object(), False
-    for e in out:
+    for e in entries:
         e["_first"] = e["event_edition_id"] != prev
         if e["_first"]:
             stripe = not stripe
         e["_stripe"], prev = stripe, e["event_edition_id"]
+
+
+def list_entries(ident):
+    """The events only a results form's competitor list places a dancer at ([235]), newest first,
+    as rows for the Competitions table."""
+    out = []
+    for eid, form_name, match in CON.execute(
+            "SELECT event_edition_id, form_name, form_match FROM form_lists WHERE identity = ?", [ident]).fetchall():
+        info, ev = EDITION_INFO.get(eid) or {}, EVENTS_BY_ID.get(eid) or {}
+        d = info.get("start_date")
+        tip = ("On the event's WSDC results form competitor list, as '%s'. Our results for this event don't "
+               "include them: knocked out in a round we don't have, or entered only outside the Jack & Jills."
+               % form_name)
+        if match in NAME_MATCHES:
+            tip += " Matched by name: %s." % NAME_MATCHES[match]
+        out.append({"listed": True, "event_edition_id": eid, "_date": d,
+                    "date": d.strftime("%b %Y") if d else "", "event": ev.get("name") or info.get("event_edition_name") or eid,
+                    "tip": tip, "by_name": match in NAME_MATCHES})
+    out.sort(key=lambda e: -(e["_date"].toordinal() if e["_date"] else 0))
     return out
 
 
@@ -938,13 +990,21 @@ document.querySelectorAll(".seg-btn").forEach(b => b.addEventListener("click", (
 <h2 class="section-title">Competitions</h2>
 {% macro comp_link(e, who=None) %}<a href="{{ url_for('competition', event=e.event_edition_id, source=e.source, division=e.divisions, dancer=who or ident) }}">{{ e.name }}</a>{% endmacro %}
 {% macro source_links(e) %}<div class="src"><span class="muted">{{ e.source }}</span>{% for letters, u in e.pages %}<a class="btn btn-sm" href="{{ u }}" target="_blank" rel="noopener" title="{{ u }}">{{ letters }} &#8599;</a>{% endfor %}</div>{% endmacro %}
-{% if entries %}
+{% if history %}
 {% set any_pts = entries|selectattr('points', 'ne', none)|list %}
-<p class="meta">{{ entries|length }} competition{{ '' if entries|length == 1 else 's' }}</p>
+<p class="meta">{{ entries|length }} competition{{ '' if entries|length == 1 else 's' }}{% if listed %} &middot; {{ listed|length }} more event{{ '' if listed|length == 1 else 's' }} from results-form competitor lists{% endif %}</p>
 <table>
   <tr><th>Date</th><th>Event</th><th>Competition Name</th><th>WSDC Competition</th><th>Role</th><th>Rounds</th><th>Result</th>
       {% if any_pts %}<th>Points</th>{% endif %}<th>Partner</th><th>Source</th></tr>
-  {% for e in entries %}
+  {% for e in history %}
+  {% if e.listed %}
+  <tr class="{{ 'stripe' if e._stripe else '' }}">
+    <td class="nowrap">{{ e.date if e._first else "" }}</td>
+    <td class="wrapcol">{% if e._first %}<a href="{{ url_for('event', id=e.event_edition_id) }}">{{ e.event }}</a>{% endif %}</td>
+    <td colspan="{{ 7 if any_pts else 6 }}" class="muted" title="{{ e.tip }}">On the competitor list &middot; no placement recorded{% if e.by_name %} &middot; matched by name{% endif %}</td>
+    <td><div class="src"><span class="muted">results form</span></div></td>
+  </tr>
+  {% else %}
   <tr class="{{ 'stripe' if e._stripe else '' }}">
     <td class="nowrap">{{ e.date if e._first else "" }}</td>
     <td class="wrapcol">{% if e._first %}<a href="{{ url_for('event', id=e.event_edition_id) }}">{{ e.event }}</a>{% endif %}</td>
@@ -955,6 +1015,7 @@ document.querySelectorAll(".seg-btn").forEach(b => b.addEventListener("click", (
     <td>{% if e.partner %}{{ dancer_link(e.partner[0], e.partner[1]) }}{% endif %}</td>
     <td>{{ source_links(e) }}</td>
   </tr>
+  {% endif %}
   {% endfor %}
 </table>
 {% endif %}

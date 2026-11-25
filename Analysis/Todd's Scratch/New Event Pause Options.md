@@ -4,11 +4,12 @@ _Draft for the board, 2026-11-24. Based on WSDC's results, its results forms' co
 
 ## At a glance
 
-On 10 June 2026 the board stopped issuing licences for new events, after event directors said too many new events were holding back their own events' growth. The board now has three options:
+On 10 June 2026 the board stopped issuing licences for new events, after event directors said too many new events were holding back their own events' growth. The board now has four options:
 
 1. **Keep the pause.**
 2. **Lift the pause**, and go back to adding new events.
 3. **Lift the pause selectively**, only in some areas.
+4. **Reinstate the distance rule:** lift the pause, and restore the Time / Distance Rule's 400-mile radius in North America.
 
 **What the data shows**
 
@@ -17,14 +18,15 @@ On 10 June 2026 the board stopped issuing licences for new events, after event d
 - **But those dancers mostly keep going to the established event.** Regulars who went to a new event came back to their established event as often as regulars who went to another nearby event instead.
 - **The concern holds in a few places, not generally.** Where events grew faster than dancers (the US Northeast in 2025), established events nearby grew less, mostly because they gained fewer new dancers. Elsewhere the number of dancers grew as fast as the number of events or faster, and new events brought more first-time competitors than established ones.
 - **The North American surge followed a rule change.** WSDC's Time / Distance Rule already spaces new events from established ones. In 2025 its radius in North America was halved, from 400 miles (640 km) to 200 miles (322 km). All 5 North American new events in 2023-24 met the old 400-mile rule. 6 of the 9 since 2025 would not have, including all 4 in the US Northeast.
+- **Germany, Netherlands & Switzerland may be next.** In 2026 its events grew twice as fast as its competitors, its established events stopped growing, and it has 3 of the licensed events still to come. Central & Eastern Europe is a step behind.
 - **11 events licensed before the pause are still to come** (December 2026 to July 2027): 8 in Europe, 2 in North America (San Diego, Pittsburgh), 1 in Brazil.
 
-| | Keep the pause | Lift it | Lift it selectively |
-|---|---|---|---|
-| Protects established events where the concern is real | Yes | No | Yes |
-| Lets new events grow the scene where it is growing | No | Yes | Yes |
-| Simple to run and explain | Yes | Yes | No: needs a rule and data each year |
-| Main risk | Slows recruitment of new dancers; events go outside WSDC | Repeats the US Northeast in other areas | Rules seen as unfair at the edges; small numbers |
+| | Keep the pause | Lift it | Lift it selectively | Reinstate the distance rule |
+|---|---|---|---|---|
+| Protects established events where the concern is real | Yes | No | Yes | Yes: in effect closes the US Northeast |
+| Lets new events grow the scene where it is growing | No | Yes | Yes | Yes in Europe; in North America only where dates are free |
+| Simple to run and explain | Yes | Yes | No: needs a rule and data each year | Yes: the rule North America had until 2025 |
+| Main risk | Slows recruitment of new dancers; events go outside WSDC | Repeats the US Northeast in other areas | Rules seen as unfair at the edges; small numbers | Spaces dates, not dancers; exceptions become the real decision |
 
 ## What the data shows
 
@@ -123,6 +125,23 @@ Europe has had the 200-mile rule since July 2024. 4 of its new events clash even
 
 Licensed before the pause and scheduled: Swiss Open WCS (Geneva, December 2026), New Years Swing Fling (London), Cologne Calling WCS, Cosmic Connection (Oslo), Swing In Paris, ULTRA Westie Fest (San Diego), Norway Westie Fest (Trondheim), Three Rivers (Pittsburgh), Franconian Swing Project (Nürnberg), Swing Valley (Bad Hofgastein, Austria), SGI (São Paulo). Three Rivers adds a fifth new event to the US Northeast in April 2027 under any option.
 
+### Where the risk is next
+
+Which area could go the way of the US Northeast? Each sub-region, 1 January to mid-November 2026 against the same months of 2025:
+
+| Sub-region | Events | Competitors | Established events' fields, 2025 / 2026 | Licensed new events to come |
+|---|---|---|---|---|
+| Germany, Netherlands & Switzerland | +33% (12 to 16) | +17% | +18% / -4% (7 of 12 shrank) | 3 (Geneva, Bonn, Nürnberg) |
+| Central & Eastern Europe | +29% (14 to 18) | +18% | +17% / +1% (5 of 14 shrank) | 1 (Bad Hofgastein) |
+| France, Belgium & Iberia | +29% (14 to 18) | +20% | +10% / +10% | 1 (Paris) |
+| US Northeast | +15% (13 to 15) | +8% | +6% / -8% (7 of 10 shrank) | 1 (Pittsburgh) |
+| Nordic & Baltic | +9% | +6% | +25% / +4% | 2 (Oslo, Trondheim) |
+| UK & Ireland | +14% | +14% | -10% / +9% | 1 (London) |
+
+**Germany, Netherlands & Switzerland shows the US Northeast's 2025 pattern, milder.** Its events grew twice as fast as its competitors, whose growth halved (+32% in 2025, +17% in 2026), and its established events went from Europe's strongest growth to shrinking. It also has the most new events relative to established ones (9 to 11), and the most still to come, from December to April. **Central & Eastern Europe** is a step behind: events ahead of competitors, established events' growth stopped. Adding events doesn't by itself mean harm: France, Belgium & Iberia added events as fast, and its established events kept growing 10%.
+
+Part of this is a weaker 2026 everywhere: established events in Texas, the US Midwest and US West also stalled or shrank, with almost no new events nearby. And the numbers are small and the year is not over. It is a warning sign, not a forecast; the three events already licensed in Germany, Netherlands & Switzerland will test it by spring 2027.
+
 ## Option 1: Keep the pause
 
 **The case for it**
@@ -152,11 +171,11 @@ Licensed before the pause and scheduled: Swiss Open WCS (Geneva, December 2026),
 
 **The case against it**
 
-- **Where events outpace dancers, established events suffer.** The US Northeast in 2025 shows it happening. Reopening everywhere risks repeating it in other areas.
+- **Where events outpace dancers, established events suffer.** The US Northeast in 2025 shows it happening. Reopening everywhere risks repeating it in other areas, and Germany, Netherlands & Switzerland shows the first signs in 2026.
 - **The effect shows late.** A pool spread thinner shows up in established events' numbers a year or two after the new events open.
 - **It sets aside the directors' concern** without a remedy for the areas where it holds.
 
-**What it would need:** the same measures watched each year, so a crowded area is seen early. One way to lift the pause while still responding to the directors is to restore the 400-mile radius in North America. Before 2025 that rule held North America to a few new events, all of which met it.
+**What it would need:** the same measures watched each year, so a crowded area is seen early. Option 4 is a way to lift the pause while still responding to the directors.
 
 ## Option 3: Lift the pause selectively
 
@@ -165,8 +184,8 @@ Licensed before the pause and scheduled: Swiss Open WCS (Geneva, December 2026),
 - **It matches the evidence.** The concern holds in some areas and not others; a single rule for everywhere is wrong in one direction or the other.
 - **It protects crowded areas and keeps recruitment going elsewhere.**
 - **It can be based on what the data already measures.** Three ways to decide where:
-  1. **By area health:** licence new events in an area while its number of competitors grows at least as fast as its number of events, measured over the last two seasons. On 2025's numbers, that keeps the US Northeast and Canada paused and reopens Europe and most of the US.
-  2. **By distance and date: tighten the existing Time / Distance Rule.** The rule is already in place. Restoring the 400-mile radius in North America would have stopped, or moved, 6 of its 9 new events since 2025, and in practice closes the US Northeast. It would have let through all 5 in 2023-24. The radius could also differ by area: wide where events outpace dancers, 200 miles elsewhere. The limit: date spacing stops clashes, but it doesn't stop events sharing a pool of dancers. North American new events share half or more of their field with one nearby event whatever the date gap, so this works by limiting the number of events, not by spacing them.
+  1. **By area health:** licence new events in an area while its number of competitors grows at least as fast as its number of events, measured over the last two seasons. On 2025's numbers, that keeps the US Northeast and Canada paused and reopens Europe and most of the US. On 2026's to date, it would also keep Germany, Netherlands & Switzerland and Central & Eastern Europe paused (see "Where the risk is next").
+  2. **By distance and date:** set the Time / Distance Rule's radius by area: wide where events outpace dancers, 200 miles elsewhere. Option 4 is the simplest form of this.
   3. **By region:** reopen Europe and Asia-Pacific, keep North America paused for now. The simplest, but coarse: the US Southeast and Midwest grew well with their few new events.
 
 **The case against it**
@@ -178,12 +197,33 @@ Licensed before the pause and scheduled: Swiss Open WCS (Geneva, December 2026),
 
 **What it would need:** a published definition of the measure and the areas, an annual refresh (the committee can provide it from the same pipeline), and a review date.
 
+## Option 4: Reinstate the distance rule
+
+Lift the pause, and change the Time / Distance Rule's radius in North America back from 200 miles to 400 miles (640 km). The rule would then be as it was in July 2024 (v2024.2B): 400 miles outside Europe, 200 miles in Europe.
+
+**The case for it**
+
+- **It targets the surge.** The 400-mile rule would have stopped, or sent to another date, 6 of North America's 9 new events since 2025, including all 4 in the US Northeast. It let through all 5 in 2023-24.
+- **It in effect closes the US Northeast without naming it.** The 400-mile rule leaves 0 or 1 open weeks a year for an event there, against 8 to 16 at 200 miles.
+- **It leaves Europe open.** Europe keeps the 200-mile radius it has had since July 2024, where new events grew the scene. A 400-mile radius in Europe would have caught 21 of its 37 new events, and much of central Europe has no open weeks at 400 miles.
+- **It uses an existing rule.** Organisers already know it, North America ran under it until 2025, and it needs no yearly data or areas drawn by the committee.
+
+**The case against it**
+
+- **It spaces dates, not dancers.** North American new events share half or more of their field with one nearby event whatever the date gap. The rule limits the number of events in an area; it doesn't keep them from sharing a pool.
+- **It doesn't respond to area health.** It is as tight where dancers are growing (the US Southeast and Midwest) as where they aren't. It also leaves Europe on the 200-mile rule, where Germany, Netherlands & Switzerland is showing the next signs of crowding.
+- **The Board's exceptions become the real decision.** Where the rule leaves no open weeks, every new event depends on an exception for "local market conditions", and the rules give no measure for granting one.
+- **It favours incumbents.** An event on hiatus keeps blocking its slot for a year, and an area that is full stays full however much it grows.
+
+**What it would need:** a change to the Registry Event Rules, a decision on whether events licensed under the 200-mile rule keep their dates, and the same measures re-run each year to see whether the radius is set right.
+
 ## Questions for the board
 
 1. **The goal:** is the pause meant to protect established events' fields, or to grow the number of people competing? The options trade one against the other.
-2. **If selective:** decide by area health, by the Time / Distance Rule's radius, or by region? Was halving the North American radius in 2025 intended to allow more events there, and should it stand?
-3. **Already licensed:** should the 11 events licensed before the pause count toward an area's limit?
-4. **Review:** when should whichever option is chosen be reviewed? After the 2027 season, the 11 events will have run and a second year of complete competitor lists will be in.
+2. **The distance rule:** was halving the North American radius in 2025 intended to allow more events there, and should it stand? If the board reinstates 400 miles, should events licensed under the 200-mile rule keep their dates?
+3. **If selective:** decide by area health, by a radius set by area, or by region?
+4. **Already licensed:** should the 11 events licensed before the pause count toward an area's limit?
+5. **Review:** when should whichever option is chosen be reviewed? After the 2027 season, the 11 events will have run and a second year of complete competitor lists will be in.
 
 ## Caveats
 

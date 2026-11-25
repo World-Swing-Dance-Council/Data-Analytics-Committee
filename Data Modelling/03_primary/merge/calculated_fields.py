@@ -162,6 +162,10 @@ def main():
     if missing:
         raise SystemExit("event_editions lacks %d of results' editions (e.g. %s) -- run "
                          "03_primary/editions/event_editions.py first" % (len(missing), sorted(missing)[0]))
+    folded = merge_context_spellings(merged_rows)
+    print("  name keys at the same events as a WSDC dancer whose name they spell, the context agreeing, folded in "
+          "(DECISIONS.md [237]): %d (%s)" % (len(folded), ", ".join("%s -> %s" % kv for kv in sorted(folded.items())[:6])),
+          flush=True)
     sizes = final_field_sizes(merged_rows)
     judge_ids = {(j["event_edition_id"], j["judge_name"]): j["wscid"] for j in catalog.load("judge_identity")
                  if j["where_named"] == "scoresheet" and j["wscid"]}
@@ -206,6 +210,128 @@ def main():
           % (len(review), len({r["identity"] for r in review})), flush=True)
 
     print("wrote %s" % OUT)
+
+
+LEVEL_RANK = {"Newcomer": 1, "Novice": 2, "Intermediate": 3, "Advanced": 4, "All-Stars": 5, "Champions": 6}
+
+
+def merge_context_spellings(rows):
+    """A name key that spells a WSDC dancer's registered name (names_alike: a nickname, a short form, a
+    one-letter variant) and competes at the same events joins that dancer when the context agrees
+    (DECISIONS.md [237]). [234]'s merge never folds two identities seen at one event; here sharing
+    events is evidence for, not against, when everything else fits: Sam / Samuel Lucas, Matt / Matthew
+    Grevett. All of: the two never danced in the same round; their years within 3 of each other; their
+    levels fit (in the same or an adjacent year, never two or more levels apart); their main area is the
+    same (where most of their events were: the state or province in the US, Canada and Australia, else
+    the country); their main role is the same (80%+ of rows), where both have one; they never partnered
+    each other; Todd hasn't said they're different people; and the dancer is the key's only such
+    candidate. Checked against WSDC dancers whose results carry two names (the same person) and pairs
+    of registrations sharing a surname (different people): with names this alike, the different-people
+    pairs that pass were one person registered twice. A different first name (a married name, a family
+    member) isn't a spelling, and context can't tell those apart: they aren't matched here.
+    In place; returns the keys folded."""
+    import statistics
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "crosswalks"))
+    import dancer_identity
+    from dancer_identity import names_alike, norm_name, load_confirmed, build_wsdc_display_names
+    if not dancer_identity.NICKNAMES:
+        dancer_identity.NICKNAMES.update(dancer_identity.load_nicknames())
+    confirmed, display = load_confirmed(), build_wsdc_display_names()
+    area = {}
+    for e in catalog.load("primary_event_editions"):
+        c, st = e.get("country"), e.get("state_province")
+        area[e["event_edition_id"]] = ("%s/%s" % (c, st)) if st and c in ("US", "USA", "United States", "CA", "Canada",
+                                                                          "AU", "Australia") else c
+    year = lambda r: r["wsdc_event_date"].year if r["wsdc_event_date"] else None  # noqa: E731
+    prof = defaultdict(lambda: {"rounds": set(), "events": set(), "years": set(), "roles": Counter(),
+                                "areas": Counter(), "levels": defaultdict(list), "names": Counter(), "partners": set()})
+    for r in rows:
+        ident = r["identity"] or ""
+        if not ident or ident == "redacted" or ident.startswith("ambiguous:"):
+            continue
+        p = prof[ident]
+        p["rounds"].add((r["event_edition_id"], r["source"], r["raw_division"], r["division"], r["round"], r["role"]))
+        if r["event_edition_id"] not in p["events"]:
+            p["events"].add(r["event_edition_id"])
+            if area.get(r["event_edition_id"]):
+                p["areas"][area[r["event_edition_id"]]] += 1
+        y = year(r)
+        if y:
+            p["years"].add(y)
+            if r["wsdc_division"] in LEVEL_RANK:
+                p["levels"][y].append(LEVEL_RANK[r["wsdc_division"]])
+        if r["role"] in ("leader", "follower"):
+            p["roles"][r["role"]] += 1
+        if ident.startswith("n:"):
+            p["names"][norm_name(r["raw_name"] or "")] += 1
+        if r.get("partner_identity"):
+            p["partners"].add(r["partner_identity"])
+
+    def main_of(c, share=0.8):
+        t = sum(c.values())
+        if not t:
+            return None
+        k, n = c.most_common(1)[0]
+        return k if n >= share * t else None
+
+    def levels_fit(a, b):
+        diffs = []
+        for y, la in a["levels"].items():
+            for dy in (0, -1, 1):
+                if b["levels"].get(y + dy):
+                    diffs.append(abs(statistics.median(la) - statistics.median(b["levels"][y + dy])))
+                    break
+        return bool(diffs) and max(diffs) <= 1
+
+    by_surname = defaultdict(set)
+    reg = {}
+    for w, n in display.items():
+        if w in prof:
+            reg[w] = norm_name(n).split()
+            if len(reg[w]) >= 2:
+                by_surname[reg[w][-1]].add(w)
+    target = {}
+    for key, p in prof.items():
+        if not key.startswith("n:") or not p["names"] or not p["years"]:
+            continue
+        name = p["names"].most_common(1)[0][0]
+        a = name.split()
+        if len(a) < 2 or len(a[0]) < 2:
+            continue
+        found = []
+        for w in by_surname.get(a[-1], ()):
+            q, b = prof[w], reg[w]
+            mid_a, mid_b = [x for x in a[1:-1] if len(x) > 1], [x for x in b[1:-1] if len(x) > 1]
+            if not names_alike(a, b) or (mid_a and mid_b and not set(mid_a) & set(mid_b)):
+                continue
+            if not p["events"] & q["events"] or p["rounds"] & q["rounds"] or not q["years"]:
+                continue
+            if max(min(q["years"]) - max(p["years"]), min(p["years"]) - max(q["years"])) > 3:
+                continue
+            ra, rb = main_of(p["roles"]), main_of(q["roles"])
+            if (ra and rb and ra != rb) or key in q["partners"] or w in p["partners"]:
+                continue
+            if not levels_fit(p, q) or not p["areas"] or not q["areas"] \
+                    or p["areas"].most_common(1)[0][0] != q["areas"].most_common(1)[0][0]:
+                continue
+            if confirmed.get((name, w)) == "different people":
+                continue
+            found.append(w)
+        if len(found) == 1:
+            target[key] = found[0]
+    for r in rows:
+        new = target.get(r["identity"])
+        if new:
+            info = json.loads(r["row_info"]) if r["row_info"] else {}
+            info.setdefault("identity", {}).update(
+                method="name_variant", basis="inferred",
+                detail="'%s' here; %s at the same events, never in the same round, at the same level, in the same "
+                       "area and role: the same dancer ([237])" % (r["raw_name"], display.get(new) or new))
+            r["row_info"] = II.dumps(info)
+            r["identity"] = new
+        if r.get("partner_identity") in target:
+            r["partner_identity"] = target[r["partner_identity"]]
+    return target
 
 
 # Alternatives that ask "is this name that dancer?" -- the ones a line in

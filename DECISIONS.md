@@ -7293,3 +7293,30 @@ Elizabeth / Elli, Evelyn / Evie, Alena / Alyona and the surname-first names (Dmi
 it, so they're queued with the rest. 44 lines queued for Todd. Arthur Scott's 48 rows are 18322's.
 Name keys 16,590 -> 16,585; dancers 45,694. Notebooks rerun; figures quoted in New Event Impact, the board
 paper and Competitor Counts unchanged.
+
+**[237]** 2026-11-25 — **Name keys whose events match a WSDC dancer's: spellings folded in on context (Todd's request).**
+Todd asked whether matches could come from events that fit: same area, same level, the right years.
+[234] folds a spelling only into a dancer competing within a year who is never at the same event; [236]
+needs a WSDC id's own explicit rows to carry the exact name. Neither catches Alex / Alexandria Maradey,
+whose names sit at the same events in different competitions (a Strictly beside the Jack & Jill).
+`calculated_fields.merge_context_spellings()` (after `merge_wsdc`, before the field sizes) folds a name
+key into a WSDC dancer when all of these hold: the key's name is a spelling of the registered name
+(`names_alike`, middle names not differing); they share an event but never a round; their years are
+within 3 of each other; their levels fit (median level within 1 in the same or an adjacent year); their
+main area is the same (where most of their events were: the state or province in the US, Canada and
+Australia, else the country); their main roles (80%+ of rows) agree where both have one; they never
+partnered each other; no `different people` line; and the dancer is the key's only such candidate.
+Rows take method `name_variant`.
+Tested before building: scored against WSDC ids whose results carry two names (the same person) and
+pairs of registrations sharing a surname (different people), the context features separate them well
+(cross-validated AUC 0.92), but only among alike names. For a different first name on the same surname
+(a family member, a married name) or the same first name on another surname, context doesn't tell same
+from different, so those aren't matched and no review queue was added; [236]'s queue covers the
+evidence-backed ones. Among alike names, the different-people pairs that passed were one person
+registered twice.
+Result: 27 name keys folded (e.g. Alex Maradey -> 10595 Alexandria Maradey, Alexander -> 16072 Alex
+Robles, Bry -> 27917 Brylee Landers, Vlad -> 21627 Vladyslav Sitalo, Trisha -> 27036 Patricia Ladouceur,
+Julia -> 20601 Julia Peixoto Barbosa). All 27 reviewed by hand, events side by side: all the same
+dancer. Bethany / Beth Brown's levels look crossed in 2023 (Bethany in Novice prelims, then Beth in
+Newcomer), but Bethany's Novice entries were all prelim exits, which doesn't rule out Newcomer; both
+follow the same European circuit. Dancers 45,694 -> 45,667.

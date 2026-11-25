@@ -7133,3 +7133,19 @@ spell, mostly one-off event cities between two spells at home. Private: `catalog
 them, and `export.py` writes `dancers` without them (tested into a scratch folder, not published), so
 the shared Dancers folder and the lookup app don't carry them. To share them later, remove them from
 PRIVATE_COLUMNS and document them in `analytical_datasets/dancers/schema.md`.
+
+**[231]** 2026-11-24 — **A dancer's home sub-region is now over all their years, not the latest two.**
+Tested against where dancers say they live ([230]): for 8,673 dancers with a reported home and an
+inferred one, the sub-region of the mapped series nearest their reported home was the answer. Most
+entries in the latest two years (the old rule, [219]) agreed 80.1% of the time; over all years, 81.1%.
+Other ways scored no better or barely: editions weighted 1/ln(size) 80.7%, recency-weighted 80.3%, the
+geographic middle of their events 79.0%, the most-attended series 77.0%, the first event 70.4%; each
+edition weighted by how local its crowd is, over all years, 81.7%, not worth its complexity (Todd: take
+the simple all-years rule). The limit is travel, not the method: 7% never competed in their home
+sub-region, and the predicted home country matches the reported one 80-81% of the time. Weakest where
+neighbours are close (Germany, Netherlands & Switzerland 43%; Canada, UK & Ireland, US Midwest and
+Northeast about 50%), strongest in Russia, Australia & New Zealand and US West (89-96%). The sample leans
+to danceconvention's events (Russia, Asia-Pacific, Texas). `dancer_regions` keeps `home_*`, `home_share`
+and `entries` (was `recent_entries`) over all years, and drops `career_home_*` (now the same thing).
+1,713 dancers' homes changed sub-region (314 region). Region Determination.ipynb and Regional
+Trends.ipynb read `entries` now; Regional Trends already used a career home of its own.

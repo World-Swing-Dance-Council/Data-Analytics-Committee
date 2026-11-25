@@ -29,9 +29,10 @@ Two parts, so the regions are both stable and up to date:
    window: an event that moves takes its new crowd's sub-region, and a weak vote doesn't flip one that
    stayed.
 
-Dancers (dancer_regions): home is the sub-region of most of their entries in their latest two years of
-competing (ties: the most recent), and over all their years (career). Homes follow the editions'
-sub-regions: where a dancer's events' crowds belong, which is usually, not always, where the events are.
+Dancers (dancer_regions): home is the sub-region of most of their entries over all their years
+(ties: the most recent) -- checked against where 8,673 dancers say they live (danceconvention's
+reported hometowns, [230]), all years agree 81.1% of the time, the latest two years 80.1% ([231]).
+Homes follow the editions' sub-regions: where a dancer's events' crowds belong, which is usually, not always, where the events are.
 
 Reads primary_event_editions and dancer_entries. Writes subregion_map, event_edition_regions,
 dancer_regions and subregion_map_review (Data Quality Checks). Without coordinates (scrape-only) the
@@ -516,7 +517,7 @@ def build_editions(con):
 
 
 def build_dancers(con):
-    """dancer_regions: home in the latest two years of competing, and over the career."""
+    """dancer_regions: home, the sub-region of most of a dancer's entries over all their years ([231])."""
     return con.execute("""
         WITH
             entries AS (
@@ -532,45 +533,26 @@ def build_dancers(con):
                     AND e.event_edition_date IS NOT NULL
             ),
 
-            recent AS (
-                SELECT e.*
-                FROM entries AS e
-                JOIN (SELECT identity, max(d) AS last_d FROM entries GROUP BY identity) AS l USING (identity)
-                WHERE e.d > l.last_d - INTERVAL 2 YEAR
-            ),
-
             -- ties (the same entries, last on the same day): the sub-region first by name, so a rerun agrees
-            recent_home AS (
+            home AS (
                 SELECT
                     identity,
                     arg_max(region, (n, last_d, subregion)) AS home_region,
                     arg_max(subregion, (n, last_d, subregion)) AS home_subregion,
                     max(n) / sum(n) AS home_share,
-                    sum(n) AS recent_entries
-                FROM (SELECT identity, region, subregion, count(*) AS n, max(d) AS last_d FROM recent GROUP BY ALL)
-                GROUP BY identity
-            ),
-
-            career_home AS (
-                SELECT
-                    identity,
-                    arg_max(region, (n, last_d, subregion)) AS career_home_region,
-                    arg_max(subregion, (n, last_d, subregion)) AS career_home_subregion
+                    sum(n) AS entries
                 FROM (SELECT identity, region, subregion, count(*) AS n, max(d) AS last_d FROM entries GROUP BY ALL)
                 GROUP BY identity
             )
 
         SELECT
-            r.identity,
-            r.home_region,
-            r.home_subregion,
-            r.home_share,
-            r.recent_entries,
-            c.career_home_region,
-            c.career_home_subregion
-        FROM recent_home AS r
-        JOIN career_home AS c USING (identity)
-        ORDER BY r.identity
+            identity,
+            home_region,
+            home_subregion,
+            home_share,
+            entries
+        FROM home
+        ORDER BY identity
     """).to_arrow_table().to_pylist()
 
 

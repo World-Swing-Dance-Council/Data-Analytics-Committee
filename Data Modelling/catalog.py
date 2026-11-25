@@ -592,10 +592,9 @@ DATASETS.update({
     # One row per dancer with entries: their home sub-region
     "dancer_regions": ("04_feature", "regions", {
         "identity": STR,
-        "home_region": STR, "home_subregion": STR,  # most entries in their latest two years of competing
-        "home_share": FLOAT,          # the share of those entries in it
-        "recent_entries": INT,        # entries in those two years
-        "career_home_region": STR, "career_home_subregion": STR}),  # most entries over all their years
+        "home_region": STR, "home_subregion": STR,  # most entries over all their years ([231])
+        "home_share": FLOAT,          # the share of their entries in it
+        "entries": INT}),             # their entries (editions) with a sub-region
     "subregion_map_review": ("04_feature", "regions", {
         "check": STR, "event_series_id": STR, "series_name": STR, "detail": STR}),
     # One row per competition per role: who was in the field, on the ladder ([219]) -- 04_feature/competition_eligibility.py

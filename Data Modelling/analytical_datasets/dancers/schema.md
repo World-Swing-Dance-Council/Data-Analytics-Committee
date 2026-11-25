@@ -30,9 +30,9 @@ Competitions and Event Editions join to the results.
 - **Counting people:** count `identity`. Name-only dancers are real people who haven't earned a point
   yet; leave them out and you count only pointed dancers.
 - **Activity:** `first_seen_date` and `last_seen_date` cover WSDC's records and every scraped round.
-- **Where they dance:** `home_region` / `home_subregion`: where most of their events were in their
-  latest two years of competing (the events' `subregion`, in Event Editions). Not where they live:
-  WSDC doesn't record that.
+- **Where they dance:** `home_region` / `home_subregion`: where most of their events were, over all
+  their years of competing (the events' `subregion`, in Event Editions). Not where they live: WSDC
+  doesn't record that, though it agrees with where dancers say they live about 81% of the time.
 
 ## Columns
 
@@ -57,7 +57,7 @@ Competitions and Event Editions join to the results.
 | `events` | integer | Event editions they've competed at, in the results. |
 | `events_judged` | integer | Event editions they've judged at, where the results form or a scoresheet names them and the name matched their WSDC id. |
 | `row_info` | text | JSON: where `name` came from (`wsdc_registry`, `results`), and how many of their results rows were matched to them by each method, e.g. `{"identity_methods": {"scraped_id": 12, "wsdc_record": 4}, "name": {"source": "wsdc_registry"}}`. |
-| `home_region` | text | The WCS region of most of their events in their latest two years of competing (Event Editions' `region`). Blank for a dancer with no WSDC event. |
+| `home_region` | text | The WCS region of most of their events over all their years of competing (Event Editions' `region`; ties: the most recent). Blank for a dancer with no WSDC event. |
 | `home_subregion` | text | The sub-region, the same way. |
 
 ## Things to know

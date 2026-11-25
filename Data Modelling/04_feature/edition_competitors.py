@@ -3,8 +3,9 @@
 
 The results only hold the dancers a scoresheet or WSDC's points record shows; for an edition with no
 scraped scoresheets that is only its finalists. The WSDC results form's "Competitors List" names every
-dancer who entered a WSDC Jack & Jill (02_intermediate/extract_competitor_lists.py), so for 2023-26 it
-fills in the rest of the field.
+dancer who entered a WSDC Jack & Jill (02_intermediate/extract_competitor_lists.py) -- many list every
+competitor at the event, Strictly and routines included ([233]) -- so for 2023-26 it fills in the rest of
+the field.
 
 Each name on a form is matched to the identity the results use, first rule that applies:
 
@@ -18,7 +19,12 @@ Each name on a form is matched to the identity the results use, first rule that 
                      resolved from placements, printed ids, spelling variants);
   5. registry_name   else exactly one WSDC registration with that name;
   6. results_name    else the identity 90%+ of the results' rows with that name carry;
-  7. unmatched       else `n:<name>`, as the results name a dancer without a WSDC id -- the same
+  7. nearby_name     else exactly one dancer competing within a year of the edition (at other events)
+                     whose name is alike(): the same surname and a first name that is the same, a
+                     short form ("Max" / Maximilian), a listed nickname or a spelling variant, middle
+                     names ignored ("Luis Carreira" / Luis Tinoco Carreira); or the same first name and
+                     a one-letter surname variant (Mowrey / Mowery). Never a dancer already at the edition.
+  8. unmatched       else `n:<name>`, as the results name a dancer without a WSDC id -- the same
                      key, so the same person lines up across the forms and the results.
 
 Forms that give initials ("S Troy", the surcharge reports) skip 2-6 for: edition_initial (exactly one
@@ -27,7 +33,11 @@ whole registry was too often wrong. Forms that give first names only match by a 
 unmatched names stay tied to the edition (`n:<name>@<edition>`): every "Alex" isn't one person.
 
 Forms that give initials also try series_initial: exactly one dancer with that initial and surname
-at the event's other years (the edition's own results having none). Then, within each edition, a form
+at the event's other years (the edition's own results having none), then nearby_initial: exactly one
+dancer with that initial and surname competing anywhere within a year of the edition (not at it).
+Tested by hiding each edition's own results from the matching ([233]): of form names the edition's
+results identify, nearby_name named 4,854 rightly and 17 otherwise (most of those the same dancer
+under two identities in the results), nearby_initial 450 rightly and 1 otherwise. Then, within each edition, a form
 name still unmatched and a results competitor the form doesn't list are paired when their names fit
 each other and nobody else (pair_leftovers(): nicknames, hyphens, initials) -- edition_pair. A form's
 printed id against a different results id is listed for review (edition_competitors_review), not merged.
@@ -55,6 +65,7 @@ sys.path.insert(0, os.path.join(HERE, "..", ".."))  # the repo root: config.py
 sys.path.insert(0, os.path.join(HERE, ".."))        # Data Modelling: catalog.py
 sys.path.insert(0, os.path.join(HERE, "..", "03_primary", "crosswalks"))
 import catalog  # noqa: E402
+import dancer_identity  # noqa: E402
 from dancer_identity import norm_name  # noqa: E402
 
 JJ_BUCKETS = {"wsdc_pointed_leveled", "wsdc_pointed_other"}  # WSDC Jack & Jill divisions: what the form lists
@@ -86,6 +97,31 @@ def agrees(form_name, registry_name):
         return True
     parts = lambda w: set(re.split(r"[- ]", " ".join(w)))  # noqa: E731
     return len(parts(a) & parts(b)) >= 2
+
+
+def first_alike(a, b):
+    """Two first names one dancer could use: the same, one a short form of the other ("max" /
+    "maximilian", "jon" / "jonathan"), a spelling variant (>= 0.85 alike, same first two letters:
+    "aleksei" / "aleksey"), or one a listed nickname of the other ("betsy" / "elizabeth"). Two names
+    that only share a nickname aren't enough: "margaret" and "magdalena" are both "maggie"."""
+    if a == b:
+        return True
+    if min(len(a), len(b)) >= 3 and (a.startswith(b) or b.startswith(a)):
+        return True
+    if a[:2] == b[:2] and difflib.SequenceMatcher(None, a, b).ratio() >= 0.85:
+        return True
+    return b in dancer_identity.NICKNAMES.get(a, ()) or a in dancer_identity.NICKNAMES.get(b, ())
+
+
+def alike(a, b):
+    """Two full names (word lists) for one dancer, first and last words compared, middle names
+    ignored: the same surname, or a shared part of a double one (Bourdo / Bourdo-Moulder), with
+    first_alike() first names; or the same first name and a one-letter-ish surname variant."""
+    fa, fb, la, lb = a[0], b[0], a[-1], b[-1]
+    parts = lambda s: set(s.replace("-", " ").split())  # noqa: E731
+    if (la == lb or (min(len(la), len(lb)) >= 4 and parts(la) & parts(lb))) and first_alike(fa, fb):
+        return True
+    return fa == fb and la[:3] == lb[:3] and difflib.SequenceMatcher(None, la, lb).ratio() >= 0.85
 
 
 def initial_key(name):
@@ -207,10 +243,14 @@ def main():
     for a in catalog.load("dancer_aliases"):
         aliases.setdefault(sorted_key(norm_name(a["scraped_name"])), a["wscid"])
 
-    editions, renamed, series_of, scraped = set(), {}, {}, set()
+    if not dancer_identity.NICKNAMES:
+        dancer_identity.NICKNAMES.update(dancer_identity.load_nicknames())
+    editions, renamed, series_of, scraped, ed_year = set(), {}, {}, set(), {}
     for e in catalog.load("primary_event_editions"):
         editions.add(e["event_edition_id"])
         series_of[e["event_edition_id"]] = e["event_series_id"]
+        if e["start_date"]:
+            ed_year[e["event_edition_id"]] = int(str(e["start_date"])[:4])
         if e["scraped_sources"]:
             scraped.add(e["event_edition_id"])
         for old in (json.loads(e["row_info"]) if e["row_info"] else {}).get("id_history", []):
@@ -220,6 +260,8 @@ def main():
     edition_names = defaultdict(lambda: defaultdict(Counter))  # edition -> name key -> identities
     edition_initials = defaultdict(lambda: defaultdict(set))   # edition -> "s troy" -> identities
     results_names = defaultdict(Counter)  # name key -> identities, everywhere
+    ident_years = defaultdict(lambda: defaultdict(set))  # identity -> year -> editions
+    ident_names = defaultdict(set)                        # identity -> its names
     division_people = defaultdict(set)    # (edition, source, raw division, WSDC division, role) -> people
     for r in catalog.load("primary_results"):
         ident = r["identity"]
@@ -232,6 +274,9 @@ def main():
         seen = at_edition[eid].setdefault(ident, {"name": None, "jj": False})
         seen["jj"] = seen["jj"] or r["competition_bucket"] in JJ_BUCKETS
         names = {norm_name(r["competitor_name"] or "")} | ({wsdc_name[ident]} if ident in wsdc_name else set())
+        if eid in ed_year:
+            ident_years[ident][ed_year[eid]].add(eid)
+        ident_names[ident] |= names - {""}
         for n in names - {""}:
             seen["name"] = seen["name"] or n
             edition_names[eid][sorted_key(n)][ident] += 1
@@ -242,6 +287,29 @@ def main():
     for eid, by_key in edition_initials.items():
         for ik, idents in by_key.items():
             series_initials[series_of.get(eid, eid)][ik] |= idents
+
+    by_surname, by_initial = defaultdict(set), defaultdict(set)
+    for ident, ns in ident_names.items():
+        for n in ns:
+            w = n.split()
+            if len(w) >= 2:
+                by_surname[w[-1][:4]].add(ident)
+                by_initial[initial_key(n)].add(ident)
+
+    def nearby(name, eid):
+        """The one dancer competing within a year of the edition, not at it, whose name fits: by
+        initial and surname for an initials name, else alike()."""
+        y, w = ed_year.get(eid), name.split()
+        if y is None or len(w) < 2:
+            return None
+        here = at_edition.get(eid, {})
+        active = lambda i: i not in here and any(ident_years[i].get(yy) for yy in (y - 1, y, y + 1))  # noqa: E731
+        if len(w[0]) == 1:
+            found = {i for i in by_initial.get(initial_key(name), ()) if active(i)}
+        else:
+            found = {i for i in by_surname.get(w[-1][:4], ()) if active(i) and
+                     any(len(n.split()) >= 2 and alike(w, n.split()) for n in ident_names[i])}
+        return next(iter(found)) if len(found) == 1 else None
 
     # ---- match each form name
     rows, unplaced, how, styles = {}, Counter(), Counter(), {}
@@ -271,6 +339,8 @@ def main():
                 ident, method = next(iter(edition_initials[eid][ik])), "edition_initial"
             elif ik and not edition_initials.get(eid, {}).get(ik) and len(in_series) == 1:
                 ident, method = next(iter(in_series)), "series_initial"  # the one A. Roach at this event's other years
+            elif ik and not edition_initials.get(eid, {}).get(ik) and nearby(name, eid):
+                ident, method = nearby(name, eid), "nearby_initial"  # the one A. Roach competing that year
             # not the registry: a name the edition's results lack, matched on "S Ganz" alone, was wrong
             # often enough (where scraped lists are complete, 536 such matches weren't in the results) ([225])
         elif key in here:
@@ -287,6 +357,8 @@ def main():
                 top, n = results_names[key].most_common(1)[0]
                 if n >= 0.9 * sum(results_names[key].values()):
                     ident, method = top, "results_name"
+            if ident is None and nearby(name, eid):
+                ident, method = nearby(name, eid), "nearby_name"
         if ident is None and style == "first names only":  # kept to this edition: every "Alex" isn't one person
             ident, method = "n:%s@%s" % (slugify(name), eid), "unmatched"
         elif ident is None:

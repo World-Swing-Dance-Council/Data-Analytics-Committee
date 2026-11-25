@@ -7164,3 +7164,37 @@ seen only on the forms, who aren't in `dancers` (it holds WSDC's registry plus t
 `dancers` gains 5. Agreement with reported homes ([231]): 81.1% to 81.4%. Also: the vote tally and share
 are rounded (9 and 6 places) and a tie goes to the sub-region first by name, so a rerun gives the same
 answer whatever order DuckDB sums in (checked: two runs identical).
+
+**[233]** 2026-11-24 — **Checking the competitor estimate against the forms' lists; form names matched across nearby events; dancers outside the ladder (Todd's requests).**
+From 2023 the lists ([225]) name nearly everyone at nearly every WSDC event, so the overall
+`competitor_counts` figure can be counted directly. At first the direct count came out 7-13% above the
+estimate. Two things made up the gap, not missing competitors:
+- **The lists aren't only ladder Jack & Jill entrants.** They include Masters, Sophisticated and
+  Juniors, and many forms list every competitor at the event: where the results hold the field, 1,840
+  listed dancers (2023-26, at 251 of 413 such editions) had only a Strictly, routine or similar result
+  there. [225]'s "every dancer who entered a WSDC Jack & Jill" is a floor, not the definition.
+- **Some dancers were counted twice:** first-name-only forms (430-470 a year in 2023-24), initials not
+  linked across events, and name variants.
+`edition_competitors.py` now matches what's left after its other rules against dancers competing
+within a year of the edition (never one already at it): `nearby_name`, the same surname with a first
+name that is the same, a short form (Max / Maximilian), a listed nickname (one a nickname OF the other:
+Margaret and Magdalena both being "Maggie" isn't enough) or a spelling variant, middle names ignored;
+or the same first name and a near-identical surname (Mowrey / Mowery). `nearby_initial`, for initials
+forms: the one dancer with that initial and surname. Tested by hiding each edition's own results:
+4,854 right and 17 otherwise for full names (most of the 17 the same dancer under two identities in the
+results), 450 right and 1 otherwise for initials. Adds 126 nearby_name and 1,148 nearby_initial matches;
+about 325 fewer duplicates a year. Regions ([232]) and the 05 tables rerun on it.
+Result, in Competitor Counts.ipynb section 7: the direct count (less dancers outside the ladder and
+first-name-only lists) is within 2.5% of the estimate in 2023-26 (+2.5%, +0.4%, +1.7%, -0.2%), above it
+by about the duplicates still in it. The estimate stands.
+**Still in the results:** about 800 name keys are another spelling of a dancer already there
+(342 join a WSDC id: Max Eckel 26964 / "Maximilian Eckel"; about 230 pairs of name keys: Aleksei /
+Aleksey Chumak, Greg / Grégoire Marois), some 3,000 rows, and a few registrations are one dancer twice
+(Anita Palkovi 24392 / Palkovics 25805). Merging them changes `results` and everything downstream, so
+it's for Todd to decide, not done here.
+**Outside the ladder** (section 8): dancers with results at WSDC events in the year and no ladder entry,
+in Masters, Sophisticated or Juniors only, or only in other competitions (Strictly, routines, pro-am);
+a dancer a form lists at an event where the results have nothing for them is left out (competition
+unknown). 2025: 1,357 (214 Masters / Sophisticated / Juniors, 1,143 other competitions), about 9% of
+all competitors. A floor: Strictly and routine entrants show only at scraped events (154 of 172 in 2025,
+77 of 123 in 2023), and non-WSDC events are left out.
